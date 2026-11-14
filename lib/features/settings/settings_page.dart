@@ -8,17 +8,214 @@
 
 import 'package:material_ui/material_ui.dart';
 
-import '../placeholder_page.dart';
+import '../../app/navigation/app_top_bar.dart';
+import '../../app/navigation/main_tab.dart';
+import '../../app/theme/app_shapes.dart';
+import '../../core/constants.dart';
+import '../../ui/coming_soon.dart';
+import '../../ui/section_label.dart';
 
-class SettingsPage extends StatelessWidget {
+class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
   @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  bool _thumbnails = true;
+  bool _clipboardDetect = true;
+
+  @override
   Widget build(BuildContext context) {
-    return const PlaceholderPage(
-      icon: Icons.settings_outlined,
-      title: '设置',
-      description: '主题、语言、下载引擎与关于',
+    final groups = <_Group>[
+      _Group('下载', [
+        _Item(icon: Icons.settings_suggest_outlined, title: '下载引擎', value: 'Gopeed'),
+        _Item(icon: Icons.grain, title: '下载线程', value: '8'),
+        _Item(icon: Icons.folder_outlined, title: '下载目录', value: 'Download/YunX'),
+        _Item(icon: Icons.tune, title: '下载设置'),
+      ]),
+      _Group('外观', [
+        _Item(icon: Icons.brightness_6_outlined, title: '主题', value: '跟随系统'),
+        _Item(icon: Icons.translate, title: '语言', value: '简体中文'),
+      ]),
+      _Group('通用', [
+        _Item(
+          icon: Icons.image_outlined,
+          title: '列表缩略图',
+          switchValue: _thumbnails,
+          onSwitch: (v) => setState(() => _thumbnails = v),
+        ),
+        _Item(
+          icon: Icons.content_paste_outlined,
+          title: '自动识别剪贴板',
+          subtitle: '复制链接后回到应用自动提示解析',
+          switchValue: _clipboardDetect,
+          onSwitch: (v) => setState(() => _clipboardDetect = v),
+        ),
+        _Item(icon: Icons.system_update_alt, title: '检查更新'),
+        _Item(icon: Icons.wifi_outlined, title: '网络与更新'),
+        _Item(icon: Icons.article_outlined, title: '导出日志'),
+      ]),
+      _Group('认证备份', [
+        _Item(icon: Icons.upload_file_outlined, title: '导出授权'),
+        _Item(icon: Icons.download_outlined, title: '导入授权'),
+      ]),
+      _Group('链接唤起', [
+        _Item(icon: Icons.link_outlined, title: '链接打开'),
+      ]),
+      _Group('关于', [
+        _Item(
+          icon: Icons.info_outline,
+          title: '关于云析',
+          value: '${AppInfo.version} (${AppInfo.buildNumber})',
+        ),
+        _Item(icon: Icons.favorite_border, title: '支持开发者'),
+        _Item(icon: Icons.forum_outlined, title: 'QQ 群', value: '635207650'),
+        _Item(icon: Icons.code, title: 'GitHub 仓库'),
+      ]),
+    ];
+
+    return CustomScrollView(
+      slivers: [
+        buildTopBar(tab: MainTab.settings),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+          sliver: SliverList.list(
+            children: [
+              for (final group in groups) ...[
+                SectionLabel(group.title),
+                _GroupCard(group: group),
+              ],
+              const SizedBox(height: 24),
+              Center(
+                child: Text(
+                  '${AppInfo.displayName} · ${AppInfo.license}',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Group {
+  const _Group(this.title, this.items);
+
+  final String title;
+  final List<_Item> items;
+}
+
+class _Item {
+  const _Item({
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.value,
+    this.switchValue,
+    this.onSwitch,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final String? value;
+  final bool? switchValue;
+  final ValueChanged<bool>? onSwitch;
+}
+
+class _GroupCard extends StatelessWidget {
+  const _GroupCard({required this.group});
+
+  final _Group group;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final shape = AppShapes.of(context).large;
+
+    return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: theme.colorScheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(borderRadius: shape),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (var i = 0; i < group.items.length; i++) ...[
+            _ItemTile(item: group.items[i]),
+            if (i != group.items.length - 1)
+              Divider(
+                height: 1,
+                indent: 56,
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ItemTile extends StatelessWidget {
+  const _ItemTile({required this.item});
+
+  final _Item item;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final toggle = item.switchValue;
+
+    return InkWell(
+      onTap: toggle == null
+          ? () => showComingSoon(context, item.title)
+          : () => item.onSwitch?.call(!toggle),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          children: [
+            Icon(item.icon, size: 22, color: scheme.onSurfaceVariant),
+            const SizedBox(width: 18),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(item.title, style: theme.textTheme.bodyLarge),
+                  if (item.subtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      item.subtitle!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (toggle != null)
+              Switch(value: toggle, onChanged: item.onSwitch)
+            else ...[
+              if (item.value != null)
+                Text(
+                  item.value!,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              const SizedBox(width: 4),
+              Icon(Icons.chevron_right, size: 20, color: scheme.onSurfaceVariant),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

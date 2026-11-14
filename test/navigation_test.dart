@@ -19,19 +19,13 @@ double _layerOpacity(WidgetTester tester, String text) {
   return tester.widget<AnimatedOpacity>(finder.first).opacity;
 }
 
-Finder _appBarTitle(String text) => find.descendant(
-      of: find.byType(AppBar),
-      matching: find.text(text),
-    );
-
 void main() {
   testWidgets('启动停在解析页', (tester) async {
     await tester.pumpWidget(const YunXApp());
     await tester.pumpAndSettle();
 
-    expect(_appBarTitle('解析'), findsOneWidget);
-    expect(_layerOpacity(tester, '迁移进度'), 1);
-    expect(_layerOpacity(tester, '下载管理'), 0);
+    expect(_layerOpacity(tester, '开始解析'), 1);
+    expect(_layerOpacity(tester, '壁纸合集.zip'), 0);
   });
 
   testWidgets('点下载切到下载页', (tester) async {
@@ -51,9 +45,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(_appBarTitle('下载'), findsOneWidget);
-    expect(_layerOpacity(tester, '下载管理'), 1);
-    expect(_layerOpacity(tester, '迁移进度'), 0);
+    expect(_layerOpacity(tester, '壁纸合集.zip'), 1);
+    expect(_layerOpacity(tester, '开始解析'), 0);
   });
 
   testWidgets('切页有过渡动画而不是瞬间跳变', (tester) async {
@@ -64,7 +57,7 @@ void main() {
     await tester.pumpWidget(const YunXApp());
     await tester.pumpAndSettle();
 
-    double dx() => tester.getTopLeft(find.text('下载管理')).dx;
+    double dx() => tester.getTopLeft(find.text('壁纸合集.zip')).dx;
     final before = dx();
 
     await tester.tap(

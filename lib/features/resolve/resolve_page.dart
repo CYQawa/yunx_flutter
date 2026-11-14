@@ -6,13 +6,15 @@
  * 详见项目根目录 LICENSE。
  */
 
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/constants.dart';
+import '../../app/navigation/app_top_bar.dart';
+import '../../app/navigation/main_tab.dart';
+import '../../app/theme/app_shapes.dart';
 import '../../data/network/share_link_parser.dart';
+import '../../ui/coming_soon.dart';
+import '../../ui/section_label.dart';
 
-/// 解析页。真实的解析流程在 P4 接入，这里先放一个识别框验证链接解析。
 class ResolvePage extends StatefulWidget {
   const ResolvePage({super.key});
 
@@ -21,52 +23,141 @@ class ResolvePage extends StatefulWidget {
 }
 
 class _ResolvePageState extends State<ResolvePage> {
-  final _controller = TextEditingController();
+  final _linkController = TextEditingController();
+  final _pwdController = TextEditingController();
   ParsedShare? _parsed;
-  bool _noMatch = false;
 
   @override
   void dispose() {
-    _controller.dispose();
+    _linkController.dispose();
+    _pwdController.dispose();
     super.dispose();
   }
 
-  void _onChanged(String text) {
-    final parsed = ShareLinkParser.parse(text);
-    setState(() {
-      _parsed = parsed;
-      _noMatch = parsed == null && text.trim().isNotEmpty;
-    });
+  void _onLinkChanged(String text) {
+    setState(() => _parsed = ShareLinkParser.parse(text));
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final shapes = AppShapes.of(context);
+    final canResolve = _linkController.text.trim().isNotEmpty;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      children: [
-        _RecognizeCard(
-          controller: _controller,
-          parsed: _parsed,
-          noMatch: _noMatch,
-          onChanged: _onChanged,
+    return CustomScrollView(
+      slivers: [
+        buildTopBar(
+          tab: MainTab.resolve,
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.bookmarks_outlined),
+              tooltip: '收藏',
+              onPressed: () => showComingSoon(context, '收藏'),
+            ),
+          ],
         ),
-        const SizedBox(height: 16),
-        const _BuildCard(),
-        const SizedBox(height: 24),
-        Text('迁移进度', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
-        for (final stage in MigrationStage.values) ...[
-          _StageTile(stage: stage),
-          const SizedBox(height: 8),
-        ],
-        const SizedBox(height: 16),
-        Text(
-          '${AppInfo.copyright} · ${AppInfo.license}',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: scheme.onSurfaceVariant,
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+          sliver: SliverList.list(
+            children: [
+              Text(
+                '粘贴分享链接或口令，一键解析分享内容',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _linkController,
+                onChanged: _onLinkChanged,
+                minLines: 3,
+                maxLines: 6,
+                decoration: InputDecoration(
+                  hintText: '例如：https://pan.quark.cn/s/xxxx、迅雷口令或 139 云盘口令',
+                  border: OutlineInputBorder(borderRadius: shapes.large),
+                  prefixIcon: const Icon(Icons.link_outlined),
+                  suffixIcon: _linkController.text.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.close),
+                          tooltip: '清空',
+                          onPressed: () {
+                            _linkController.clear();
+                            _onLinkChanged('');
+                          },
+                        ),
+                ),
+              ),
+              if (_parsed != null) ...[
+                const SizedBox(height: 8),
+                _ParsedHint(parsed: _parsed!),
+              ],
+              const SizedBox(height: 12),
+              TextField(
+                controller: _pwdController,
+                maxLines: 1,
+                decoration: InputDecoration(
+                  labelText: '提取码（可选）',
+                  hintText: '自动识别或手动填写',
+                  border: OutlineInputBorder(borderRadius: shapes.large),
+                  suffixIcon: _pwdController.text.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.close),
+                          tooltip: '清空',
+                          onPressed: () => setState(_pwdController.clear),
+                        ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                height: 48,
+                child: FilledButton(
+                  onPressed: canResolve
+                      ? () => showComingSoon(context, '解析')
+                      : null,
+                  child: const Text('开始解析'),
+                ),
+              ),
+              SectionLabel(
+                '快捷方式',
+                trailing: TextButton.icon(
+                  onPressed: () => showComingSoon(context, '收藏管理'),
+                  icon: const Icon(Icons.bookmark_border, size: 16),
+                  label: const Text('管理'),
+                ),
+              ),
+              Card(
+                elevation: 0,
+                color: theme.colorScheme.surfaceContainerLow,
+                shape: RoundedRectangleBorder(borderRadius: shapes.large),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.bookmark_add_outlined,
+                        size: 32,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '还没有快捷方式',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '把常看的分享链接添加到主页，下次一键直达',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -74,199 +165,31 @@ class _ResolvePageState extends State<ResolvePage> {
   }
 }
 
-/// 临时识别框：粘贴分享链接后实时显示识别结果。
-class _RecognizeCard extends StatelessWidget {
-  const _RecognizeCard({
-    required this.controller,
-    required this.parsed,
-    required this.noMatch,
-    required this.onChanged,
-  });
+/// 输入框下方的识别结果提示。
+class _ParsedHint extends StatelessWidget {
+  const _ParsedHint({required this.parsed});
 
-  final TextEditingController controller;
-  final ParsedShare? parsed;
-  final bool noMatch;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final result = parsed;
-
-    return Card(
-      elevation: 0,
-      color: scheme.surfaceContainerHigh,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: controller,
-              onChanged: onChanged,
-              minLines: 1,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: '粘贴分享链接',
-                hintText: '支持各大网盘分享链接与提取码文案',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            if (result != null) ...[
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Icon(Icons.check_circle, size: 18, color: scheme.primary),
-                  const SizedBox(width: 6),
-                  Text(result.platform.displayName, style: theme.textTheme.titleSmall),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text('shareId: ${result.shareId}', style: theme.textTheme.bodySmall),
-              if (result.pwd != null)
-                Text('提取码: ${result.pwd}', style: theme.textTheme.bodySmall),
-            ] else if (noMatch) ...[
-              const SizedBox(height: 12),
-              Text(
-                '未识别到支持的网盘链接',
-                style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _BuildCard extends StatelessWidget {
-  const _BuildCard();
+  final ParsedShare parsed;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
-    return Card(
-      elevation: 0,
-      color: scheme.primaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.cloud_download_outlined, color: scheme.onPrimaryContainer),
-                const SizedBox(width: 8),
-                Text(
-                  '云析 Flutter 版',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: scheme.onPrimaryContainer,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            _InfoRow('版本', '${AppInfo.version} (${AppInfo.buildNumber})'),
-            _InfoRow('平台', _platformLabel()),
-          ],
-        ),
-      ),
-    );
-  }
-
-  static String _platformLabel() {
-    if (kIsWeb) return 'Web';
-    return switch (defaultTargetPlatform) {
-      TargetPlatform.android => 'Android',
-      TargetPlatform.windows => 'Windows',
-      TargetPlatform.iOS => 'iOS',
-      TargetPlatform.macOS => 'macOS',
-      TargetPlatform.linux => 'Linux',
-      TargetPlatform.fuchsia => 'Fuchsia',
-    };
-  }
-}
-
-class _InfoRow extends StatelessWidget {
-  const _InfoRow(this.label, this.value);
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 72,
-            child: Text(
-              label,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: scheme.onPrimaryContainer.withValues(alpha: 0.7),
-              ),
+    return Row(
+      children: [
+        Icon(Icons.check_circle, size: 16, color: scheme.primary),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            '识别到 ${parsed.platform.displayName} · ${parsed.shareId}'
+            '${parsed.pwd == null ? '' : ' · 提取码 ${parsed.pwd}'}',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
             ),
           ),
-          Expanded(
-            child: Text(
-              value,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: scheme.onPrimaryContainer,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StageTile extends StatelessWidget {
-  const _StageTile({required this.stage});
-
-  final MigrationStage stage;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-
-    return ListTile(
-      leading: CircleAvatar(
-        radius: 16,
-        backgroundColor: stage.done ? scheme.primary : scheme.surfaceContainerHighest,
-        child: stage.done
-            ? Icon(Icons.check, size: 18, color: scheme.onPrimary)
-            : Text(
-                stage.id,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-      ),
-      title: Text(stage.title, style: theme.textTheme.titleSmall),
-      subtitle: Text(
-        stage.summary,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: scheme.onSurfaceVariant,
         ),
-      ),
-      trailing: stage.done
-          ? const Chip(
-              label: Text('已完成'),
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-            )
-          : null,
+      ],
     );
   }
 }

@@ -12,12 +12,13 @@ import '../../features/download/download_page.dart';
 import '../../features/drive/drive_page.dart';
 import '../../features/resolve/resolve_page.dart';
 import '../../features/settings/settings_page.dart';
+import '../../ui/coming_soon.dart';
 import 'main_tab.dart';
 import 'tab_switcher.dart';
 
-/// 应用外壳：顶部标题 + 4 个主 Tab。
+/// 应用外壳：4 个主 Tab + 底部/侧边导航。
 ///
-/// 窄屏用底部导航条，宽屏（或矮横屏）换成侧边导航栏，与 Android 版一致。
+/// 顶栏由各页面自己提供（需要随滚动收缩），这里只管导航和全局浮按钮。
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
@@ -45,10 +46,6 @@ class _AppShellState extends State<AppShell> {
     final content = AppTabSwitcher(index: _index, children: _pages);
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(MainTab.values[_index].label),
-        centerTitle: false,
-      ),
       body: useRail
           ? Row(
               children: [
@@ -70,6 +67,13 @@ class _AppShellState extends State<AppShell> {
               ],
             )
           : content,
+      floatingActionButton: _index == MainTab.download.index
+          ? FloatingActionButton(
+              tooltip: '添加下载任务',
+              onPressed: () => showComingSoon(context, '添加下载任务'),
+              child: const Icon(Icons.add),
+            )
+          : null,
       bottomNavigationBar: useRail
           ? null
           : NavigationBar(
