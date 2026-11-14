@@ -13,11 +13,11 @@ import 'package:yunx/app/app.dart';
 import 'package:yunx/core/constants.dart';
 
 void main() {
-  testWidgets('首页能渲染应用名与版本号', (tester) async {
+  testWidgets('解析页显示版本信息', (tester) async {
     await tester.pumpWidget(const YunXApp());
     await tester.pumpAndSettle();
 
-    expect(find.text(AppInfo.displayName), findsWidgets);
+    expect(find.text('云析 Flutter 版'), findsOneWidget);
     expect(
       find.text('${AppInfo.version} (${AppInfo.buildNumber})'),
       findsOneWidget,
@@ -34,11 +34,7 @@ void main() {
     await tester.pumpAndSettle();
 
     for (final stage in MigrationStage.values) {
-      expect(
-        find.text(stage.summary),
-        findsOneWidget,
-        reason: '阶段 ${stage.id} 的说明未渲染',
-      );
+      expect(find.text(stage.summary), findsOneWidget);
     }
     expect(find.text('已完成'), findsOneWidget);
   });
