@@ -26,17 +26,25 @@ class AppTabSwitcher extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 当前页最后绘制，避免淡出中的旧页盖在新页上面
+    // 当前页最后绘制，避免淡出中的旧页盖在新页上面。
+    // 每层必须带稳定 Key：列表顺序会变，Flutter 否则按位置复用 Element，
+    // 新页会直接继承旧位置的动画状态（表现为「瞬间出现、没有入场动画」）。
     final layers = <Widget>[
       for (var i = 0; i < children.length; i++)
         if (i != index)
           _TabLayer(
+            key: ValueKey(i),
             active: false,
             offset: Offset(i < index ? -0.25 : 0.25, 0),
             child: children[i],
           ),
       if (index >= 0 && index < children.length)
-        _TabLayer(active: true, offset: Offset.zero, child: children[index]),
+        _TabLayer(
+          key: ValueKey(index),
+          active: true,
+          offset: Offset.zero,
+          child: children[index],
+        ),
     ];
 
     return Stack(fit: StackFit.expand, children: layers);
@@ -45,6 +53,7 @@ class AppTabSwitcher extends StatelessWidget {
 
 class _TabLayer extends StatelessWidget {
   const _TabLayer({
+    super.key,
     required this.active,
     required this.offset,
     required this.child,

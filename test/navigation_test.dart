@@ -56,6 +56,36 @@ void main() {
     expect(_layerOpacity(tester, '迁移进度'), 0);
   });
 
+  testWidgets('切页有过渡动画而不是瞬间跳变', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const YunXApp());
+    await tester.pumpAndSettle();
+
+    double dx() => tester.getTopLeft(find.text('下载管理')).dx;
+    final before = dx();
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.byIcon(Icons.download_outlined),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    final mid = dx();
+
+    await tester.pumpAndSettle();
+    final after = dx();
+
+    // 从右侧滑入：起始在右，结束在左，中间帧必须停在两者之间
+    expect(before, greaterThan(after));
+    expect(mid, lessThan(before));
+    expect(mid, greaterThan(after));
+  });
+
   testWidgets('窄屏用底部导航', (tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1.0;
