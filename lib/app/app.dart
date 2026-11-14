@@ -20,9 +20,20 @@ class YunXApp extends StatelessWidget {
     return MaterialApp(
       title: AppInfo.displayName,
       debugShowCheckedModeBanner: false,
-      theme: buildLightTheme(),
-      darkTheme: buildDarkTheme(),
+      theme: buildTheme(brightness: Brightness.light),
+      darkTheme: buildTheme(brightness: Brightness.dark),
       themeMode: ThemeMode.system,
+      builder: (context, child) {
+        if (!MediaQuery.highContrastOf(context)) return child!;
+        // 系统开启高对比度时切到高对比方案
+        return Theme(
+          data: buildTheme(
+            brightness: Theme.of(context).brightness,
+            contrast: AppContrast.high,
+          ),
+          child: child!,
+        );
+      },
       home: const HomePage(),
     );
   }

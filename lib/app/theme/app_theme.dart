@@ -8,20 +8,42 @@
 
 import 'package:material_ui/material_ui.dart';
 
-/// 品牌主色，取自 Android 版 primary。
-const Color kSeedColor = Color(0xFF415F91);
+import 'color_schemes.dart';
 
-ThemeData buildLightTheme() {
-  return ThemeData(
-    colorScheme: ColorScheme.fromSeed(seedColor: kSeedColor),
-  );
+/// 对比度档位，对应 Android 版的 default / medium / high 三套方案。
+enum AppContrast { standard, medium, high }
+
+/// 默认蓝色方案。
+ColorScheme yunxScheme({
+  required Brightness brightness,
+  AppContrast contrast = AppContrast.standard,
+}) {
+  if (brightness == Brightness.dark) {
+    return switch (contrast) {
+      AppContrast.standard => darkScheme,
+      AppContrast.medium => darkMediumContrastScheme,
+      AppContrast.high => darkHighContrastScheme,
+    };
+  }
+  return switch (contrast) {
+    AppContrast.standard => lightScheme,
+    AppContrast.medium => lightMediumContrastScheme,
+    AppContrast.high => lightHighContrastScheme,
+  };
 }
 
-ThemeData buildDarkTheme() {
-  return ThemeData(
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: kSeedColor,
-      brightness: Brightness.dark,
-    ),
-  );
+/// 自定义种子色方案（对应原版的颜色卡自选）。
+ColorScheme seedScheme(Color seed, {required Brightness brightness}) {
+  return ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
+}
+
+ThemeData buildTheme({
+  required Brightness brightness,
+  AppContrast contrast = AppContrast.standard,
+  Color? seed,
+}) {
+  final scheme = seed == null
+      ? yunxScheme(brightness: brightness, contrast: contrast)
+      : seedScheme(seed, brightness: brightness);
+  return ThemeData(colorScheme: scheme);
 }
