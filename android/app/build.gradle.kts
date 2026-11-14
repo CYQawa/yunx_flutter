@@ -1,0 +1,83 @@
+import java.io.File
+
+plugins {
+    id("com.android.application")
+    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    id("dev.flutter.flutter-gradle-plugin")
+}
+
+// ---- 发布签名：沿用 Android 原项目同一套环境变量约定，便于用同一张证书"覆盖升级" ----
+// 四项变量齐备且证书文件真实存在才注册 release 签名，否则产出未签名包
+// （与 Android 原项目的行为一致：本地/未配密钥时出 unsigned，由使用者自行签名）。
+//   YUNX_KEYSTORE_FILE      证书文件路径
+//   YUNX_KEYSTORE_PASSWORD  密钥库口令
+//   YUNX_KEY_ALIAS          密钥别名
+//   YUNX_KEY_PASSWORD       密钥口令
+val yunxKeystorePath: String? = System.getenv("YUNX_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+val releaseSigningReady: Boolean = yunxKeystorePath != null &&
+    File(yunxKeystorePath).isFile &&
+    !System.getenv("YUNX_KEYSTORE_PASSWORD").isNullOrBlank() &&
+    !System.getenv("YUNX_KEY_ALIAS").isNullOrBlank() &&
+    !System.getenv("YUNX_KEY_PASSWORD").isNullOrBlank()
+
+android {
+    // 与原版一致：包名 com.yunx.app，minSdk 24，targetSdk 34。
+    // 保持同一 applicationId 是为了让 Flutter 版能直接覆盖升级原版；debug 变体加了
+    // .debug 后缀，迁移期可与原版并存，不必反复卸载。
+    namespace = "com.yunx.app"
+    compileSdk = flutter.compileSdkVersion
+    ndkVersion = flutter.ndkVersion
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    signingConfigs {
+        if (releaseSigningReady) {
+            create("release") {
+                storeFile = File(yunxKeystorePath!!)
+                storePassword = System.getenv("YUNX_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("YUNX_KEY_ALIAS")
+                keyPassword = System.getenv("YUNX_KEY_PASSWORD")
+            }
+        }
+    }
+
+    defaultConfig {
+        applicationId = "com.yunx.app"
+        minSdk = 24
+        targetSdk = 34
+        // 版本号取自 pubspec.yaml，与 Android 原项目保持一致（1.3.1 / 15）
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
+    }
+
+    buildTypes {
+        debug {
+            // 迁移期与原版共存
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
+        release {
+            // 没配证书时【不签名】，产出 app-release-unsigned.apk。
+            // 这是刻意的：APK 一旦被签过名，签名就固定了，无法再换成自己的证书
+            // （只能做二次签名，包内会出现两套签名块）。交给使用者自行签名更干净。
+            signingConfig = if (releaseSigningReady) {
+                signingConfigs.getByName("release")
+            } else {
+                null
+            }
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+flutter {
+    source = "../.."
+}
