@@ -1,0 +1,149 @@
+name: build
+
+# 手动触发：Actions 页面点 Run workflow。
+on:
+  workflow_dispatch:
+    inputs:
+      note:
+        description: '本次构建说明（可选，仅用于记录）'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.50.0'
+
+jobs:
+  quality:
+    name: 静态检查与单元测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: 依赖解析
+        run: flutter pub get
+
+      - name: 静态分析
+        run: flutter analyze --no-fatal-infos
+
+      - name: 单元测试
+        run: flutter test --reporter expanded
+
+  android:
+    name: Android APK
+    needs: quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: 依赖解析
+        run: flutter pub get
+
+      # 配齐四个 Secrets 就用正式证书签名；没配则输出未签名包，由使用者自行签名。
+      - name: 还原签名证书
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/yunx-release.jks"
+            {
+              echo "YUNX_KEYSTORE_FILE=$RUNNER_TEMP/yunx-release.jks"
+              echo "YUNX_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "YUNX_KEY_ALIAS=$KEY_ALIAS"
+              echo "YUNX_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "已配置签名证书"
+          else
+            echo "未配置签名证书，输出未签名 APK"
+          fi
+
+      # 用 gradle 而不是 flutter build apk：未签名时 gradle 稳定产出
+      # app-release-unsigned.apk，而 flutter 工具只认 app-release.apk。
+      # local.properties 是机器相关文件、不入库，这里按当前环境写出来。
+      - name: 构建 release APK
+        run: |
+          set -euo pipefail
+          FLUTTER_HOME="${FLUTTER_ROOT:-$(dirname "$(dirname "$(command -v flutter)")")}"
+          {
+            echo "flutter.sdk=$FLUTTER_HOME"
+            echo "sdk.dir=${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          } > android/local.properties
+          cd android
+          ./gradlew assembleRelease --no-daemon
+
+      - name: 整理产物
+        run: |
+          set -euo pipefail
+          APK=$(find build/app/outputs/apk/release -name '*.apk' | head -1)
+          test -n "$APK" || { echo "::error::未找到 release APK"; exit 1; }
+          mkdir -p dist
+          echo "产物: $APK"
+          if [ -f "$APK" ] && basename "$APK" | grep -q unsigned; then
+            cp "$APK" dist/yunx-release-unsigned.apk
+          else
+            cp "$APK" dist/yunx-release.apk
+          fi
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yunx-android
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    name: Windows 应用
+    needs: quality
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: 依赖解析
+        run: flutter pub get
+
+      - name: 构建 Windows release
+        run: flutter build windows --release
+
+      - name: 打包产物
+        shell: pwsh
+        run: |
+          $src = "build\windows\x64\runner\Release"
+          if (-not (Test-Path $src)) { throw "未找到构建输出目录：$src" }
+          Compress-Archive -Path "$src\*" -DestinationPath "yunx-windows-x64.zip" -Force
+          Get-Item yunx-windows-x64.zip | Format-List Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yunx-windows
+          path: yunx-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
