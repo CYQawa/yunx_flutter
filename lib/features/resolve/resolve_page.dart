@@ -10,10 +10,34 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants.dart';
+import '../../data/network/share_link_parser.dart';
 
-/// 解析页。真实解析入口在 P4 接入，当前展示迁移进度。
-class ResolvePage extends StatelessWidget {
+/// 解析页。真实的解析流程在 P4 接入，这里先放一个识别框验证链接解析。
+class ResolvePage extends StatefulWidget {
   const ResolvePage({super.key});
+
+  @override
+  State<ResolvePage> createState() => _ResolvePageState();
+}
+
+class _ResolvePageState extends State<ResolvePage> {
+  final _controller = TextEditingController();
+  ParsedShare? _parsed;
+  bool _noMatch = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onChanged(String text) {
+    final parsed = ShareLinkParser.parse(text);
+    setState(() {
+      _parsed = parsed;
+      _noMatch = parsed == null && text.trim().isNotEmpty;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -23,6 +47,13 @@ class ResolvePage extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
+        _RecognizeCard(
+          controller: _controller,
+          parsed: _parsed,
+          noMatch: _noMatch,
+          onChanged: _onChanged,
+        ),
+        const SizedBox(height: 16),
         const _BuildCard(),
         const SizedBox(height: 24),
         Text('迁移进度', style: theme.textTheme.titleMedium),
@@ -39,6 +70,72 @@ class ResolvePage extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 临时识别框：粘贴分享链接后实时显示识别结果。
+class _RecognizeCard extends StatelessWidget {
+  const _RecognizeCard({
+    required this.controller,
+    required this.parsed,
+    required this.noMatch,
+    required this.onChanged,
+  });
+
+  final TextEditingController controller;
+  final ParsedShare? parsed;
+  final bool noMatch;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final result = parsed;
+
+    return Card(
+      elevation: 0,
+      color: scheme.surfaceContainerHigh,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: controller,
+              onChanged: onChanged,
+              minLines: 1,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: '粘贴分享链接',
+                hintText: '支持各大网盘分享链接与提取码文案',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            if (result != null) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Icon(Icons.check_circle, size: 18, color: scheme.primary),
+                  const SizedBox(width: 6),
+                  Text(result.platform.displayName, style: theme.textTheme.titleSmall),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text('shareId: ${result.shareId}', style: theme.textTheme.bodySmall),
+              if (result.pwd != null)
+                Text('提取码: ${result.pwd}', style: theme.textTheme.bodySmall),
+            ] else if (noMatch) ...[
+              const SizedBox(height: 12),
+              Text(
+                '未识别到支持的网盘链接',
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
