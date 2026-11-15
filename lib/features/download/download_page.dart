@@ -10,9 +10,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/navigation/app_top_bar.dart';
 import '../../app/navigation/main_tab.dart';
+import '../../app/theme/app_shapes.dart';
 import '../../ui/coming_soon.dart';
 import '../../ui/format.dart';
 import '../../ui/mock_data.dart';
+import '../../ui/wavy_progress.dart';
 
 class DownloadPage extends StatelessWidget {
   const DownloadPage({super.key, this.tasks = MockData.tasks});
@@ -25,17 +27,60 @@ class DownloadPage extends StatelessWidget {
       slivers: [
         buildTopBar(tab: MainTab.download),
         if (tasks.isEmpty)
-          const SliverFillRemaining(hasScrollBody: false, child: _EmptyState())
-        else
+          const SliverFillRemaining(
+            hasScrollBody: false,
+            child: _EmptyState(),
+          )
+        else ...[
+          SliverToBoxAdapter(child: _BatchBar(tasks: tasks)),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
             sliver: SliverList.separated(
               itemCount: tasks.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              separatorBuilder: (_, _) => const SizedBox(height: 10),
               itemBuilder: (context, i) => _TaskCard(task: tasks[i]),
             ),
           ),
+        ],
       ],
+    );
+  }
+}
+
+/// 批量操作栏：全部暂停 / 全部开始 / 删除全部。
+class _BatchBar extends StatelessWidget {
+  const _BatchBar({required this.tasks});
+
+  final List<MockTask> tasks;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final hasActive = tasks.any((t) => t.status == TaskStatus.running);
+    final hasResumable = tasks.any((t) => t.status == TaskStatus.paused);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      child: Row(
+        children: [
+          TextButton.icon(
+            onPressed: hasActive ? () => showComingSoon(context, '全部暂停') : null,
+            icon: const Icon(Icons.pause, size: 16),
+            label: const Text('全部暂停'),
+          ),
+          TextButton.icon(
+            onPressed: hasResumable ? () => showComingSoon(context, '全部开始') : null,
+            icon: const Icon(Icons.play_arrow, size: 16),
+            label: const Text('全部开始'),
+          ),
+          const Spacer(),
+          TextButton.icon(
+            onPressed: () => showComingSoon(context, '删除全部'),
+            icon: Icon(Icons.delete_outline, size: 16, color: scheme.error),
+            label: Text('删除全部', style: TextStyle(color: scheme.error)),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -54,10 +99,23 @@ class _EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.download_outlined, size: 56, color: scheme.onSurfaceVariant),
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(Icons.download, size: 28, color: scheme.onSurfaceVariant),
+            ),
             const SizedBox(height: 16),
-            Text('暂无下载任务', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
+            Text(
+              '暂无下载任务',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 6),
             Text(
               '解析分享后点击文件即可加入下载队列\n也可点击右下角按钮手动添加',
               textAlign: TextAlign.center,
@@ -77,111 +135,154 @@ class _TaskCard extends StatelessWidget {
 
   final MockTask task;
 
-  String get _statusText => switch (task.status) {
+  bool get _isRunning => task.status == TaskStatus.running;
+  bool get _isDone => task.status == TaskStatus.done;
+
+  String get _statusTitle => switch (task.status) {
         TaskStatus.running => '下载中',
         TaskStatus.paused => '已暂停',
         TaskStatus.done => '已完成',
       };
 
-  String get _detailText => switch (task.status) {
-        TaskStatus.running =>
-          '${formatSpeed(task.speedBytes)} · ${formatBytes(task.receivedBytes)} / ${formatBytes(task.totalBytes)}',
-        TaskStatus.paused =>
-          '${formatBytes(task.receivedBytes)} / ${formatBytes(task.totalBytes)}',
-        TaskStatus.done => formatBytes(task.totalBytes),
+  String get _statusLine =>
+      '$_statusTitle · ${formatBytes(task.receivedBytes)} / ${formatBytes(task.totalBytes)}';
+
+  String get _footerText {
+    if (_isDone) return formatBytes(task.totalBytes);
+    final percent = (task.progress * 100).clamp(0, 100).toStringAsFixed(0);
+    return '已下载 ${formatBytes(task.receivedBytes)} / ${formatBytes(task.totalBytes)} · $percent%';
+  }
+
+  String? get _liveStats {
+    if (!_isRunning || task.speedBytes <= 0) return null;
+    final remainMs =
+        (task.totalBytes - task.receivedBytes) ~/ task.speedBytes * 1000;
+    return '${formatSpeed(task.speedBytes)} · 剩余 ${formatRemain(remainMs)} · ${task.chunkCount} 线程';
+  }
+
+  IconData get _actionIcon => switch (task.status) {
+        TaskStatus.running => Icons.pause,
+        TaskStatus.paused => Icons.play_arrow,
+        TaskStatus.done => Icons.open_in_new,
       };
+
+  void _onAction(BuildContext context) {
+    final label = switch (task.status) {
+      TaskStatus.running => '暂停',
+      TaskStatus.paused => '继续',
+      TaskStatus.done => '打开文件',
+    };
+    showComingSoon(context, label);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final done = task.status == TaskStatus.done;
+    final shapes = AppShapes.of(context);
+    final stats = _liveStats;
 
     return Card(
       elevation: 0,
       margin: EdgeInsets.zero,
       color: scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(borderRadius: shapes.large),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHighest,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.insert_drive_file_outlined,
+                    size: 20,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    task.fileName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        task.fileName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _statusLine,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 IconButton(
-                  icon: Icon(done ? Icons.more_vert : Icons.close),
-                  tooltip: done ? '更多' : '取消',
-                  onPressed: () => showComingSoon(context, '任务操作'),
+                  onPressed: () => _onAction(context),
+                  icon: Icon(_actionIcon, color: scheme.primary),
+                  tooltip: switch (task.status) {
+                    TaskStatus.running => '暂停',
+                    TaskStatus.paused => '继续',
+                    TaskStatus.done => '打开',
+                  },
                 ),
               ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 12),
+            if (!_isDone) ...[
+              if (stats != null) ...[
+                Text(
+                  stats,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.primary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+              ],
+              WavyProgress(
+                value: task.progress,
+                color: scheme.primary,
+                trackColor: scheme.surfaceContainerHighest,
+                waving: _isRunning,
+              ),
+              const SizedBox(height: 8),
+            ],
             Row(
               children: [
-                Text(
-                  _statusText,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: done ? scheme.primary : scheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    _detailText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
+                    _footerText,
+                    style: theme.textTheme.labelSmall?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () => showComingSoon(context, '删除任务'),
+                  icon: Icon(Icons.delete_outline, size: 14, color: scheme.error),
+                  label: Text('删除', style: TextStyle(color: scheme.error)),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 10),
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: task.progress,
-                  minHeight: 6,
-                  backgroundColor: scheme.surfaceContainerHighest,
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            if (!done)
-              Row(
-                children: [
-                  Text(
-                    formatPercent(task.progress),
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const Spacer(),
-                  if (task.status == TaskStatus.running)
-                    TextButton.icon(
-                      onPressed: () => showComingSoon(context, '暂停'),
-                      icon: const Icon(Icons.pause, size: 18),
-                      label: const Text('暂停'),
-                    )
-                  else
-                    TextButton.icon(
-                      onPressed: () => showComingSoon(context, '继续'),
-                      icon: const Icon(Icons.play_arrow, size: 18),
-                      label: const Text('继续'),
-                    ),
-                ],
-              ),
           ],
         ),
       ),

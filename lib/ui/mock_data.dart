@@ -50,6 +50,7 @@ class MockTask {
     required this.receivedBytes,
     required this.totalBytes,
     this.speedBytes = 0,
+    this.chunkCount = 8,
   });
 
   final String fileName;
@@ -57,15 +58,13 @@ class MockTask {
   final int receivedBytes;
   final int totalBytes;
   final int speedBytes;
+  final int chunkCount;
 
   double get progress => totalBytes == 0 ? 0 : receivedBytes / totalBytes;
 }
 
 /// 首页与各页的示例数据源。
 abstract final class MockData {
-  static const int totalQuota = 2 * 1024 * 1024 * 1024 * 1024; // 2 TB
-  static const int usedQuota = 640 * 1024 * 1024 * 1024; // 640 GB
-
   static const List<DriveAccount> drives = [
     DriveAccount(
       id: 'quark',

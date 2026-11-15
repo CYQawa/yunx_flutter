@@ -76,14 +76,17 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(_wrap(const DownloadPage()));
-    await tester.pumpAndSettle();
+    // 下载中任务有循环波浪动画，不能等"静止"
+    await tester.pump(const Duration(milliseconds: 300));
 
     for (final task in MockData.tasks) {
       expect(find.text(task.fileName), findsOneWidget);
     }
-    expect(find.text('下载中'), findsOneWidget);
-    expect(find.text('已暂停'), findsOneWidget);
-    expect(find.text('已完成'), findsOneWidget);
+    expect(find.textContaining('下载中 ·'), findsOneWidget);
+    expect(find.textContaining('已暂停 ·'), findsOneWidget);
+    expect(find.textContaining('已完成 ·'), findsOneWidget);
+    expect(find.text('全部暂停'), findsOneWidget);
+    expect(find.text('删除全部'), findsOneWidget);
   });
 
   testWidgets('下载页空列表时显示空态', (tester) async {
@@ -122,7 +125,7 @@ void main() {
         matching: find.byIcon(Icons.download_outlined),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 600));
     expect(find.byType(FloatingActionButton), findsOneWidget);
   });
 

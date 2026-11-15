@@ -26,3 +26,12 @@ String formatBytes(int bytes) {
 String formatSpeed(int bytesPerSecond) => '${formatBytes(bytesPerSecond)}/s';
 
 String formatPercent(double ratio) => '${(ratio * 100).clamp(0, 100).toStringAsFixed(0)}%';
+
+/// 剩余时间，格式与 Android 版一致（秒 / 分秒 / 时分）。
+String formatRemain(int millis) {
+  if (millis < 0) return '计算中';
+  final sec = millis ~/ 1000;
+  if (sec < 60) return '$sec秒';
+  if (sec < 3600) return '${sec ~/ 60}分${sec % 60}秒';
+  return '${sec ~/ 3600}时${(sec % 3600) ~/ 60}分';
+}

@@ -43,7 +43,8 @@ void main() {
         matching: find.byIcon(Icons.download_outlined),
       ),
     );
-    await tester.pumpAndSettle();
+    // 下载页有循环波浪动画，等到切换动画结束即可
+    await tester.pump(const Duration(milliseconds: 600));
 
     expect(_layerOpacity(tester, '壁纸合集.zip'), 1);
     expect(_layerOpacity(tester, '开始解析'), 0);
@@ -70,7 +71,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 80));
     final mid = dx();
 
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 600));
     final after = dx();
 
     // 从右侧滑入：起始在右，结束在左，中间帧必须停在两者之间
