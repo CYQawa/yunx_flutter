@@ -9,8 +9,9 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 import 'login_spec.dart';
 
@@ -39,8 +40,10 @@ class _WebLoginPageState extends State<WebLoginPage> {
   static const _pollInterval = Duration(milliseconds: 1500);
   static const _validateThrottle = Duration(seconds: 5);
 
-  InAppWebViewController? _controller;
+  late final WebViewController _controller;
   Timer? _timer;
+
+  static const _cookieChannel = MethodChannel('yunx/webview_cookie');
 
   String? _pendingCredential;
   String? _lastValidated;
@@ -54,6 +57,11 @@ class _WebLoginPageState extends State<WebLoginPage> {
   @override
   void initState() {
     super.initState();
+    _controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(const Color(0xFFFFFFFF))
+      ..setUserAgent(spec.userAgent)
+      ..loadRequest(Uri.parse(spec.loginUrl));
     _timer = Timer.periodic(_pollInterval, (_) => _poll());
   }
 
@@ -65,24 +73,22 @@ class _WebLoginPageState extends State<WebLoginPage> {
 
   Future<Map<String, String>?> _sample() async {
     if (spec.source == CredentialSource.cookie) {
-      final cookies = await CookieManager.instance().getCookies(
-        url: WebUri(spec.loginUrl),
+      // 官方 webview 包读不到 HttpOnly Cookie，走原生 CookieManager
+      final cookie = await _cookieChannel.invokeMethod<String>(
+        'getCookie',
+        {'url': spec.loginUrl},
       );
-      if (cookies.isEmpty) return null;
-      return {
-        'cookie': cookies.map((c) => '${c.name}=${c.value}').join('; '),
-      };
+      if (cookie == null || cookie.isEmpty) return null;
+      return {'cookie': cookie};
     }
 
-    final controller = _controller;
-    if (controller == null) return null;
     final key = spec.storageKey ?? '';
     final source = key.endsWith('_')
         ? "(function(){for(var i=0;i<localStorage.length;i++){"
             "var k=localStorage.key(i);if(k&&k.indexOf('$key')===0)"
             "return encodeURIComponent(localStorage.getItem(k));}return '';})()"
         : "encodeURIComponent(localStorage.getItem('$key')||'')";
-    final raw = await controller.evaluateJavascript(source: source);
+    final raw = await _controller.runJavaScriptReturningResult(source);
     final decoded = _decodeJsValue(raw);
     if (decoded.isEmpty) return null;
     return {'accessToken': decoded};
@@ -197,19 +203,7 @@ class _WebLoginPageState extends State<WebLoginPage> {
             ),
           ),
           if (_busy) const LinearProgressIndicator(minHeight: 2),
-          Expanded(
-            child: InAppWebView(
-              initialUrlRequest: URLRequest(url: WebUri(spec.loginUrl)),
-              initialSettings: InAppWebViewSettings(
-                userAgent: spec.userAgent,
-                javaScriptEnabled: true,
-                domStorageEnabled: true,
-                thirdPartyCookiesEnabled: true,
-                sharedCookiesEnabled: true,
-              ),
-              onWebViewCreated: (controller) => _controller = controller,
-            ),
-          ),
+          Expanded(child: WebViewWidget(controller: _controller)),
         ],
       ),
     );

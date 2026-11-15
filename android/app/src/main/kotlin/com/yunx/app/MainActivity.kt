@@ -1,6 +1,7 @@
 package com.yunx.app
 
 import android.util.Base64
+import android.webkit.CookieManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -13,7 +14,8 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CRYPTO_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "decrypt" -> {
@@ -29,6 +31,25 @@ class MainActivity : FlutterActivity() {
                             // 解不开就如实回报，Flutter 侧保留原密文并标为失效
                             result.error("decrypt_failed", e.message, null)
                         }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        // 官方 webview 包读不到 HttpOnly Cookie，这里直接问系统 CookieManager
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, COOKIE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getCookie" -> {
+                        val url = call.argument<String>("url")
+                        if (url == null) {
+                            result.error("bad_args", "url required", null)
+                        } else {
+                            result.success(CookieManager.getInstance().getCookie(url) ?: "")
+                        }
+                    }
+                    "clearCookies" -> {
+                        CookieManager.getInstance().removeAllCookies { result.success(null) }
                     }
                     else -> result.notImplemented()
                 }
@@ -61,7 +82,8 @@ class MainActivity : FlutterActivity() {
     }
 
     companion object {
-        private const val CHANNEL = "yunx/legacy_crypto"
+        private const val CRYPTO_CHANNEL = "yunx/legacy_crypto"
+        private const val COOKIE_CHANNEL = "yunx/webview_cookie"
         private const val PREFIX = "yunx:v1"
         private const val KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "yunx.account.credentials.v1"
