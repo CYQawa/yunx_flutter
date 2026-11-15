@@ -233,4 +233,36 @@ void main() {
 
     expect(find.textContaining('https://cdn.example.com/x'), findsOneWidget);
   });
+
+  test('字段类型不稳定时也能解析（时间戳是 int、dir 是 0/1）', () async {
+    final api = QuarkApi(
+      dio: dioWith(FakeAdapter((_) => jsonBody({
+            'status': 200,
+            'data': {
+              'list': [
+                {
+                  'fid': 'f1',
+                  'file_name': '音频.flac',
+                  'size': 50446441,
+                  'dir': 0,
+                  'share_fid_token': 't1',
+                  'updated_at': 1794633678507,
+                },
+                {
+                  'fid': 'd1',
+                  'file_name': '文件夹',
+                  'dir': 1,
+                  'share_fid_token': 'td',
+                },
+              ],
+            },
+          }))),
+    );
+
+    final files = await api.getShareFiles(shareId: 's', stoken: 't');
+    expect(files, hasLength(2));
+    expect(files[0].updatedAt, '1794633678507');
+    expect(files[0].isDir, isFalse);
+    expect(files[1].isDir, isTrue);
+  });
 }

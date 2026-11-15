@@ -40,9 +40,9 @@ class QuarkApi {
       withGuestCookie: true,
     );
     final session = ShareSession(
-      stoken: data['stoken'] as String? ?? '',
-      title: data['title'] as String? ?? '',
-      firstFid: data['first_fid'] as String? ?? '',
+      stoken: '${data['stoken'] ?? ''}',
+      title: '${data['title'] ?? ''}',
+      firstFid: '${data['first_fid'] ?? ''}',
     );
     if (session.stoken.isEmpty) {
       throw const QuarkApiException('分享凭证为空，分享可能已失效');
@@ -146,14 +146,14 @@ class QuarkApi {
       throw const QuarkApiException('未取到下载直链');
     }
 
-    final url = item['download_url'] as String? ?? '';
+    final url = '${item['download_url'] ?? ''}';
     if (url.isEmpty) {
       throw const QuarkApiException('未取到下载直链');
     }
 
     return DownloadLink(
-      fid: item['fid'] as String? ?? fid,
-      fileName: (item['file_name'] ?? item['filename'] ?? '') as String,
+      fid: '${item['fid'] ?? fid}',
+      fileName: '${item['file_name'] ?? item['filename'] ?? ''}',
       url: url,
       size: (item['size'] as num?)?.toInt() ?? 0,
       cookie: responseCookie ?? _guestCookie,

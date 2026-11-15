@@ -6,6 +6,21 @@
  * 详见项目根目录 LICENSE。
  */
 
+// 服务端字段类型不稳定（时间戳是 int、dir 有时是 bool 有时是 0/1），
+// 一律走容错解析，避免一个字段类型变化就把整页打崩。
+String _str(Object? value) => value?.toString() ?? '';
+
+int _int(Object? value) {
+  if (value is num) return value.toInt();
+  return int.tryParse('$value') ?? 0;
+}
+
+bool _bool(Object? value) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  return '$value'.toLowerCase() == 'true';
+}
+
 /// 分享访问凭证。
 class ShareSession {
   const ShareSession({
@@ -41,12 +56,12 @@ class ShareFile {
 
   factory ShareFile.fromJson(Map<String, dynamic> json) {
     return ShareFile(
-      fid: json['fid'] as String? ?? '',
-      name: json['file_name'] as String? ?? '',
-      size: (json['size'] as num?)?.toInt() ?? 0,
-      isDir: json['dir'] as bool? ?? false,
-      fidToken: json['share_fid_token'] as String? ?? '',
-      updatedAt: json['updated_at'] as String? ?? '',
+      fid: _str(json['fid']),
+      name: _str(json['file_name']),
+      size: _int(json['size']),
+      isDir: _bool(json['dir']),
+      fidToken: _str(json['share_fid_token']),
+      updatedAt: _str(json['updated_at']),
     );
   }
 }
