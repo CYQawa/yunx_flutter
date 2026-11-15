@@ -9,6 +9,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yunx/app/app.dart';
+import 'package:yunx/data/auth/account_repository.dart';
+import 'package:yunx/data/db/app_database.dart';
 import 'package:yunx/app/navigation/app_shell.dart';
 import 'package:yunx/core/constants.dart';
 import 'package:yunx/features/download/download_page.dart';
@@ -20,7 +22,12 @@ import 'package:yunx/ui/mock_data.dart';
 /// 把单个页面放进最小可用的 MaterialApp 里渲染。
 Widget _wrap(Widget child) => MaterialApp(home: Scaffold(body: child));
 
+final _db = AppDatabase.memory();
+final _repository = AccountRepository(_db);
+AccountRepository _repo() => _repository;
+
 void main() {
+
   testWidgets('解析页版式', (tester) async {
     tester.view.physicalSize = const Size(400, 1400);
     tester.view.devicePixelRatio = 1.0;
@@ -59,15 +66,15 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(_wrap(const DrivePage()));
+    await tester.pumpWidget(_wrap(DrivePage(repository: _repo())));
     await tester.pumpAndSettle();
 
     expect(find.text('网盘账号'), findsOneWidget);
     expect(find.text('视频解析'), findsOneWidget);
     expect(find.text('夸克网盘'), findsOneWidget);
-    expect(find.text('蓝奏云优享版'), findsOneWidget);
+    expect(find.text('115 网盘'), findsOneWidget);
     expect(find.text('哔哩哔哩'), findsOneWidget);
-    expect(find.text('共 2 个账号'), findsOneWidget);
+    expect(find.text('未登录'), findsWidgets);
   });
 
   testWidgets('下载页显示样例任务', (tester) async {
@@ -115,7 +122,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(const YunXApp());
+    await tester.pumpWidget(YunXApp(repository: _repo()));
     await tester.pumpAndSettle();
     expect(find.byType(FloatingActionButton), findsNothing);
 
@@ -136,6 +143,6 @@ void main() {
 
   // 保证 AppShell 引用存在（导航测试里已间接覆盖）
   test('外壳类型可用', () {
-    expect(const AppShell(), isA<AppShell>());
+    expect(AppShell(repository: _repo()), isA<AppShell>());
   });
 }

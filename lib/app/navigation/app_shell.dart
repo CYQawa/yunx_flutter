@@ -8,6 +8,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/auth/account_repository.dart';
 import '../../features/download/download_page.dart';
 import '../../features/drive/drive_page.dart';
 import '../../features/resolve/resolve_page.dart';
@@ -20,18 +21,20 @@ import 'tab_switcher.dart';
 ///
 /// 顶栏由各页面自己提供（需要随滚动收缩），这里只管导航和全局浮按钮。
 class AppShell extends StatefulWidget {
-  const AppShell({super.key});
+  const AppShell({super.key, required this.repository});
+
+  final AccountRepository repository;
 
   @override
   State<AppShell> createState() => _AppShellState();
 }
 
 class _AppShellState extends State<AppShell> {
-  static const List<Widget> _pages = [
-    ResolvePage(),
-    DrivePage(),
-    DownloadPage(),
-    SettingsPage(),
+  late final List<Widget> _pages = [
+    const ResolvePage(),
+    DrivePage(repository: widget.repository),
+    const DownloadPage(),
+    const SettingsPage(),
   ];
 
   int _index = 0;

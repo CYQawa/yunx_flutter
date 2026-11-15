@@ -9,6 +9,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yunx/app/app.dart';
+import 'package:yunx/data/auth/account_repository.dart';
+import 'package:yunx/data/db/app_database.dart';
 
 /// 取某个文案所在页面层的透明度，用来判断该页当前是否可见。
 double _layerOpacity(WidgetTester tester, String text) {
@@ -19,9 +21,14 @@ double _layerOpacity(WidgetTester tester, String text) {
   return tester.widget<AnimatedOpacity>(finder.first).opacity;
 }
 
+final _db = AppDatabase.memory();
+final _repository = AccountRepository(_db);
+AccountRepository _repo() => _repository;
+
 void main() {
+
   testWidgets('启动停在解析页', (tester) async {
-    await tester.pumpWidget(const YunXApp());
+    await tester.pumpWidget(YunXApp(repository: _repo()));
     await tester.pumpAndSettle();
 
     expect(_layerOpacity(tester, '开始解析'), 1);
@@ -34,7 +41,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(const YunXApp());
+    await tester.pumpWidget(YunXApp(repository: _repo()));
     await tester.pumpAndSettle();
 
     await tester.tap(
@@ -55,7 +62,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(const YunXApp());
+    await tester.pumpWidget(YunXApp(repository: _repo()));
     await tester.pumpAndSettle();
 
     double dx() => tester.getTopLeft(find.text('壁纸合集.zip')).dx;
@@ -85,7 +92,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(const YunXApp());
+    await tester.pumpWidget(YunXApp(repository: _repo()));
     await tester.pumpAndSettle();
 
     expect(find.byType(NavigationBar), findsOneWidget);
@@ -97,7 +104,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(const YunXApp());
+    await tester.pumpWidget(YunXApp(repository: _repo()));
     await tester.pumpAndSettle();
 
     expect(find.byType(NavigationRail), findsOneWidget);
@@ -109,7 +116,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(const YunXApp());
+    await tester.pumpWidget(YunXApp(repository: _repo()));
     await tester.pumpAndSettle();
 
     expect(find.byType(NavigationRail), findsOneWidget);

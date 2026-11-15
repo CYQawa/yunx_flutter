@@ -9,11 +9,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/constants.dart';
+import '../data/auth/account_repository.dart';
 import 'navigation/app_shell.dart';
 import 'theme/app_theme.dart';
 
 class YunXApp extends StatelessWidget {
-  const YunXApp({super.key});
+  const YunXApp({super.key, required this.repository});
+
+  final AccountRepository repository;
 
   @override
   Widget build(BuildContext context) {
@@ -34,7 +37,7 @@ class YunXApp extends StatelessWidget {
           child: child!,
         );
       },
-      home: const AppShell(),
+      home: AppShell(repository: repository),
     );
   }
 }
