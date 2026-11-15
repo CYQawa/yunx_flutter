@@ -12,6 +12,8 @@ import '../../app/navigation/app_top_bar.dart';
 import '../../app/navigation/main_tab.dart';
 import '../../app/theme/app_shapes.dart';
 import '../../data/network/share_link_parser.dart';
+import '../../data/network/share_platform.dart';
+import 'share_detail_page.dart';
 import '../../ui/coming_soon.dart';
 import '../../ui/section_label.dart';
 
@@ -36,6 +38,36 @@ class _ResolvePageState extends State<ResolvePage> {
 
   void _onLinkChanged(String text) {
     setState(() => _parsed = ShareLinkParser.parse(text));
+  }
+
+  void _onResolve() {
+    final parsed = ShareLinkParser.parse(_linkController.text);
+    final messenger = ScaffoldMessenger.of(context);
+
+    if (parsed == null) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('没识别到支持的分享链接')));
+      return;
+    }
+    if (parsed.platform != SharePlatform.quark) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('${parsed.platform.displayName} 暂未接入')),
+        );
+      return;
+    }
+
+    final pwd = _pwdController.text.trim();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ShareDetailPage(
+          shareId: parsed.shareId,
+          pwd: pwd.isNotEmpty ? pwd : parsed.pwd,
+        ),
+      ),
+    );
   }
 
   @override
@@ -113,9 +145,7 @@ class _ResolvePageState extends State<ResolvePage> {
               SizedBox(
                 height: 48,
                 child: FilledButton(
-                  onPressed: canResolve
-                      ? () => showComingSoon(context, '解析')
-                      : null,
+                  onPressed: canResolve ? _onResolve : null,
                   child: const Text('开始解析'),
                 ),
               ),
