@@ -53,6 +53,14 @@ android {
         versionName = flutter.versionName
     }
 
+    // 关掉 release 构建的 lint：当前 AGP/lint 在 JDK 21 上解析第三方插件
+    // （webview_flutter_android）的 JavaDoc 时会崩（NoSuchMethodError: List.removeLast）。
+    // 代码质量由 flutter analyze 把关，lintVital 在这里没有额外收益。
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
     buildTypes {
         debug {
             // 迁移期与原版共存
