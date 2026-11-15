@@ -36,7 +36,11 @@ const _adaptiveSizes = <String, int>{
 
 const _icoSizes = [16, 24, 32, 48, 64, 128, 256];
 
-void main() {
+/// 插画在自适应图标画布里的占比。
+/// 画布 108dp、可见遮罩约 72dp，取 0.75 时遮罩落在插画内部，只裁掉约 11% 边缘。
+const _adaptiveArtScale = 0.75;
+
+void main(List<String> args) {
   final source = img.decodeImage(File(_sourcePath).readAsBytesSync());
   if (source == null) {
     stderr.writeln('无法解码源图：$_sourcePath');
@@ -56,7 +60,7 @@ void main() {
 
   for (final entry in _adaptiveSizes.entries) {
     _writePng('$_resDir/${entry.key}/ic_launcher_background.png',
-        _resize(square, entry.value));
+        _adaptiveLayer(square, entry.value));
   }
 
   // 前景层留空：满幅插画铺在背景层，系统按图标形状裁切
@@ -85,6 +89,60 @@ void main() {
   File(_windowsIcoPath).writeAsBytesSync(_buildIco(icoEntries));
 
   _verify();
+
+  // 加 --preview 时额外输出一张「按启动器遮罩裁切后」的预览图，方便提交前肉眼确认
+  if (args.contains('--preview')) {
+    final layer = img.decodeImage(
+      File('$_resDir/mipmap-xxxhdpi/ic_launcher_background.png').readAsBytesSync(),
+    )!;
+    final cropSide = (layer.width * 72 / 108).round();
+    final preview = img.copyCrop(
+      layer,
+      x: (layer.width - cropSide) ~/ 2,
+      y: (layer.height - cropSide) ~/ 2,
+      width: cropSide,
+      height: cropSide,
+    );
+    File('/tmp/yunx_icon_preview.png').writeAsBytesSync(img.encodePng(preview));
+    print('  遮罩预览: /tmp/yunx_icon_preview.png（${preview.width}×${preview.height}）');
+  }
+}
+
+
+/// 自适应背景层：铺底色 + 插画缩放到 [_adaptiveArtScale] 居中
+img.Image _adaptiveLayer(img.Image src, int size) {
+  final canvas = img.Image(width: size, height: size, numChannels: 3);
+  img.fill(canvas, color: _edgeColor(src));
+  final artSize = (size * _adaptiveArtScale).round();
+  img.compositeImage(
+    canvas,
+    _resize(src, artSize),
+    dstX: (size - artSize) ~/ 2,
+    dstY: (size - artSize) ~/ 2,
+  );
+  return canvas;
+}
+
+/// 取插画四条边框的平均色，用作自适应图标的底色
+img.Color _edgeColor(img.Image src) {
+  var r = 0, g = 0, b = 0, n = 0;
+  void sample(int x, int y) {
+    final p = src.getPixel(x, y);
+    r += p.r.toInt();
+    g += p.g.toInt();
+    b += p.b.toInt();
+    n++;
+  }
+
+  for (var x = 0; x < src.width; x++) {
+    sample(x, 0);
+    sample(x, src.height - 1);
+  }
+  for (var y = 0; y < src.height; y++) {
+    sample(0, y);
+    sample(src.width - 1, y);
+  }
+  return img.ColorRgb8(r ~/ n, g ~/ n, b ~/ n);
 }
 
 img.Image _centerSquare(img.Image src) {
