@@ -67,6 +67,9 @@ class _WebLoginPageState extends State<WebLoginPage> {
 
   bool _finished = false;
 
+  /// 教程 / 风控 / 粘贴弹窗打开中：暂停自动检测，避免弹窗还开着页面就被自动登录关掉
+  bool _dialogOpen = false;
+
   /// 页面加载进度 0..1；1 = 加载完成
   double _progress = 0;
   String? _loadError;
@@ -113,22 +116,27 @@ class _WebLoginPageState extends State<WebLoginPage> {
   /// 进入页面先弹风控提示（百度），确认后再弹登录教程（避免两个弹窗叠层）。
   Future<void> _showIntroDialogs() async {
     if (!mounted) return;
-    final risk = copy.riskNotice;
-    if (risk != null) {
-      final acknowledged = await showDialog<bool>(
+    _dialogOpen = true;
+    try {
+      final risk = copy.riskNotice;
+      if (risk != null) {
+        final acknowledged = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => RiskNoticeDialog(notice: risk),
+        );
+        if (acknowledged != true || !mounted) return;
+      }
+      await showDialog<void>(
         context: context,
-        barrierDismissible: false,
-        builder: (_) => RiskNoticeDialog(notice: risk),
+        builder: (_) => LoginTutorialDialog(
+          copy: copy,
+          platformName: spec.displayName,
+        ),
       );
-      if (acknowledged != true || !mounted) return;
+    } finally {
+      _dialogOpen = false;
     }
-    await showDialog<void>(
-      context: context,
-      builder: (_) => LoginTutorialDialog(
-        copy: copy,
-        platformName: spec.displayName,
-      ),
-    );
   }
 
   /// 打开双指缩放的兜底：
@@ -235,7 +243,7 @@ class _WebLoginPageState extends State<WebLoginPage> {
 
   /// 自动检测：轮询网页凭证，形态完整且与上次失败值不同 → 节流后网络校验。
   Future<void> _poll() async {
-    if (_finished || _saving) return;
+    if (_finished || _saving || _dialogOpen) return;
     try {
       final credential = await _sample();
       if (credential == null || !spec.isPlausible(credential)) return;
@@ -316,13 +324,19 @@ class _WebLoginPageState extends State<WebLoginPage> {
   Future<void> _openPasteDialog() async {
     if (_saving) return;
     _pendingResult = null;
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (_) => PasteCredentialDialog(
-        copy: copy,
-        onSave: _savePasted,
-      ),
-    );
+    _dialogOpen = true;
+    final bool? saved;
+    try {
+      saved = await showDialog<bool>(
+        context: context,
+        builder: (_) => PasteCredentialDialog(
+          copy: copy,
+          onSave: _savePasted,
+        ),
+      );
+    } finally {
+      _dialogOpen = false;
+    }
     if (saved != true || !mounted) return;
     showYunxSnackBar(context, '登录成功');
     Navigator.of(context).pop(_pendingResult);
