@@ -13,25 +13,58 @@ import 'package:dio/dio.dart';
 
 import 'http_client.dart';
 
-/// 光鸭登录错误。
+/// 光鸭账号接口异常。
 class GuangYaException implements Exception {
-  const GuangYaException(this.message, {this.captchaRequired = false});
+  const GuangYaException(this.message);
 
   final String message;
-  final bool captchaRequired;
 
   @override
   String toString() => message;
 }
 
-/// 光鸭账号密码登录（对齐 Android 版 GuangYaApi.signIn）。
+/// 短信验证码挑战（发码成功后返回）。
+class GuangYaSmsChallenge {
+  const GuangYaSmsChallenge({
+    required this.verificationId,
+    required this.isUser,
+    required this.expiresIn,
+  });
+
+  final String verificationId;
+  final bool isUser;
+  final int expiresIn;
+}
+
+/// 人机验证初始化结果。
+class _CaptchaInit {
+  const _CaptchaInit({this.token, this.url});
+
+  final String? token;
+
+  /// 非空表示必须走网页人机验证，应用内无法完成
+  final String? url;
+}
+
+class _CaptchaRequired implements Exception {
+  const _CaptchaRequired();
+}
+
+/// 光鸭云盘账号接口，逐函数对齐 Android 版 GuangYaApi。
 ///
-/// 原版会先做人机验证初始化；若服务端要求验证码，会带 `X-Captcha-Token` 重试。
-/// 需要用户手动过验证时抛 [GuangYaException.captchaRequired]，由界面提示。
+/// 支持两条登录路径：
+/// - 账号密码：initCaptcha → /v1/auth/signin
+/// - 短信验证码：initCaptcha → /v1/auth/verification（发码）→ /v1/auth/verification/verify
+///   → 老用户 /v1/auth/signin、新用户 /v1/auth/signup
 class GuangYaApi {
   GuangYaApi({Dio? dio}) : _dio = dio ?? createApiDio();
 
   final Dio _dio;
+  final Random _random = Random.secure();
+
+  /// 发码时用的设备，登录时沿用（原版 pendingSmsDevice 的等价物）
+  String? _pendingDeviceId;
+  String? _pendingDeviceSign;
 
   static const String clientId = 'aMe-8VSlkrbQXpUR';
   static const String accountBase = 'https://account.guangyapan.com';
@@ -40,15 +73,21 @@ class GuangYaApi {
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-  static const _clientVersion = '0.0.1';
-  static const _sdkVersion = '9.1.3';
-  static const _protocolVersion = '301';
-  static const _deviceModel = 'chrome%2F131.0.0.0';
-  static const _deviceName = 'PC-Chrome';
-  static const _osVersion = 'Win32';
-  static const _platformVersion = '1';
+  static const String _verificationUrl = '$accountBase/v1/auth/verification';
+  static const String _verificationVerifyUrl =
+      '$accountBase/v1/auth/verification/verify';
+  static const String _signInUrl = '$accountBase/v1/auth/signin';
+  static const String _signUpUrl = '$accountBase/v1/auth/signup';
+  static const String _captchaInitUrl = '$accountBase/v1/shield/captcha/init';
+  static const String _userMeUrl = '$accountBase/v1/user/me';
 
-  final Random _random = Random.secure();
+  static const String _clientVersion = '0.0.1';
+  static const String _sdkVersion = '9.1.3';
+  static const String _protocolVersion = '301';
+  static const String _deviceModel = 'chrome%2F131.0.0.0';
+  static const String _deviceName = 'PC-Chrome';
+  static const String _osVersion = 'Win32';
+  static const String _platformVersion = '1';
 
   String _hex32() =>
       List.generate(32, (_) => '0123456789abcdef'[_random.nextInt(16)]).join();
@@ -56,7 +95,7 @@ class GuangYaApi {
   /// 设备签名形如 `wdi10.<deviceId><32位随机>`
   String newDeviceSign(String deviceId) => 'wdi10.$deviceId${_hex32()}';
 
-  /// 账号规范化：11 位手机号补 +86 前缀
+  /// 账号规范化：11 位手机号补 `+86 ` 前缀
   static String normalizeAccount(String raw) {
     final value = raw.trim();
     if (value.isEmpty) return value;
@@ -68,6 +107,17 @@ class GuangYaApi {
     return value;
   }
 
+  /// 新用户注册昵称：前 3 位 + **** + 后 4 位
+  static String smsName(String normalizedPhone) {
+    final local = normalizedPhone
+        .replaceAll(RegExp(r'\D'), '')
+        .replaceFirst(RegExp(r'^86'), '');
+    if (local.length >= 11) {
+      return '${local.substring(0, 3)}****${local.substring(local.length - 4)}';
+    }
+    return '光鸭用户';
+  }
+
   Map<String, dynamic> _metaFor(String account) {
     if (account.startsWith('+')) return {'phone_number': account};
     if (account.contains('@')) return {'email': account};
@@ -75,12 +125,11 @@ class GuangYaApi {
   }
 
   Options _accountOptions(String deviceId, String deviceSign) {
-    final effectiveId = deviceSign.contains('.')
-        ? deviceSign.substring(deviceSign.indexOf('.') + 1, deviceSign.length)
-        : deviceId;
-    final id = effectiveId.length >= 32
-        ? effectiveId.substring(0, 32)
-        : deviceId;
+    // X-Device-Id：取 deviceSign 中点号之后的 32 位，不足回退 deviceId
+    final dot = deviceSign.indexOf('.');
+    final fromSign = dot >= 0 ? deviceSign.substring(dot + 1) : '';
+    final id = fromSign.length >= 32 ? fromSign.substring(0, 32) : deviceId;
+
     return Options(
       headers: {
         'X-Client-Id': clientId,
@@ -101,15 +150,14 @@ class GuangYaApi {
     );
   }
 
-  /// 人机验证初始化，返回 captcha token（可能为空）
-  Future<String?> _initCaptcha(
+  Future<_CaptchaInit> _initCaptcha(
     String deviceId,
     String deviceSign,
     Map<String, dynamic> meta,
     String action,
   ) async {
     final response = await _dio.postUri(
-      Uri.parse('$accountBase/v1/shield/captcha/init'),
+      Uri.parse(_captchaInitUrl),
       data: {
         'client_id': clientId,
         'action': action,
@@ -121,10 +169,16 @@ class GuangYaApi {
     );
     final json = _asJson(response);
     final token = '${json['captcha_token'] ?? ''}';
-    return token.isEmpty ? null : token;
+    final url = '${json['url'] ?? ''}';
+    return _CaptchaInit(
+      token: token.isEmpty ? null : token,
+      url: url.isEmpty ? null : url,
+    );
   }
 
-  /// 账号密码登录，成功返回凭证 map（accessToken / refreshToken / deviceId / deviceSign / account）
+  // ---------------------------------------------------------------- 密码登录
+
+  /// 账号密码登录（文档 §2.5）
   Future<Map<String, String>> signIn({
     required String account,
     required String password,
@@ -134,50 +188,35 @@ class GuangYaApi {
     final normalized = normalizeAccount(account);
     final meta = _metaFor(normalized);
 
-    String? captchaToken;
-    try {
-      captchaToken = await _initCaptcha(
-        deviceId,
-        deviceSign,
-        meta,
-        'POST:/v1/auth/signin',
-      );
-    } catch (_) {
-      // 人机验证初始化失败不阻断，先直接尝试登录
-    }
-
+    var captcha = await _initCaptcha(
+      deviceId,
+      deviceSign,
+      meta,
+      'POST:/v1/auth/signin',
+    );
     var attempt = 0;
+
     while (true) {
       final response = await _dio.postUri(
-        Uri.parse('$accountBase/v1/auth/signin'),
+        Uri.parse(_signInUrl),
         data: {
           'client_id': clientId,
           'username': normalized,
           'password': password,
         },
-        options: _accountOptions(deviceId, deviceSign).copyWith(
-          headers: {
-            ..._accountOptions(deviceId, deviceSign).headers ?? {},
-            if (captchaToken != null && captchaToken.isNotEmpty)
-              'X-Captcha-Token': captchaToken,
-          },
+        options: _withCaptchaHeader(
+          _accountOptions(deviceId, deviceSign),
+          captcha.token,
         ),
       );
 
       final json = _asJson(response);
-      final code = '${json['code'] ?? ''}';
-      final error = '${json['error'] ?? ''}';
-
-      if (code == 'captcha_required' ||
-          error == 'captcha_required' ||
-          code == 'captcha_invalid' ||
-          error == 'captcha_invalid') {
+      if (_isCaptchaError(json)) {
         if (attempt >= 2) {
-          throw const GuangYaException('人机验证未通过，请稍后再试',
-              captchaRequired: true);
+          throw const GuangYaException('人机验证未通过，请稍后再试');
         }
         attempt++;
-        captchaToken = await _initCaptcha(
+        captcha = await _initCaptcha(
           deviceId,
           deviceSign,
           meta,
@@ -186,24 +225,251 @@ class GuangYaApi {
         continue;
       }
 
-      if (!_isSuccess(json)) {
-        throw GuangYaException(_mapError(code.isEmpty ? error : code, json));
-      }
+      _ensureAccountSuccess(json, '登录失败');
+      final tokens = _parseTokens(json);
 
-      final data = json['data'] is Map ? json['data'] as Map : json;
-      final access = '${data['access_token'] ?? data['accessToken'] ?? ''}';
-      if (access.isEmpty) {
-        throw const GuangYaException('登录失败：未获取到令牌');
-      }
       return {
-        'accessToken': access,
-        'refreshToken':
-            '${data['refresh_token'] ?? data['refreshToken'] ?? ''}',
+        'accessToken': tokens.$1,
+        'refreshToken': tokens.$2,
         'deviceId': deviceId,
         'deviceSign': deviceSign,
         'account': normalized,
+        'nickname': await _fetchNickname(tokens.$1, deviceId, deviceSign) ??
+            normalized,
       };
     }
+  }
+
+  // ---------------------------------------------------------------- 短信登录
+
+  /// 发送短信验证码（文档 §2.6）
+  Future<GuangYaSmsChallenge> sendSmsCode(String phoneNumber) async {
+    final deviceId = _hex32();
+    final deviceSign = newDeviceSign(deviceId);
+    final meta = {'phone_number': phoneNumber};
+
+    var captcha = await _initCaptcha(
+      deviceId,
+      deviceSign,
+      meta,
+      'POST:/v1/auth/verification',
+    );
+    if (captcha.url != null) {
+      throw const GuangYaException('该操作需要在网页端完成人机验证，请稍后重试');
+    }
+
+    var attempt = 0;
+    while (true) {
+      try {
+        final challenge = await _doSendSmsCode(
+          phoneNumber,
+          captcha.token,
+          deviceId,
+          deviceSign,
+        );
+        // 记住发码设备，登录时沿用（与原版 pendingSmsDevice 一致）
+        _pendingDeviceId = deviceId;
+        _pendingDeviceSign = deviceSign;
+        return challenge;
+      } on _CaptchaRequired {
+        if (attempt >= 2) {
+          throw const GuangYaException('人机验证未通过，无法发送验证码');
+        }
+        attempt++;
+        captcha = await _initCaptcha(
+          deviceId,
+          deviceSign,
+          meta,
+          'POST:/v1/auth/verification',
+        );
+        if (captcha.url != null) {
+          throw const GuangYaException('该操作需要在网页端完成人机验证，请稍后重试');
+        }
+      }
+    }
+  }
+
+  Future<GuangYaSmsChallenge> _doSendSmsCode(
+    String phoneNumber,
+    String? captchaToken,
+    String deviceId,
+    String deviceSign,
+  ) async {
+    final response = await _dio.postUri(
+      Uri.parse(_verificationUrl),
+      data: {
+        'client_id': clientId,
+        'phone_number': phoneNumber,
+        'target': 'ANY',
+      },
+      options: _withCaptchaHeader(
+        _accountOptions(deviceId, deviceSign),
+        // 始终带上该头（即使为空串）：服务端以"头是否存在"判定 no captcha
+        captchaToken ?? '',
+        alwaysSend: true,
+      ),
+    );
+
+    final json = _asJson(response);
+    if (_isCaptchaError(json)) throw const _CaptchaRequired();
+    _ensureAccountSuccess(json, '发送验证码失败');
+
+    final verificationId = _accountString(json, 'verification_id');
+    if (verificationId.isEmpty) {
+      throw const GuangYaException('发送太频繁，请稍后再试');
+    }
+    final expiresIn = _accountInt(json, 'expires_in', 600).clamp(1, 1800);
+    return GuangYaSmsChallenge(
+      verificationId: verificationId,
+      isUser: _accountBoolean(json, 'is_user'),
+      expiresIn: expiresIn,
+    );
+  }
+
+  /// 校验短信验证码（文档 §2.7），返回 verification_token
+  Future<String> verifySmsCode({
+    required String verificationId,
+    required String code,
+    required String deviceId,
+    required String deviceSign,
+  }) async {
+    if (!RegExp(r'^[0-9]{4,8}$').hasMatch(code)) {
+      throw const GuangYaException('验证码格式不正确');
+    }
+    final response = await _dio.postUri(
+      Uri.parse(_verificationVerifyUrl),
+      data: {
+        'client_id': clientId,
+        'verification_id': verificationId,
+        'verification_code': code,
+      },
+      options: _accountOptions(deviceId, deviceSign),
+    );
+    final json = _asJson(response);
+    _ensureAccountSuccess(json, '验证码不正确');
+    final token = _accountString(json, 'verification_token');
+    if (token.isEmpty) throw const GuangYaException('验证码不正确');
+    return token;
+  }
+
+  /// 短信登录 / 注册（文档 §2.8）
+  Future<Map<String, String>> smsLogin({
+    required String phoneNumber,
+    required String verificationId,
+    required String code,
+    required bool isUser,
+  }) async {
+    final deviceId = _pendingDeviceId ?? _hex32();
+    final deviceSign = _pendingDeviceSign ?? newDeviceSign(deviceId);
+    final normalized = normalizeAccount(phoneNumber);
+
+    final verificationToken = await verifySmsCode(
+      verificationId: verificationId,
+      code: code,
+      deviceId: deviceId,
+      deviceSign: deviceSign,
+    );
+
+    final uri = Uri.parse(isUser ? _signInUrl : _signUpUrl);
+    final data = isUser
+        ? {
+            'client_id': clientId,
+            'username': normalized,
+            'verification_code': code,
+            'verification_token': verificationToken,
+          }
+        : {
+            'client_id': clientId,
+            'phone_number': normalized,
+            'name': smsName(normalized),
+            'verification_code': code,
+            'verification_token': verificationToken,
+          };
+
+    final response = await _dio.postUri(
+      uri,
+      data: data,
+      options: _accountOptions(deviceId, deviceSign),
+    );
+    final json = _asJson(response);
+    _ensureAccountSuccess(json, '验证码不正确');
+    final tokens = _parseTokens(json);
+
+    return {
+      'accessToken': tokens.$1,
+      'refreshToken': tokens.$2,
+      'deviceId': deviceId,
+      'deviceSign': deviceSign,
+      'account': normalized,
+      'nickname': await _fetchNickname(tokens.$1, deviceId, deviceSign) ??
+          normalized,
+    };
+  }
+
+  // ---------------------------------------------------------------- 内部
+
+  /// `GET /v1/user/me` 取昵称（失败不影响登录）
+  Future<String?> _fetchNickname(
+    String accessToken,
+    String deviceId,
+    String deviceSign,
+  ) async {
+    try {
+      final options = _accountOptions(deviceId, deviceSign);
+      final response = await _dio.getUri(
+        Uri.parse(_userMeUrl),
+        options: Options(headers: {
+          ...?options.headers,
+          'Authorization': 'Bearer $accessToken',
+        }),
+      );
+      final json = _asJson(response);
+      if (!_isSuccess(json)) return null;
+      for (final key in ['nickname', 'nick_name', 'name', 'username']) {
+        final value = _accountString(json, key);
+        if (value.isNotEmpty) return value;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Options _withCaptchaHeader(
+    Options options,
+    String? token, {
+    bool alwaysSend = false,
+  }) {
+    if (token == null && !alwaysSend) return options;
+    return Options(
+      headers: {
+        ...?options.headers,
+        'X-Captcha-Token': token ?? '',
+      },
+    );
+  }
+
+  (String, String) _parseTokens(Map<String, dynamic> json) {
+    final data = json['data'] is Map ? json['data'] as Map : json;
+    final access = _firstNonBlank([
+      '${data['access_token'] ?? ''}',
+      '${data['accessToken'] ?? ''}',
+    ]);
+    if (access.isEmpty) throw const GuangYaException('登录失败：未获取到令牌');
+    final refresh = _firstNonBlank([
+      '${data['refresh_token'] ?? ''}',
+      '${data['refreshToken'] ?? ''}',
+    ]);
+    return (access, refresh);
+  }
+
+  bool _isCaptchaError(Map<String, dynamic> json) {
+    final code = '${json['code'] ?? ''}';
+    final error = '${json['error'] ?? ''}';
+    return code == 'captcha_required' ||
+        error == 'captcha_required' ||
+        code == 'captcha_invalid' ||
+        error == 'captcha_invalid';
   }
 
   bool _isSuccess(Map<String, dynamic> json) {
@@ -213,21 +479,66 @@ class GuangYaApi {
     return code.isEmpty || code == '0';
   }
 
-  String _mapError(String code, Map<String, dynamic> json) {
-    final message = '${json['msg'] ?? json['message'] ?? json['error_description'] ?? ''}'
-        .trim();
-    return switch (code) {
-      'too_many_requests' => '操作过于频繁，请稍后再试',
-      'invalid_password' ||
-      'invalid_account_or_password' ||
-      'invalid_credentials' ||
-      'unauthenticated' ||
-      'user_not_found' =>
-        '账号或密码不正确',
-      'password_required' || 'password_not_set' => '该账号未设置密码，请用验证码登录',
-      'verification_required' || 'verification_code_required' => '该账号需要短信验证码登录',
-      _ => message.isNotEmpty ? message : '登录失败',
+  Map<String, dynamic> _accountNode(Map<String, dynamic> json) =>
+      json['data'] is Map ? Map<String, dynamic>.from(json['data'] as Map) : json;
+
+  String _accountString(Map<String, dynamic> json, String key) {
+    final node = _accountNode(json);
+    final nested = '${node[key] ?? ''}';
+    if (nested.isNotEmpty) return nested;
+    return identical(node, json) ? '' : '${json[key] ?? ''}';
+  }
+
+  bool _accountBoolean(Map<String, dynamic> json, String key) {
+    final node = _accountNode(json);
+    final value = node[key] ?? json[key];
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    return '$value'.toLowerCase() == 'true';
+  }
+
+  int _accountInt(Map<String, dynamic> json, String key, int fallback) {
+    final node = _accountNode(json);
+    return int.tryParse('${node[key] ?? ''}') ??
+        int.tryParse('${json[key] ?? ''}') ??
+        fallback;
+  }
+
+  /// 账号接口成功判定；失败时把验证码类错误映射成可读文案（文档 §10）
+  void _ensureAccountSuccess(Map<String, dynamic> json, String fallback) {
+    if (_isSuccess(json)) return;
+    final code = _firstNonBlank([
+      '${json['code'] ?? ''}',
+      '${json['error'] ?? ''}',
+    ]);
+    final serverMessage = _firstNonBlank([
+      '${json['msg'] ?? ''}',
+      '${json['message'] ?? ''}',
+      '${json['error_description'] ?? ''}',
+    ]);
+    final lowerCode = code.toLowerCase();
+    final message = switch (true) {
+      _ when serverMessage.toLowerCase().contains('captcha') ||
+          lowerCode.contains('captcha') =>
+        '人机验证未通过，请稍后再试',
+      _ when lowerCode.contains('frequent') ||
+          code == '429' ||
+          serverMessage.contains('频繁') =>
+        '操作太频繁，请稍后再试',
+      _ when lowerCode.contains('verification') ||
+          lowerCode.contains('code') ||
+          serverMessage.contains('验证码') =>
+        '验证码不正确或已过期',
+      _ => serverMessage.isNotEmpty ? serverMessage : fallback,
     };
+    throw GuangYaException(message);
+  }
+
+  String _firstNonBlank(List<String> values) {
+    for (final value in values) {
+      if (value.trim().isNotEmpty) return value.trim();
+    }
+    return '';
   }
 
   Map<String, dynamic> _asJson(Response<dynamic> response) {
