@@ -26,7 +26,7 @@ final List<LoginSpec> loginSpecs = [
     loginUrl: 'https://pan.quark.cn/?fr=pc&platform=pc',
     source: CredentialSource.cookie,
     requiredCookies: const ['__pus', '__puus'],
-    userAgent: QuarkConstants.apiUserAgent,
+    userAgent: QuarkConstants.userAgent,
     validate: (credential) => _accountInfoNickname(
       'https://pan.quark.cn/account/info',
       credential['cookie'] ?? '',

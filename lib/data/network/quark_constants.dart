@@ -10,6 +10,11 @@
 abstract final class QuarkConstants {
   static const String apiBase = 'https://drive-pc.quark.cn';
 
+  /// 网页登录用 UA（登录页按 PC 客户端形态渲染，与接口 UA 不同）
+  static const String userAgent =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 QuarkPC/6.0.8.649';
+
   /// 业务接口固定 UA：服务端按 UA 区分客户端能力
   static const String apiUserAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '

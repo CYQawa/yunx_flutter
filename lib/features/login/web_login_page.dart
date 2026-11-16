@@ -52,6 +52,10 @@ class _WebLoginPageState extends State<WebLoginPage> {
   bool _busy = false;
   String _status = '请在网页中完成登录';
 
+  /// 页面加载进度 0..1；1 = 加载完成
+  double _progress = 0;
+  String? _loadError;
+
   LoginSpec get spec => widget.spec;
 
   @override
@@ -61,7 +65,26 @@ class _WebLoginPageState extends State<WebLoginPage> {
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(const Color(0xFFFFFFFF))
       ..setUserAgent(spec.userAgent)
-      ..loadRequest(Uri.parse(spec.loginUrl));
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onProgress: (value) {
+            if (!mounted) return;
+            setState(() {
+              _progress = value / 100;
+              if (_progress > 0) _loadError = null;
+            });
+          },
+          onPageFinished: (_) => _applyZoomFix(),
+          onWebResourceError: (error) {
+            // 只有主文档失败才整页报错，子资源失败忽略
+            if (error.isForMainFrame == false) return;
+            if (!mounted) return;
+            setState(() => _loadError = error.description);
+          },
+        ),
+      )
+      ..loadRequest(Uri.parse(spec.loginUrl))
+      ..enableZoom(true);
     _timer = Timer.periodic(_pollInterval, (_) => _poll());
   }
 
@@ -70,6 +93,34 @@ class _WebLoginPageState extends State<WebLoginPage> {
     _timer?.cancel();
     super.dispose();
   }
+
+  /// 打开双指缩放的兜底：
+  /// webview_flutter 没有暴露 useWideViewPort / builtInZoomControls 等设置，
+  /// 只能在页面侧把站点的 viewport 限制放宽（部分站点用 touch-action 拦截手势，仍可能无效）。
+  Future<void> _applyZoomFix() async {
+    try {
+      await _controller.runJavaScript(_zoomFixScript);
+    } catch (_) {
+      // 注入失败不影响登录流程
+    }
+  }
+
+  static const _zoomFixScript = '''
+(function () {
+  try {
+    var m = document.querySelector('meta[name=viewport]');
+    if (!m) {
+      m = document.createElement('meta');
+      m.setAttribute('name', 'viewport');
+      document.head.appendChild(m);
+    }
+    m.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes');
+    var style = document.createElement('style');
+    style.textContent = 'html, body { touch-action: auto !important; }';
+    document.head.appendChild(style);
+  } catch (e) {}
+})();
+''';
 
   Future<Map<String, String>?> _sample() async {
     if (spec.source == CredentialSource.cookie) {
@@ -203,8 +254,80 @@ class _WebLoginPageState extends State<WebLoginPage> {
             ),
           ),
           if (_busy) const LinearProgressIndicator(minHeight: 2),
-          Expanded(child: WebViewWidget(controller: _controller)),
+          // 页面加载进度：不显示进度就等于白屏，用户会以为卡死
+          if (_progress < 1 && _loadError == null)
+            LinearProgressIndicator(value: _progress, minHeight: 2),
+          Expanded(
+            child: Stack(
+              children: [
+                WebViewWidget(controller: _controller),
+                if (_loadError != null)
+                  _LoadErrorView(
+                    message: _loadError!,
+                    onRetry: () {
+                      setState(() {
+                        _loadError = null;
+                        _progress = 0;
+                      });
+                      _controller.reload();
+                    },
+                  )
+                else if (_progress <= 0.05)
+                  const ColoredBox(
+                    color: Color(0xFFFFFFFF),
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircularProgressIndicator(),
+                          SizedBox(height: 16),
+                          Text('正在加载登录页…'),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+class _LoadErrorView extends StatelessWidget {
+  const _LoadErrorView({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ColoredBox(
+      color: theme.colorScheme.surface,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.cloud_off, size: 48, color: theme.colorScheme.error),
+              const SizedBox(height: 12),
+              Text('登录页加载失败', style: theme.textTheme.titleMedium),
+              const SizedBox(height: 6),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(onPressed: onRetry, child: const Text('重试')),
+            ],
+          ),
+        ),
       ),
     );
   }
