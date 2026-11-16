@@ -133,6 +133,15 @@ class _WebLoginPageState extends State<WebLoginPage> {
       return {'cookie': cookie};
     }
 
+    final script = spec.sampleScript;
+    if (script != null) {
+      final raw = await _controller.runJavaScriptReturningResult(script);
+      final decoded = _decodeJsValue(raw);
+      if (decoded.isEmpty) return null;
+      final parsed = spec.parseSample?.call(decoded) ?? const <String, String>{};
+      return parsed.isEmpty ? null : parsed;
+    }
+
     final key = spec.storageKey ?? '';
     final source = key.endsWith('_')
         ? "(function(){for(var i=0;i<localStorage.length;i++){"

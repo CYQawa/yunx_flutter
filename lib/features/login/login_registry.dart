@@ -12,6 +12,7 @@ import 'package:dio/dio.dart';
 
 import '../../data/network/http_client.dart';
 import '../../data/network/quark_constants.dart';
+import '../../data/network/xunlei_web_credential.dart';
 import 'login_spec.dart';
 
 /// 各平台登录配置表。
@@ -86,14 +87,21 @@ final List<LoginSpec> loginSpecs = [
     displayName: '光鸭云盘',
     loginUrl: 'https://www.guangyapan.com',
     source: CredentialSource.localStorage,
-    storageKey: 'accessToken',
+    apiOnly: true,
   ),
   LoginSpec(
     platformId: 'xunlei',
     displayName: '迅雷网盘',
-    loginUrl: 'https://pan.xunlei.com/',
+    loginUrl: XunleiWebCredential.loginUrl,
     source: CredentialSource.localStorage,
-    storageKey: 'credentials_',
+    sampleScript: XunleiWebCredential.readScript,
+    parseSample: XunleiWebCredential.parse,
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+        '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    validate: (credential) async {
+      final nickname = (credential['nickname'] ?? '').trim();
+      return nickname.isNotEmpty ? nickname : '已登录';
+    },
   ),
 ];
 

@@ -14,6 +14,7 @@ import '../../app/theme/app_shapes.dart';
 import '../../data/auth/account_repository.dart';
 import '../../ui/platform_logo.dart';
 import '../../ui/section_label.dart';
+import '../login/api_login_page.dart';
 import '../login/login_registry.dart';
 import '../login/login_spec.dart';
 import '../login/web_login_page.dart';
@@ -40,7 +41,14 @@ class _DrivePageState extends State<DrivePage> {
 
   Future<void> _login(LoginSpec spec) async {
     final result = await Navigator.of(context).push<LoginResult>(
-      MaterialPageRoute(builder: (_) => WebLoginPage(spec: spec)),
+      MaterialPageRoute(
+        builder: (_) => spec.apiOnly
+            ? ApiLoginPage(
+                platformId: spec.platformId,
+                displayName: spec.displayName,
+              )
+            : WebLoginPage(spec: spec),
+      ),
     );
     if (result == null) return;
     await _repo.upsert(

@@ -22,7 +22,10 @@ class LoginSpec {
     required this.source,
     this.requiredCookies = const [],
     this.storageKey,
+    this.sampleScript,
+    this.parseSample,
     this.validate,
+    this.apiOnly = false,
     this.userAgent = defaultUserAgent,
   });
 
@@ -38,10 +41,19 @@ class LoginSpec {
   /// localStorage 型：读取的键
   final String? storageKey;
 
+  /// 自定义采样脚本（返回 encodeURIComponent 后的 JSON）；为空则按 storageKey 读单值
+  final String? sampleScript;
+
+  /// 把采样到的原始文本解析成凭证；返回空 Map 表示还不是有效登录态
+  final Map<String, String> Function(String raw)? parseSample;
+
   /// 网络校验，成功返回昵称；为空表示只做形态校验
   final Future<String?> Function(Map<String, String> credential)? validate;
 
   final String userAgent;
+
+  /// 原版只提供账号密码（API）登录、没有网页登录入口
+  final bool apiOnly;
 
   CredentialKind get kind => source == CredentialSource.cookie
       ? CredentialKind.cookie
@@ -49,6 +61,9 @@ class LoginSpec {
 
   /// 凭证形态是否像"已登录"（不发网络请求）
   bool isPlausible(Map<String, String> credential) {
+    if (credential.isEmpty) return false;
+    // 自定义解析器已经做过字段校验
+    if (parseSample != null) return true;
     switch (source) {
       case CredentialSource.cookie:
         final cookie = credential['cookie'] ?? '';
