@@ -15,9 +15,14 @@ import '../../data/auth/account_repository.dart';
 import '../../ui/platform_logo.dart';
 import '../../ui/section_label.dart';
 import '../login/api_login_page.dart';
+import '../login/ilanzou_login_page.dart';
+import '../login/lanzou_login_page.dart';
 import '../login/login_registry.dart';
 import '../login/login_spec.dart';
+import '../login/manual_cookie_page.dart';
 import '../login/web_login_page.dart';
+import '../login/xunlei_api_login_page.dart';
+import 'account_sheet.dart';
 
 class DrivePage extends StatefulWidget {
   const DrivePage({super.key, required this.repository});
@@ -39,128 +44,50 @@ class _DrivePageState extends State<DrivePage> {
     setState(() => _accountsFuture = _repo.all());
   }
 
-  Future<void> _login(LoginSpec spec) async {
+  Future<void> _login(LoginSpec spec, {bool newAccount = false}) async {
+    final page = switch (spec.kind) {
+      LoginKind.guangya => ApiLoginPage(
+          platformId: spec.platformId,
+          displayName: spec.displayName,
+        ),
+      LoginKind.ilanzou => ILanzouLoginPage(repository: _repo),
+      LoginKind.lanzou => const LanzouLoginPage(),
+      LoginKind.xunlei => XunleiApiLoginPage(repository: _repo),
+      LoginKind.web => spec.copy.manualOnly
+          ? ManualCookiePage(spec: spec)
+          : WebLoginPage(spec: spec),
+    };
     final result = await Navigator.of(context).push<LoginResult>(
-      MaterialPageRoute(
-        builder: (_) => spec.apiOnly
-            ? ApiLoginPage(
-                platformId: spec.platformId,
-                displayName: spec.displayName,
-              )
-            : WebLoginPage(spec: spec),
-      ),
+      MaterialPageRoute(builder: (_) => page),
     );
     if (result == null) return;
+    final existing = await _repo.byPlatform(spec.platformId);
+    // 与原版一致：已有账号时新登录覆盖主账号那一行，只有点「添加账号」才落成新行
+    final id = newAccount || existing.isEmpty
+        ? '${spec.platformId}:${DateTime.now().millisecondsSinceEpoch}'
+        : existing.firstWhere((a) => a.isPrimary, orElse: () => existing.first).id;
     await _repo.upsert(
-      id: '${spec.platformId}:${DateTime.now().millisecondsSinceEpoch}',
+      id: id,
       platform: spec.platformId,
       nickname: result.nickname,
-      kind: spec.kind,
+      kind: spec.credentialKind,
       credential: result.credential,
     );
     _reload();
   }
 
-  Future<void> _openAccounts(LoginSpec spec, List<Account> accounts) async {
+  Future<void> _openAccounts(LoginSpec spec) async {
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       showDragHandle: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '${spec.displayName}账号',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: () async {
-                        Navigator.of(sheetContext).pop();
-                        await _login(spec);
-                      },
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text('添加'),
-                    ),
-                  ],
-                ),
-              ),
-              for (final account in accounts)
-                ListTile(
-                  leading: Icon(
-                    account.isPrimary ? Icons.star : Icons.person_outline,
-                    color: account.isPrimary
-                        ? Theme.of(context).colorScheme.primary
-                        : null,
-                  ),
-                  title: Text(account.displayName),
-                  subtitle: Text(
-                    account.status == AccountStatus.invalid
-                        ? '凭证已失效，请重新登录'
-                        : '${account.kind == CredentialKind.cookie ? "Cookie" : "Token"} 登录',
-                  ),
-                  trailing: PopupMenuButton<String>(
-                    onSelected: (value) async {
-                      switch (value) {
-                        case 'primary':
-                          await _repo.setPrimary(spec.platformId, account.id);
-                        case 'remark':
-                          await _editRemark(account, sheetContext);
-                        case 'delete':
-                          await _repo.delete(account.id);
-                      }
-                      if (sheetContext.mounted) setSheetState(() {});
-                      _reload();
-                    },
-                    itemBuilder: (context) => [
-                      if (!account.isPrimary)
-                        const PopupMenuItem(
-                          value: 'primary',
-                          child: Text('设为主账号'),
-                        ),
-                      const PopupMenuItem(value: 'remark', child: Text('修改备注')),
-                      const PopupMenuItem(value: 'delete', child: Text('退出登录')),
-                    ],
-                  ),
-                ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        ),
+      builder: (_) => AccountSheet(
+        spec: spec,
+        repository: _repo,
+        onAddAccount: () => _login(spec, newAccount: true),
       ),
     );
-  }
-
-  Future<void> _editRemark(Account account, BuildContext sheetContext) async {
-    final controller = TextEditingController(text: account.remark);
-    final result = await showDialog<String>(
-      context: sheetContext,
-      builder: (context) => AlertDialog(
-        title: const Text('修改备注'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: '例如：主号、小号'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
-    );
-    if (result != null) await _repo.updateRemark(account.id, result);
+    if (mounted) _reload();
   }
 
   @override
@@ -187,7 +114,7 @@ class _DrivePageState extends State<DrivePage> {
               spec: spec,
               accounts: accounts.where((a) => a.platform == spec.platformId).toList(),
               onLogin: () => _login(spec),
-              onManage: (list) => _openAccounts(spec, list),
+              onManage: () => _openAccounts(spec),
             ),
           const SectionLabel('视频解析'),
           for (final spec in videos)
@@ -195,7 +122,7 @@ class _DrivePageState extends State<DrivePage> {
               spec: spec,
               accounts: accounts.where((a) => a.platform == spec.platformId).toList(),
               onLogin: () => _login(spec),
-              onManage: (list) => _openAccounts(spec, list),
+              onManage: () => _openAccounts(spec),
             ),
         ];
 
@@ -241,7 +168,7 @@ class _PlatformCard extends StatelessWidget {
   final LoginSpec spec;
   final List<Account> accounts;
   final VoidCallback onLogin;
-  final void Function(List<Account>) onManage;
+  final VoidCallback onManage;
 
   static String _logoId(String platformId) {
     final index = platformId.indexOf(':');
@@ -271,7 +198,7 @@ class _PlatformCard extends StatelessWidget {
       ),
       child: InkWell(
         borderRadius: AppShapes.of(context).large,
-        onTap: loggedIn ? () => onManage(accounts) : onLogin,
+        onTap: loggedIn ? onManage : onLogin,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Row(
@@ -308,7 +235,7 @@ class _PlatformCard extends StatelessWidget {
                 ),
               ),
               TextButton(
-                onPressed: loggedIn ? () => onManage(accounts) : onLogin,
+                onPressed: loggedIn ? onManage : onLogin,
                 child: Text(loggedIn ? '管理' : '登录'),
               ),
             ],

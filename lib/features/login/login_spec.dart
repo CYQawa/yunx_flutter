@@ -7,9 +7,19 @@
  */
 
 import '../../data/auth/account_repository.dart';
+import 'login_copy.dart';
 
 /// 凭证来源。
 enum CredentialSource { cookie, localStorage }
+
+/// 登录页形态（原版一个平台一个登录页，不能混用）。
+///
+/// - [web]：内置 WebView 打开官网登录（夸克 / UC / 百度 / 115 / 139 / 123 / 视频平台）
+/// - [guangya]：光鸭账号密码 + 短信验证码（原版无网页登录）
+/// - [ilanzou]：蓝奏云优享版账号密码（原版无网页登录）
+/// - [lanzou]：蓝奏云账号密码（原版无网页登录）
+/// - [xunlei]：迅雷账号密码 / 短信 / 安全验证，页面内另有「网页登录」入口
+enum LoginKind { web, guangya, ilanzou, lanzou, xunlei }
 
 /// 一个平台的登录配置。
 ///
@@ -25,8 +35,11 @@ class LoginSpec {
     this.sampleScript,
     this.parseSample,
     this.validate,
-    this.apiOnly = false,
+    this.kind = LoginKind.web,
     this.userAgent = defaultUserAgent,
+    this.copy = const LoginCopy(),
+    this.pageTitle,
+    this.plausible,
   });
 
   /// 与账号表 platform 字段一致；视频平台形如 `video:bilibili`
@@ -52,16 +65,32 @@ class LoginSpec {
 
   final String userAgent;
 
-  /// 原版只提供账号密码（API）登录、没有网页登录入口
-  final bool apiOnly;
+  /// 登录页形态
+  final LoginKind kind;
 
-  CredentialKind get kind => source == CredentialSource.cookie
+  /// 原版只提供账号密码（API）登录、没有网页登录入口
+  bool get apiOnly => kind != LoginKind.web;
+
+  /// 登录页文案：教程 / 手动入口 / 风控提示
+  final LoginCopy copy;
+
+  /// 覆盖页面标题（默认「<平台>登录」；迅雷网页登录有独立标题）
+  final String? pageTitle;
+
+  String get title => pageTitle ?? '$displayName登录';
+
+  CredentialKind get credentialKind => source == CredentialSource.cookie
       ? CredentialKind.cookie
       : CredentialKind.token;
+
+  /// 自定义形态判定（原版各平台 `isValidCookie` 里带「或」逻辑时用）
+  final bool Function(Map<String, String> credential)? plausible;
 
   /// 凭证形态是否像"已登录"（不发网络请求）
   bool isPlausible(Map<String, String> credential) {
     if (credential.isEmpty) return false;
+    final custom = plausible;
+    if (custom != null) return custom(credential);
     // 自定义解析器已经做过字段校验
     if (parseSample != null) return true;
     switch (source) {

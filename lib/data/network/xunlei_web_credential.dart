@@ -15,6 +15,9 @@ import 'dart:convert';
 /// 以及 `deviceid` Cookie。三者合一才是完整登录态。
 abstract final class XunleiWebCredential {
   static const String clientId = 'Xqp0kJBXWhwaTpB6';
+
+  /// 网页登录的 token 属于网页 OAuth 客户端，刷新时必须换用网页 client_id
+  static const String authType = 'webToken';
   static const String storageKey = 'credentials_$clientId';
   static const String captchaKey = 'captcha_$clientId';
   static const String loginUrl = 'https://pan.xunlei.com/';

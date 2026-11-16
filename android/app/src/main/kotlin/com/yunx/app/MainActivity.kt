@@ -1,5 +1,7 @@
 package com.yunx.app
 
+import android.content.Intent
+import android.net.Uri
 import android.util.Base64
 import android.webkit.CookieManager
 import io.flutter.embedding.android.FlutterActivity
@@ -54,6 +56,30 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        // 未设置密码等场景要把用户送到官网页面：用系统浏览器打开，不在应用内嵌网页
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SYSTEM_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "openUrl" -> {
+                        val url = call.argument<String>("url")
+                        if (url == null) {
+                            result.error("bad_args", "url required", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("open_failed", e.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     /**
@@ -84,6 +110,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CRYPTO_CHANNEL = "yunx/legacy_crypto"
         private const val COOKIE_CHANNEL = "yunx/webview_cookie"
+        private const val SYSTEM_CHANNEL = "yunx/system"
         private const val PREFIX = "yunx:v1"
         private const val KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "yunx.account.credentials.v1"

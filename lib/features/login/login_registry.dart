@@ -12,17 +12,19 @@ import 'package:dio/dio.dart';
 
 import '../../data/network/http_client.dart';
 import '../../data/network/quark_constants.dart';
+import '../../data/network/xunlei_api.dart';
 import '../../data/network/xunlei_web_credential.dart';
+import 'login_copy.dart';
 import 'login_spec.dart';
 
 /// 各平台登录配置表。
 ///
-/// 凭证判定条件来自 Android 版各 Constants 的 `isValidCookie`。
-/// 昵称校验：夸克 / UC 有现成的 account/info 接口；其余平台先只做形态校验，
-/// 登录成功后昵称显示为「已登录」。
+/// 顺序与 Android 版网盘页一致：夸克 → UC → 迅雷 → 百度 → 139 → 123 → 115 → 光鸭
+/// → 蓝奏云优享版 → 蓝奏云。凭证判定条件来自各平台 Constants 的 `isValidCookie`。
 final List<LoginSpec> loginSpecs = [
   LoginSpec(
     platformId: 'quark',
+    copy: quarkLoginCopy,
     displayName: '夸克网盘',
     loginUrl: 'https://pan.quark.cn/?fr=pc&platform=pc',
     source: CredentialSource.cookie,
@@ -36,6 +38,7 @@ final List<LoginSpec> loginSpecs = [
   ),
   LoginSpec(
     platformId: 'uc',
+    copy: ucLoginCopy,
     displayName: 'UC 网盘',
     loginUrl: 'https://drive.uc.cn/',
     source: CredentialSource.cookie,
@@ -47,63 +50,108 @@ final List<LoginSpec> loginSpecs = [
     ),
   ),
   LoginSpec(
+    platformId: 'xunlei',
+    displayName: '迅雷网盘',
+    kind: LoginKind.xunlei,
+    loginUrl: XunleiWebCredential.loginUrl,
+    source: CredentialSource.localStorage,
+    copy: xunleiWebLoginCopy,
+  ),
+  LoginSpec(
     platformId: 'baidu',
+    copy: baiduLoginCopy,
     displayName: '百度网盘',
     loginUrl: 'https://pan.baidu.com/',
     source: CredentialSource.cookie,
     requiredCookies: const ['BDUSS'],
   ),
   LoginSpec(
-    platformId: 'pan115',
-    displayName: '115 网盘',
-    loginUrl: 'https://115.com/',
-    source: CredentialSource.cookie,
-    requiredCookies: const ['UID', 'CID', 'SEID'],
-  ),
-  LoginSpec(
-    platformId: 'lanzou',
-    displayName: '蓝奏云',
-    loginUrl: 'https://accounts.woozooo.com/account.php',
-    source: CredentialSource.cookie,
-    requiredCookies: const ['ylogin'],
-  ),
-  LoginSpec(
     platformId: 'c139',
+    copy: c139LoginCopy,
     displayName: '139 网盘',
     loginUrl: 'https://yun.139.com/m/#/login',
     source: CredentialSource.cookie,
-    // 网页版直接下发 authorization，拿它当凭证
-    requiredCookies: const ['authorization'],
+    // 路径 A：Os_SSo_Sid + RMKEY；路径 B：authorization（网页版直接下发）
+    plausible: (credential) {
+      final pairs = (credential['cookie'] ?? '').split(';').map((e) => e.trim());
+      bool has(String name) => pairs.any(
+            (pair) => pair.startsWith('$name=') && pair.length > name.length + 1,
+          );
+      return has('authorization') || (has('Os_SSo_Sid') && has('RMKEY'));
+    },
   ),
   LoginSpec(
     platformId: 'pan123',
+    copy: pan123LoginCopy,
     displayName: '123 云盘',
     loginUrl: 'https://yun.123pan.cn/',
     source: CredentialSource.localStorage,
     storageKey: 'authorToken',
   ),
   LoginSpec(
-    platformId: 'guangya',
-    displayName: '光鸭云盘',
-    loginUrl: 'https://www.guangyapan.com',
-    source: CredentialSource.localStorage,
-    apiOnly: true,
+    platformId: 'pan115',
+    copy: pan115LoginCopy,
+    displayName: '115 网盘',
+    loginUrl: 'https://115.com/',
+    source: CredentialSource.cookie,
+    requiredCookies: const ['UID', 'SEID'],
   ),
   LoginSpec(
-    platformId: 'xunlei',
-    displayName: '迅雷网盘',
-    loginUrl: XunleiWebCredential.loginUrl,
+    platformId: 'guangya',
+    copy: guangyaLoginCopy,
+    displayName: '光鸭云盘',
+    kind: LoginKind.guangya,
+    loginUrl: 'https://www.guangyapan.com',
     source: CredentialSource.localStorage,
-    sampleScript: XunleiWebCredential.readScript,
-    parseSample: XunleiWebCredential.parse,
-    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-        '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-    validate: (credential) async {
-      final nickname = (credential['nickname'] ?? '').trim();
-      return nickname.isNotEmpty ? nickname : '已登录';
-    },
+  ),
+  LoginSpec(
+    platformId: 'ilanzou',
+    copy: ilanzouLoginCopy,
+    displayName: '蓝奏云优享版',
+    kind: LoginKind.ilanzou,
+    loginUrl: 'https://www.ilanzou.com',
+    source: CredentialSource.localStorage,
+  ),
+  LoginSpec(
+    platformId: 'lanzou',
+    copy: lanzouLoginCopy,
+    displayName: '蓝奏云',
+    kind: LoginKind.lanzou,
+    loginUrl: 'https://accounts.woozooo.com/account.php',
+    source: CredentialSource.cookie,
+    requiredCookies: const ['ylogin'],
   ),
 ];
+
+/// 迅雷网页登录（从迅雷账号密码登录页内的「网页登录」进入，与 API 登录并存）
+final LoginSpec xunleiWebSpec = LoginSpec(
+  platformId: 'xunlei',
+  displayName: '迅雷网盘',
+  pageTitle: '迅雷网页登录',
+  copy: xunleiWebLoginCopy,
+  loginUrl: XunleiWebCredential.loginUrl,
+  source: CredentialSource.localStorage,
+  sampleScript: XunleiWebCredential.readScript,
+  parseSample: XunleiWebCredential.parse,
+  userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  // 落库前必须打一次真实云盘接口（登录过程中网页会写入中间态 token）
+  validate: (credential) async {
+    final token = credential['accessToken'] ?? '';
+    if (token.isEmpty) return null;
+    final deviceId = (credential['deviceId'] ?? '').isNotEmpty
+        ? credential['deviceId']!
+        : XunleiApi.newDeviceId();
+    final ok = await XunleiApi().verifyAccessToken(
+      accessToken: token,
+      device: XunleiDevice(deviceId: deviceId, peerId: '', deviceSign: ''),
+      captchaToken: credential['captchaToken'] ?? '',
+    );
+    if (!ok) return null;
+    final nickname = (credential['nickname'] ?? '').trim();
+    return nickname.isEmpty ? '已登录' : nickname;
+  },
+);
 
 /// 视频平台（登录页与判定条件一致，只是域不同）。
 const _videoPlatforms = <(String, String, String, String)>[
@@ -121,6 +169,8 @@ List<LoginSpec> get videoLoginSpecs => [
         LoginSpec(
           platformId: 'video:$id',
           displayName: name,
+          pageTitle: '$name 登录',
+          copy: id == 'pixiv' ? pixivLoginCopy : videoLoginCopy,
           loginUrl: url,
           source: CredentialSource.cookie,
           requiredCookies: [cookie],

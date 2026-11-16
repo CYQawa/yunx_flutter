@@ -13,6 +13,10 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../../data/network/cookie_text.dart';
+import '../../ui/snackbar.dart';
+import 'login_copy.dart';
+import 'login_dialogs.dart';
 import 'login_spec.dart';
 
 /// 登录结果。
@@ -27,6 +31,8 @@ class LoginResult {
 ///
 /// 用户在网页里完成登录后，这里轮询采样本站凭证：形态完整且与上次不同 → 网络校验，
 /// 通过即返回；页面登录过程中会短暂出现半截 Cookie，靠形态预检挡掉。
+///
+/// 与原版一致的三件套：进入页面弹登录教程、右上角「粘贴」手动输入、右上角「保存」兜底。
 class WebLoginPage extends StatefulWidget {
   const WebLoginPage({super.key, required this.spec});
 
@@ -39,18 +45,27 @@ class WebLoginPage extends StatefulWidget {
 class _WebLoginPageState extends State<WebLoginPage> {
   static const _pollInterval = Duration(milliseconds: 1500);
   static const _validateThrottle = Duration(seconds: 5);
+  static const _sameCredentialRetry = Duration(seconds: 10);
 
   late final WebViewController _controller;
   Timer? _timer;
 
   static const _cookieChannel = MethodChannel('yunx/webview_cookie');
 
-  String? _pendingCredential;
-  String? _lastValidated;
-  DateTime? _lastValidateAt;
+  LoginCopy get copy => widget.spec.copy;
 
-  bool _busy = false;
-  String _status = '请在网页中完成登录';
+  String _lastValidated = '';
+  DateTime? _lastValidateAt;
+  String _lastFailedCredential = '';
+  DateTime? _lastFailedAt;
+
+  /// 保存 / 校验在途：期间禁用「保存」「粘贴」按钮，避免并发写库
+  bool _saving = false;
+
+  /// 校验成功后的待返回结果（手动保存路径由弹窗触发，需要暂存）
+  LoginResult? _pendingResult;
+
+  bool _finished = false;
 
   /// 页面加载进度 0..1；1 = 加载完成
   double _progress = 0;
@@ -86,12 +101,34 @@ class _WebLoginPageState extends State<WebLoginPage> {
       ..loadRequest(Uri.parse(spec.loginUrl))
       ..enableZoom(true);
     _timer = Timer.periodic(_pollInterval, (_) => _poll());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showIntroDialogs());
   }
 
   @override
   void dispose() {
     _timer?.cancel();
     super.dispose();
+  }
+
+  /// 进入页面先弹风控提示（百度），确认后再弹登录教程（避免两个弹窗叠层）。
+  Future<void> _showIntroDialogs() async {
+    if (!mounted) return;
+    final risk = copy.riskNotice;
+    if (risk != null) {
+      final acknowledged = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => RiskNoticeDialog(notice: risk),
+      );
+      if (acknowledged != true || !mounted) return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (_) => LoginTutorialDialog(
+        copy: copy,
+        platformName: spec.displayName,
+      ),
+    );
   }
 
   /// 打开双指缩放的兜底：
@@ -168,64 +205,150 @@ class _WebLoginPageState extends State<WebLoginPage> {
     }
   }
 
+  /// 网络校验：成功返回昵称，失败 null。（没有校验接口的平台只做形态校验，视为已登录）
+  Future<String?> _nicknameFor(Map<String, String> credential) async {
+    final validate = spec.validate;
+    if (validate == null) return '已登录';
+    try {
+      return await validate(credential);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 把粘贴文本转成凭证（视频平台先做 Cookie 形态整理）
+  Map<String, String>? _credentialFromText(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final parse = spec.parseSample;
+    if (parse != null) {
+      final parsed = parse(trimmed);
+      return parsed.isEmpty ? null : parsed;
+    }
+    final text =
+        copy.normalizePastedCookie ? normalizePastedCookie(trimmed) : trimmed;
+    final credential = spec.source == CredentialSource.cookie
+        ? <String, String>{'cookie': text}
+        : <String, String>{'accessToken': text};
+    return spec.isPlausible(credential) ? credential : null;
+  }
+
+  /// 自动检测：轮询网页凭证，形态完整且与上次失败值不同 → 节流后网络校验。
   Future<void> _poll() async {
-    if (_busy) return;
+    if (_finished || _saving) return;
     try {
       final credential = await _sample();
       if (credential == null || !spec.isPlausible(credential)) return;
+
       final signature = jsonEncode(credential);
       if (signature == _lastValidated) return;
 
       final now = DateTime.now();
+      final lastFailed = _lastFailedAt;
+      if (signature == _lastFailedCredential &&
+          lastFailed != null &&
+          now.difference(lastFailed) < _sameCredentialRetry) {
+        return;
+      }
       final last = _lastValidateAt;
       if (last != null && now.difference(last) < _validateThrottle) return;
 
-      _pendingCredential = signature;
-      await _validateAndSave(credential);
-    } catch (_) {
-      // 采样失败按"还没登录好"处理，继续轮询
-    }
-  }
+      _lastValidateAt = now;
+      _finished = true;
+      setState(() => _saving = true);
 
-  Future<void> _validateAndSave(Map<String, String> credential) async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _status = '正在校验登录状态…';
-    });
-
-    final validate = spec.validate;
-    final nickname = validate == null ? '已登录' : await validate(credential);
-    if (!mounted) return;
-
-    _lastValidated = _pendingCredential;
-    _lastValidateAt = DateTime.now();
-
-    if (nickname == null) {
-      setState(() {
-        _busy = false;
-        _status = '还没检测到完整登录状态';
-      });
-      return;
-    }
-
-    setState(() {
-      _busy = false;
-      _status = '登录成功';
-    });
-    Navigator.of(context).pop(
-      LoginResult(credential: credential, nickname: nickname),
-    );
-  }
-
-  Future<void> _manualSave() async {
-    final credential = await _sample();
-    if (credential == null || !spec.isPlausible(credential)) {
+      final nickname = await _nicknameFor(credential);
       if (!mounted) return;
-      setState(() => _status = '仍未读到登录凭证，请确认已在网页登录完成');
-      return;
+
+      if (nickname == null) {
+        // 中间态/凭证无效：记下原文继续轮询
+        _lastValidated = signature;
+        _lastFailedCredential = signature;
+        _lastFailedAt = DateTime.now();
+        _finished = false;
+        setState(() => _saving = false);
+        return;
+      }
+
+      setState(() => _saving = false);
+      showYunxSnackBar(context, '登录成功');
+      if (mounted) {
+        Navigator.of(context).pop(
+          LoginResult(credential: credential, nickname: nickname),
+        );
+      }
+    } catch (_) {
+      // 采样失败按「还没登录好」处理，继续轮询
+      if (mounted) setState(() => _saving = false);
+      _finished = false;
     }
-    await _validateAndSave(credential);
+  }
+
+  /// 右上角「保存」：手动提取一次网页凭证（自动检测失败时的兜底）。
+  Future<void> _manualSave() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final credential = await _sample();
+      if (!mounted) return;
+      if (credential == null || !spec.isPlausible(credential)) {
+        showYunxSnackBar(context, copy.noLoginState);
+        return;
+      }
+      final nickname = await _nicknameFor(credential);
+      if (!mounted) return;
+      if (nickname == null) {
+        showYunxSnackBar(context, copy.noLoginState);
+        return;
+      }
+      showYunxSnackBar(context, '登录成功');
+      if (mounted) {
+        Navigator.of(context).pop(
+          LoginResult(credential: credential, nickname: nickname),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  /// 右上角「粘贴」：手动输入 Cookie / Token / 凭据。
+  Future<void> _openPasteDialog() async {
+    if (_saving) return;
+    _pendingResult = null;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => PasteCredentialDialog(
+        copy: copy,
+        onSave: _savePasted,
+      ),
+    );
+    if (saved != true || !mounted) return;
+    showYunxSnackBar(context, '登录成功');
+    Navigator.of(context).pop(_pendingResult);
+  }
+
+  Future<bool> _savePasted(String raw) async {
+    final credential = _credentialFromText(raw);
+    if (credential == null) {
+      if (mounted) showYunxSnackBar(context, copy.invalidMessage);
+      return false;
+    }
+    final nickname = await _nicknameFor(credential);
+    if (nickname == null) {
+      if (mounted) showYunxSnackBar(context, copy.invalidMessage);
+      return false;
+    }
+    _pendingResult = LoginResult(credential: credential, nickname: nickname);
+    return true;
+  }
+
+  void _reload() {
+    setState(() {
+      _loadError = null;
+      _progress = 0;
+    });
+    _controller.reload();
   }
 
   @override
@@ -234,35 +357,33 @@ class _WebLoginPageState extends State<WebLoginPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('${spec.displayName}登录'),
+        title: Text(spec.title),
         actions: [
+          if (copy.showRefresh)
+            IconButton(
+              tooltip: '刷新网页',
+              onPressed: _saving ? null : _reload,
+              icon: const Icon(Icons.refresh),
+            ),
+          IconButton(
+            tooltip: copy.manualTitle,
+            onPressed: _saving ? null : _openPasteDialog,
+            icon: const Icon(Icons.content_paste_outlined),
+          ),
           TextButton(
-            onPressed: _busy ? null : _manualSave,
-            child: const Text('保存'),
+            onPressed: _saving ? null : _manualSave,
+            child: _saving
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('保存'),
           ),
         ],
       ),
       body: Column(
         children: [
-          Container(
-            width: double.infinity,
-            color: theme.colorScheme.surfaceContainerHigh,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.info_outline,
-                  size: 16,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(_status, style: theme.textTheme.bodySmall),
-                ),
-              ],
-            ),
-          ),
-          if (_busy) const LinearProgressIndicator(minHeight: 2),
           // 页面加载进度：不显示进度就等于白屏，用户会以为卡死
           if (_progress < 1 && _loadError == null)
             LinearProgressIndicator(value: _progress, minHeight: 2),
@@ -271,29 +392,11 @@ class _WebLoginPageState extends State<WebLoginPage> {
               children: [
                 WebViewWidget(controller: _controller),
                 if (_loadError != null)
-                  _LoadErrorView(
-                    message: _loadError!,
-                    onRetry: () {
-                      setState(() {
-                        _loadError = null;
-                        _progress = 0;
-                      });
-                      _controller.reload();
-                    },
-                  )
+                  _LoadErrorView(message: _loadError!, onRetry: _reload)
                 else if (_progress <= 0.05)
-                  const ColoredBox(
-                    color: Color(0xFFFFFFFF),
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          CircularProgressIndicator(),
-                          SizedBox(height: 16),
-                          Text('正在加载登录页…'),
-                        ],
-                      ),
-                    ),
+                  ColoredBox(
+                    color: theme.colorScheme.surface,
+                    child: const Center(child: CircularProgressIndicator()),
                   ),
               ],
             ),
@@ -323,10 +426,18 @@ class _LoadErrorView extends StatelessWidget {
             children: [
               Icon(Icons.cloud_off, size: 48, color: theme.colorScheme.error),
               const SizedBox(height: 12),
-              Text('登录页加载失败', style: theme.textTheme.titleMedium),
+              Text('网页加载失败', style: theme.textTheme.titleMedium),
               const SizedBox(height: 6),
               Text(
                 message,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '若这个平台在本地访问不了（例如被墙的境外站点），请先连上代理再重试',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,

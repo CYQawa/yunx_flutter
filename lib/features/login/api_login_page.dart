@@ -11,6 +11,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/network/guangya_api.dart';
+import 'login_copy.dart';
+import 'login_dialogs.dart';
 import 'web_login_page.dart';
 
 /// 账号密码 / 短信验证码登录（光鸭等只有 API 登录的平台）。
@@ -46,6 +48,21 @@ class _ApiLoginPageState extends State<ApiLoginPage> {
   GuangYaSmsChallenge? _challenge;
   int _countdown = 0;
   Timer? _countdownTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (_) => const LoginTutorialDialog(
+          copy: guangyaLoginCopy,
+          platformName: '光鸭云盘',
+        ),
+      );
+    });
+  }
 
   @override
   void dispose() {
@@ -155,7 +172,22 @@ class _ApiLoginPageState extends State<ApiLoginPage> {
     final isPassword = _mode == _LoginMode.password;
 
     return Scaffold(
-      appBar: AppBar(title: Text('光鸭云盘登录')),
+      appBar: AppBar(
+        title: const Text('光鸭云盘登录'),
+        actions: [
+          IconButton(
+            tooltip: '登录教程',
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => const LoginTutorialDialog(
+                copy: guangyaLoginCopy,
+                platformName: '光鸭云盘',
+              ),
+            ),
+            icon: const Icon(Icons.info_outline),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
