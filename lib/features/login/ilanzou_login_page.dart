@@ -102,6 +102,8 @@ class _ILanzouLoginPageState extends State<ILanzouLoginPage> {
             'appToken': token,
             'uuid': uuid,
             'account': account,
+            // 原版同时保存密码：appToken 失效后用它自动重新登录
+            'password': password,
             if (info != null && info.userId.isNotEmpty) 'userId': info.userId,
             if (info != null && info.account.isNotEmpty) 'mapAccount': info.account,
           },

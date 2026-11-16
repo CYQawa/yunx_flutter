@@ -48,7 +48,7 @@ void main() {
 
   testWidgets('迅雷 API 登录页：账号密码 / 短信登录切换，保留网页登录入口', (tester) async {
     final db = AppDatabase.memory();
-    addTearDown(db.close);;
+    addTearDown(db.close);
     final repository = AccountRepository(db);
 
     await tester.pumpWidget(
