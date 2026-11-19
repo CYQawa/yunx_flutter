@@ -10,6 +10,7 @@ import '../auth/account_repository.dart';
 import '../network/share_platform.dart';
 import 'drive_provider.dart';
 import 'baidu_drive_provider.dart';
+import 'c139_drive_provider.dart';
 import 'guangya_drive_provider.dart';
 import 'ilanzou_drive_provider.dart';
 import 'pan115_drive_provider.dart';
@@ -30,6 +31,7 @@ DriveProvider? createDriveProvider(
     SharePlatform.ilanzou => ILanzouDriveProvider(),
     SharePlatform.pan123 => Pan123DriveProvider(),
     SharePlatform.baidu => BaiduDriveProvider(),
+    SharePlatform.c139 => C139DriveProvider(),
     SharePlatform.xunlei => XunleiDriveProvider(repository: repository),
     SharePlatform.pan115 => Pan115DriveProvider(),
     _ => null,

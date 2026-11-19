@@ -6,6 +6,7 @@
  * 详见项目根目录 LICENSE。
  */
 
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yunx/data/network/aes_ecb.dart';
 import 'package:yunx/data/network/cookie_text.dart';
@@ -131,5 +132,20 @@ void main() {
         isNot(sign),
       );
     });
+  });
+
+  test('AES-128-CBC 已知向量并可解密', () {
+    final iv = _hex('000102030405060708090a0b0c0d0e0f');
+    final cipher = AesEcb.encryptCbcBase64(
+      'hello world',
+      '0123456789abcdef',
+      iv: iv,
+    );
+    // openssl enc -aes-128-cbc -K 30313233343536373839616263646566 -iv 000102...
+    expect(cipher, 'AAECAwQFBgcICQoLDA0ODzkGmL6+/HeXqIDR99k4c6s=');
+    expect(
+      AesEcb.decryptCbcBase64(cipher, '0123456789abcdef'),
+      'hello world',
+    );
   });
 }

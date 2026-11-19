@@ -6,6 +6,11 @@
  * 详见项目根目录 LICENSE。
  */
 
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
 /// AES-128 / ECB / PKCS5Padding（只做「加密后转十六进制」这一件事）。
 ///
 /// 蓝奏云优享版把请求时间戳按 `AES/ECB/PKCS5Padding(key="lanZouY-disk-app")` 加密后
@@ -38,6 +43,139 @@ class AesEcb {
     }
     return buffer.toString();
   }
+
+  /// AES-128-CBC 加密，随机 IV 前置，输出 base64（139 分享请求体）。
+  static String encryptCbcBase64(String plain, String key, {List<int>? iv}) {
+    final keyBytes = _utf8(key);
+    if (keyBytes.length != 16) {
+      throw ArgumentError.value(keyBytes, 'key', 'AES-128 需要 16 字节密钥');
+    }
+    final effectiveIv = iv != null
+        ? List<int>.from(iv)
+        : List<int>.generate(16, (_) => _random.nextInt(256));
+    if (effectiveIv.length != 16) {
+      throw ArgumentError.value(effectiveIv, 'iv', 'AES-CBC 需要 16 字节 IV');
+    }
+    final padded = _pkcs5Pad(_utf8(plain));
+    final roundKeys = _expandKey(keyBytes);
+    final out = <int>[...effectiveIv];
+    var previous = effectiveIv;
+    for (var offset = 0; offset < padded.length; offset += blockSize) {
+      final block = List<int>.generate(
+        blockSize,
+        (i) => padded[offset + i] ^ previous[i],
+      );
+      final encrypted = _encryptBlock(block, roundKeys);
+      out.addAll(encrypted);
+      previous = encrypted;
+    }
+    return base64.encode(out);
+  }
+
+  /// AES-128-CBC 解密：base64 → IV 前置密文 → PKCS5 去填充；若为 gzip 先解压。
+  static String decryptCbcBase64(String encoded, String key) {
+    final keyBytes = _utf8(key);
+    if (keyBytes.length != 16) {
+      throw ArgumentError.value(keyBytes, 'key', 'AES-128 需要 16 字节密钥');
+    }
+    final raw = base64.decode(encoded);
+    if (raw.length < 32 || raw.length % 16 != 0) {
+      throw const FormatException('AES-CBC 密文长度异常');
+    }
+    final iv = raw.sublist(0, 16);
+    final roundKeys = _expandKey(keyBytes);
+    final out = <int>[];
+    var previous = iv;
+    for (var offset = 16; offset < raw.length; offset += 16) {
+      final block = raw.sublist(offset, offset + 16);
+      final decrypted = _decryptBlock(block, roundKeys);
+      out.addAll(
+        List<int>.generate(16, (i) => decrypted[i] ^ previous[i]),
+      );
+      previous = block;
+    }
+    final pad = out.isEmpty ? 0 : out.last;
+    if (pad <= 0 || pad > 16 || pad > out.length) {
+      throw const FormatException('AES-CBC 填充异常');
+    }
+    final body = out.sublist(0, out.length - pad);
+    final bytes = Uint8List.fromList(body);
+    if (bytes.length > 2 && bytes[0] == 0x1f && bytes[1] == 0x8b) {
+      return utf8.decode(gzip.decode(bytes));
+    }
+    return utf8.decode(bytes);
+  }
+
+  static final List<int> _invSbox = () {
+    final out = List<int>.filled(256, 0);
+    for (var i = 0; i < 256; i++) {
+      out[_sbox[i]] = i;
+    }
+    return out;
+  }();
+
+  static List<int> _decryptBlock(List<int> block, List<int> roundKeys) {
+    final state = List<int>.from(block);
+    _addRoundKey(state, roundKeys, 10);
+    for (var round = 9; round >= 1; round--) {
+      _invShiftRows(state);
+      _invSubBytes(state);
+      _addRoundKey(state, roundKeys, round);
+      _invMixColumns(state);
+    }
+    _invShiftRows(state);
+    _invSubBytes(state);
+    _addRoundKey(state, roundKeys, 0);
+    return state;
+  }
+
+  static void _invSubBytes(List<int> state) {
+    for (var i = 0; i < 16; i++) {
+      state[i] = _invSbox[state[i]];
+    }
+  }
+
+  static void _invShiftRows(List<int> state) {
+    for (var row = 1; row < 4; row++) {
+      final values = [
+        state[row],
+        state[row + 4],
+        state[row + 8],
+        state[row + 12],
+      ];
+      for (var col = 0; col < 4; col++) {
+        state[row + 4 * ((col + row) % 4)] = values[col];
+      }
+    }
+  }
+
+  static void _invMixColumns(List<int> state) {
+    for (var col = 0; col < 4; col++) {
+      final i = col * 4;
+      final a0 = state[i];
+      final a1 = state[i + 1];
+      final a2 = state[i + 2];
+      final a3 = state[i + 3];
+      state[i] = _gmul(a0, 14) ^ _gmul(a1, 11) ^ _gmul(a2, 13) ^ _gmul(a3, 9);
+      state[i + 1] = _gmul(a0, 9) ^ _gmul(a1, 14) ^ _gmul(a2, 11) ^ _gmul(a3, 13);
+      state[i + 2] = _gmul(a0, 13) ^ _gmul(a1, 9) ^ _gmul(a2, 14) ^ _gmul(a3, 11);
+      state[i + 3] = _gmul(a0, 11) ^ _gmul(a1, 13) ^ _gmul(a2, 9) ^ _gmul(a3, 14);
+    }
+  }
+
+  static int _gmul(int a, int b) {
+    var x = a & 0xff;
+    var y = b & 0xff;
+    var result = 0;
+    while (y > 0) {
+      if (y & 1 != 0) result ^= x;
+      x = _xtime(x);
+      y >>= 1;
+    }
+    return result & 0xff;
+  }
+
+  static final Random _random = Random.secure();
 
   static List<int> _utf8(String text) {
     final bytes = <int>[];
