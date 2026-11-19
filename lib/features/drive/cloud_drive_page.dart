@@ -46,6 +46,8 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
   bool _loading = true;
   String? _error;
   String? _busyMessage;
+  bool _selectionMode = false;
+  final Set<String> _selected = {};
 
   bool _searchOpen = false;
   final _searchController = TextEditingController();
@@ -430,6 +432,205 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
     );
   }
 
+  void _enterSelection(ShareFile file) {
+    setState(() {
+      _selectionMode = true;
+      _selected
+        ..clear()
+        ..add(file.fid);
+    });
+  }
+
+  void _toggleSelection(ShareFile file) {
+    setState(() {
+      if (!_selected.remove(file.fid)) _selected.add(file.fid);
+      if (_selected.isEmpty) _selectionMode = false;
+    });
+  }
+
+  void _exitSelection() {
+    setState(() {
+      _selectionMode = false;
+      _selected.clear();
+    });
+  }
+
+  void _selectAll() {
+    setState(() {
+      _selected
+        ..clear()
+        ..addAll(_displayFiles.map((file) => file.fid));
+    });
+  }
+
+  List<ShareFile> get _selectedFiles =>
+      [for (final file in _files) if (_selected.contains(file.fid)) file];
+
+  Future<void> _downloadMany(List<ShareFile> files) async {
+    if (files.isEmpty) return;
+    setState(() => _busyMessage = '正在获取下载直链…');
+    final links = <DownloadLink>[];
+    var scanned = 0;
+
+    Future<void> collect(ShareFile file) async {
+      if (links.length >= 200) return;
+      if (!file.isDir) {
+        setState(() => _busyMessage = '正在获取直链 ${links.length + 1}…');
+        try {
+          links.add(
+            await _provider.getCloudDownloadLink(
+              account: widget.account,
+              file: file,
+            ),
+          );
+        } catch (_) {
+          // 单个失败不阻断
+        }
+        return;
+      }
+      if (scanned >= 200) return;
+      scanned++;
+      final children = await _provider.listCloudFiles(
+        account: widget.account,
+        dirFid: _provider.cloudFolderId(file),
+      );
+      for (final child in children) {
+        if (links.length >= 200) break;
+        await collect(child);
+      }
+    }
+
+    try {
+      for (final file in files) {
+        if (links.length >= 200) break;
+        await collect(file);
+      }
+      if (!mounted) return;
+      setState(() => _busyMessage = null);
+      if (links.isEmpty) {
+        showYunxSnackBar(context, '没有取到可用的下载直链');
+        return;
+      }
+      _exitSelection();
+      await showFolderLinksSheet(context, links);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busyMessage = null);
+      showYunxSnackBar(context, e.toString());
+    }
+  }
+
+  Future<void> _shareMany(List<ShareFile> files) async {
+    if (files.isEmpty || !_provider.supportsShareCreate) return;
+    final request = await showDialog<_ShareRequest>(
+      context: context,
+      builder: (_) => _ShareDialog(
+        fileName: files.length == 1
+            ? files.first.name
+            : '已选择 ${files.length} 项',
+        options: _provider.shareExpireOptions,
+      ),
+    );
+    if (request == null) return;
+    setState(() => _busyMessage = '正在创建分享…');
+    try {
+      final info = await _provider.createShare(
+        account: widget.account,
+        files: files,
+        title: files.length == 1 ? files.first.name : '分享文件',
+        withPassword: request.withPassword,
+        passcode: request.passcode,
+        expiredType: request.expiredType,
+      );
+      if (!mounted) return;
+      setState(() => _busyMessage = null);
+      _exitSelection();
+      await _showShareResult(info);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busyMessage = null);
+      showYunxSnackBar(context, e.toString());
+    }
+  }
+
+  Future<void> _moveMany(List<ShareFile> files) async {
+    if (files.isEmpty) return;
+    final target = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => _MovePickerPage(
+          provider: _provider,
+          account: widget.account,
+          title: '移动到',
+        ),
+      ),
+    );
+    if (target == null) return;
+    setState(() => _busyMessage = '正在移动…');
+    try {
+      await _provider.moveFiles(
+        account: widget.account,
+        files: files,
+        toDirFid: target,
+      );
+      if (!mounted) return;
+      setState(() => _busyMessage = null);
+      _exitSelection();
+      await _reload();
+      if (mounted) showYunxSnackBar(context, '已移动');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busyMessage = null);
+      showYunxSnackBar(context, e.toString());
+    }
+  }
+
+  Future<void> _deleteMany(List<ShareFile> files) async {
+    if (files.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.delete_outline),
+        title: const Text('删除文件'),
+        content: Text(
+          files.length == 1
+              ? '确定删除「${files.first.name}」吗？'
+              : '确定删除已选择的 ${files.length} 项吗？',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+              foregroundColor: Theme.of(dialogContext).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    setState(() => _busyMessage = '正在删除…');
+    try {
+      await _provider.deleteFiles(
+        account: widget.account,
+        files: files,
+      );
+      if (!mounted) return;
+      setState(() => _busyMessage = null);
+      _exitSelection();
+      await _reload();
+      if (mounted) showYunxSnackBar(context, '已删除');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busyMessage = null);
+      showYunxSnackBar(context, e.toString());
+    }
+  }
+
   Future<void> _reload() async {
     final keep = [..._path];
     await _loadDir(_currentFid, keep);
@@ -519,31 +720,70 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.platform.displayName),
-        actions: [
-          IconButton(
-            tooltip: _searchOpen ? '关闭搜索' : '搜索文件',
-            onPressed: () => setState(() => _searchOpen = !_searchOpen),
-            icon: Icon(
-              Icons.search,
-              color: _searchOpen ? theme.colorScheme.primary : null,
-            ),
-          ),
-          IconButton(
-            tooltip: '新建',
-            onPressed: _createFolder,
-            icon: const Icon(Icons.add),
-          ),
-          IconButton(
-            tooltip: '刷新',
-            onPressed: _loading ? null : _reload,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
+        leading: _selectionMode
+            ? IconButton(
+                tooltip: '取消选择',
+                onPressed: _exitSelection,
+                icon: const Icon(Icons.close),
+              )
+            : null,
+        title: Text(
+          _selectionMode
+              ? '已选 ${_selected.length} 项'
+              : widget.platform.displayName,
+        ),
+        actions: _selectionMode
+            ? [
+                TextButton(
+                  onPressed: _selectAll,
+                  child: const Text('全选'),
+                ),
+                IconButton(
+                  tooltip: '删除选中',
+                  onPressed: _selected.isEmpty
+                      ? null
+                      : () => _deleteMany(_selectedFiles),
+                  icon: const Icon(Icons.delete_outline),
+                ),
+              ]
+            : [
+                IconButton(
+                  tooltip: _searchOpen ? '关闭搜索' : '搜索文件',
+                  onPressed: () => setState(() => _searchOpen = !_searchOpen),
+                  icon: Icon(
+                    Icons.search,
+                    color: _searchOpen ? theme.colorScheme.primary : null,
+                  ),
+                ),
+                IconButton(
+                  tooltip: '新建',
+                  onPressed: _createFolder,
+                  icon: const Icon(Icons.add),
+                ),
+                IconButton(
+                  tooltip: '刷新',
+                  onPressed: _loading ? null : _reload,
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
       ),
       body: Stack(
         children: [
           _buildBody(theme),
+          if (_selectionMode)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: _CloudSelectionBar(
+                count: _selected.length,
+                supportsShare: _provider.supportsShareCreate,
+                onDownload: () => _downloadMany(_selectedFiles),
+                onShare: () => _shareMany(_selectedFiles),
+                onMove: () => _moveMany(_selectedFiles),
+                onDelete: () => _deleteMany(_selectedFiles),
+              ),
+            ),
           if (_busyMessage != null)
             Positioned.fill(
               child: ColoredBox(
@@ -685,7 +925,7 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
             )
           else
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+              padding: EdgeInsets.fromLTRB(16, 8, 16, _selectionMode ? 96 : 32),
               sliver: SliverList.separated(
                 itemCount: display.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 3),
@@ -694,19 +934,127 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
                   return CloudFileRow(
                     file: file,
                     shape: shapes.listGroup(index, display.length),
+                    selected: _selected.contains(file.fid),
+                    showCheckbox: _selectionMode,
                     onTap: () {
-                      if (file.isDir) {
+                      if (_selectionMode) {
+                        _toggleSelection(file);
+                      } else if (file.isDir) {
                         _openFolder(file);
                       } else {
                         _openActions(file);
                       }
                     },
-                    onMore: () => _openActions(file),
+                    onLongPress: _selectionMode
+                        ? null
+                        : () => _enterSelection(file),
+                    onMore: _selectionMode ? null : () => _openActions(file),
                   );
                 },
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _CloudSelectionBar extends StatelessWidget {
+  const _CloudSelectionBar({
+    required this.count,
+    required this.supportsShare,
+    required this.onDownload,
+    required this.onShare,
+    required this.onMove,
+    required this.onDelete,
+  });
+
+  final int count;
+  final bool supportsShare;
+  final VoidCallback onDownload;
+  final VoidCallback onShare;
+  final VoidCallback onMove;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        child: Material(
+          elevation: 4,
+          color: scheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(20),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              children: [
+                _action(
+                  context,
+                  icon: Icons.download_outlined,
+                  label: '下载',
+                  onTap: count == 0 ? null : onDownload,
+                ),
+                if (supportsShare)
+                  _action(
+                    context,
+                    icon: Icons.share_outlined,
+                    label: '分享',
+                    onTap: count == 0 ? null : onShare,
+                  ),
+                _action(
+                  context,
+                  icon: Icons.drive_file_move_outlined,
+                  label: '移动',
+                  onTap: count == 0 ? null : onMove,
+                ),
+                _action(
+                  context,
+                  icon: Icons.delete_outline,
+                  label: '删除',
+                  color: scheme.error,
+                  onTap: count == 0 ? null : onDelete,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _action(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    required VoidCallback? onTap,
+    Color? color,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final foreground = onTap == null
+        ? scheme.onSurfaceVariant.withValues(alpha: 0.38)
+        : (color ?? scheme.primary);
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 22, color: foreground),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: foreground,
+                    ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

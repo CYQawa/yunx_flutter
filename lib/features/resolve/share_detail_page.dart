@@ -63,6 +63,8 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
   String _query = '';
 
   String? _batchProgress;
+  bool _selectionMode = false;
+  final Set<String> _selected = {};
 
   @override
   void initState() {
@@ -197,6 +199,100 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
   Future<void> _goUp() async {
     if (_path.isEmpty) return;
     await _navigateToLevel(_path.length - 1);
+  }
+
+  void _enterSelection(ShareFile file) {
+    setState(() {
+      _selectionMode = true;
+      _selected
+        ..clear()
+        ..add(file.fid);
+    });
+  }
+
+  void _toggleSelection(ShareFile file) {
+    setState(() {
+      if (!_selected.remove(file.fid)) _selected.add(file.fid);
+      if (_selected.isEmpty) _selectionMode = false;
+    });
+  }
+
+  void _exitSelection() {
+    setState(() {
+      _selectionMode = false;
+      _selected.clear();
+    });
+  }
+
+  void _selectAll() {
+    setState(() {
+      _selected
+        ..clear()
+        ..addAll(_displayFiles.map((file) => file.fid));
+    });
+  }
+
+  List<ShareFile> get _selectedFiles =>
+      [for (final file in _files) if (_selected.contains(file.fid)) file];
+
+  Future<void> _downloadSelected() async {
+    final provider = _provider;
+    final session = _session;
+    if (provider == null || session == null) return;
+    final selected = _selectedFiles;
+    if (selected.isEmpty) return;
+    final links = <DownloadLink>[];
+    var scanned = 0;
+    setState(() => _batchProgress = '正在获取下载直链…');
+
+    Future<void> collect(ShareFile file) async {
+      if (links.length >= 200) return;
+      if (!file.isDir) {
+        setState(() => _batchProgress = '正在获取直链 ${links.length + 1}…');
+        try {
+          links.add(
+            await provider.getShareDownloadLink(
+              session: session,
+              file: file,
+              account: widget.account,
+            ),
+          );
+        } catch (_) {
+          // 单个失败不阻断
+        }
+        return;
+      }
+      if (scanned >= 200) return;
+      scanned++;
+      final children = await provider.listShareFiles(
+        session: session,
+        dirFid: file.fid,
+        account: widget.account,
+      );
+      for (final child in children) {
+        if (links.length >= 200) break;
+        await collect(child);
+      }
+    }
+
+    try {
+      for (final file in selected) {
+        if (links.length >= 200) break;
+        await collect(file);
+      }
+      if (!mounted) return;
+      setState(() => _batchProgress = null);
+      if (links.isEmpty) {
+        showYunxSnackBar(context, '没有取到可用的下载直链');
+        return;
+      }
+      _exitSelection();
+      await showFolderLinksSheet(context, links);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _batchProgress = null);
+      showYunxSnackBar(context, e.toString());
+    }
   }
 
   Future<void> _fetchLink(ShareFile file) async {
@@ -352,26 +448,56 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-          actions: [
-            IconButton(
-              tooltip: _searchOpen ? '关闭搜索' : '搜索文件',
-              onPressed: () => setState(() => _searchOpen = !_searchOpen),
-              icon: Icon(
-                Icons.search,
-                color: _searchOpen ? theme.colorScheme.primary : null,
-              ),
-            ),
-            IconButton(
-              tooltip: '刷新',
-              onPressed: _loading ? null : () => _loadRoot(refresh: true),
-              icon: const Icon(Icons.refresh),
-            ),
-          ],
+          leading: _selectionMode
+              ? IconButton(
+                  tooltip: '取消选择',
+                  onPressed: _exitSelection,
+                  icon: const Icon(Icons.close),
+                )
+              : null,
+          title: Text(
+            _selectionMode ? '已选 ${_selected.length} 项' : title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          actions: _selectionMode
+              ? [
+                  TextButton(
+                    onPressed: _selectAll,
+                    child: const Text('全选'),
+                  ),
+                ]
+              : [
+                  IconButton(
+                    tooltip: _searchOpen ? '关闭搜索' : '搜索文件',
+                    onPressed: () => setState(() => _searchOpen = !_searchOpen),
+                    icon: Icon(
+                      Icons.search,
+                      color: _searchOpen ? theme.colorScheme.primary : null,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '刷新',
+                    onPressed: _loading ? null : () => _loadRoot(refresh: true),
+                    icon: const Icon(Icons.refresh),
+                  ),
+                ],
         ),
         body: Stack(
           children: [
             _buildBody(theme),
+            if (_selectionMode)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: _ShareSelectionBar(
+                  count: _selected.length,
+                  canDownload: widget.account != null ||
+                      (_provider?.supportsGuestDownload ?? false),
+                  onDownload: _downloadSelected,
+                ),
+              ),
             if (_batchProgress != null)
               Positioned.fill(
                 child: ColoredBox(
@@ -569,7 +695,7 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
             )
           else
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+              padding: EdgeInsets.fromLTRB(16, 8, 16, _selectionMode ? 96 : 32),
               sliver: SliverList.separated(
                 itemCount: display.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 3),
@@ -579,19 +705,93 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
                     file: file,
                     shape: shapes.listGroup(index, display.length),
                     trailingBusy: _fetchingFid == file.fid,
+                    selected: _selected.contains(file.fid),
+                    showCheckbox: _selectionMode,
                     onTap: () {
-                      if (file.isDir) {
+                      if (_selectionMode) {
+                        _toggleSelection(file);
+                      } else if (file.isDir) {
                         _openFolder(file);
                       } else {
                         _openActions(file);
                       }
                     },
-                    onMore: file.isDir ? () => _openActions(file) : null,
+                    onMore: _selectionMode || !file.isDir
+                        ? null
+                        : () => _openActions(file),
+                    onLongPress: _selectionMode
+                        ? null
+                        : () => _enterSelection(file),
                   );
                 },
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _ShareSelectionBar extends StatelessWidget {
+  const _ShareSelectionBar({
+    required this.count,
+    required this.canDownload,
+    required this.onDownload,
+  });
+
+  final int count;
+  final bool canDownload;
+  final VoidCallback onDownload;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final enabled = count > 0 && canDownload;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        child: Material(
+          elevation: 4,
+          color: scheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(20),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: enabled ? onDownload : null,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.download_outlined,
+                            size: 22,
+                            color: enabled
+                                ? scheme.primary
+                                : scheme.onSurfaceVariant.withValues(alpha: 0.38),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            canDownload ? '下载选中' : '登录后可下载',
+                            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                  color: enabled
+                                      ? scheme.primary
+                                      : scheme.onSurfaceVariant.withValues(alpha: 0.38),
+                                ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
