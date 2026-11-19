@@ -11,6 +11,7 @@ import '../network/share_platform.dart';
 import 'drive_provider.dart';
 import 'guangya_drive_provider.dart';
 import 'ilanzou_drive_provider.dart';
+import 'pan123_drive_provider.dart';
 import 'quark_drive_provider.dart';
 import 'uc_drive_provider.dart';
 
@@ -24,6 +25,7 @@ DriveProvider? createDriveProvider(
     SharePlatform.uc => UCDriveProvider(repository: repository),
     SharePlatform.guangya => GuangYaDriveProvider(),
     SharePlatform.ilanzou => ILanzouDriveProvider(),
+    SharePlatform.pan123 => Pan123DriveProvider(),
     _ => null,
   };
 }
