@@ -47,13 +47,18 @@ class _ResolvePageState extends State<ResolvePage> {
   }
 
   Future<void> _openBookmarks() async {
-    await Navigator.of(context).push<void>(
+    final link = await Navigator.of(context).push<String>(
       MaterialPageRoute(
         builder: (_) => BookmarksPage(repository: widget.bookmarks),
       ),
     );
     if (!mounted) return;
     setState(() => _homeFuture = widget.bookmarks.homePinned());
+    if (link == null || link.trim().isEmpty) return;
+    _linkController.text = link;
+    _pwdController.clear();
+    _onLinkChanged(link);
+    await _onResolve();
   }
 
   Future<void> _openShortcut(Bookmark bookmark) async {

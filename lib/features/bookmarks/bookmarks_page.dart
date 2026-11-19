@@ -69,6 +69,14 @@ class _BookmarksPageState extends State<BookmarksPage> {
               ),
               const Divider(),
               ListTile(
+                leading: const Icon(Icons.open_in_new),
+                title: const Text('解析此链接'),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  Navigator.of(context).pop(bookmark.link);
+                },
+              ),
+              ListTile(
                 leading: const Icon(Icons.copy),
                 title: const Text('复制链接'),
                 onTap: () async {
