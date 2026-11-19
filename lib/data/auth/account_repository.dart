@@ -70,16 +70,20 @@ class AccountRepository {
   /// 迁移器等内部组件需要直接读 meta / 事务
   AppDatabase get database => _db;
 
-  static Account _toModel(AccountRow row) {
-    Map<String, String> credential = const {};
+  static Map<String, String> _decodeCredential(String raw) {
     try {
-      final decoded = jsonDecode(row.credential);
+      final decoded = jsonDecode(raw);
       if (decoded is Map) {
-        credential = decoded.map((k, v) => MapEntry('$k', '$v'));
+        return decoded.map((k, v) => MapEntry('$k', '$v'));
       }
     } on FormatException {
       // 老数据损坏时按空凭证处理，账号仍保留
     }
+    return const <String, String>{};
+  }
+
+  static Account _toModel(AccountRow row) {
+    final credential = _decodeCredential(row.credential);
     return Account(
       id: row.id,
       platform: row.platform,
@@ -125,6 +129,34 @@ class AccountRepository {
           ..orderBy([(t) => OrderingTerm(expression: t.isPrimary, mode: OrderingMode.desc)]))
         .get();
     return rows.map(_toModel).toList();
+  }
+
+  /// 按 id 取单条账号（令牌续期后回读用）
+  Future<Account?> byId(String id) async {
+    final row = await (_db.select(_db.accounts)
+          ..where((t) => t.id.equals(id)))
+        .getSingleOrNull();
+    return row == null ? null : _toModel(row);
+  }
+
+  /// 只更新凭证 JSON，保留昵称 / 备注 / 主账号 / 登录时间 / 状态。
+  ///
+  /// 迅雷 refresh_token 续期只换 access_token + refresh_token（对应原版
+  /// `XunleiAccountRepository.updateTokens` 的 `copy(...)`），登录时间不能跟着变。
+  Future<Account?> updateCredential(
+    String id,
+    Map<String, String> Function(Map<String, String> credential) transform,
+  ) async {
+    return _db.transaction(() async {
+      final row = await (_db.select(_db.accounts)
+            ..where((t) => t.id.equals(id)))
+          .getSingleOrNull();
+      if (row == null) return null;
+      final next = jsonEncode(transform(_decodeCredential(row.credential)));
+      await (_db.update(_db.accounts)..where((t) => t.id.equals(id)))
+          .write(AccountsCompanion(credential: Value(next)));
+      return _toModel(row.copyWith(credential: next));
+    });
   }
 
   Future<int> countByPlatform(String platform) async {

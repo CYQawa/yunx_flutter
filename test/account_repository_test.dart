@@ -13,6 +13,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'package:yunx/data/auth/account_repository.dart';
 import 'package:yunx/data/auth/legacy_migrator.dart';
 import 'package:yunx/data/db/app_database.dart';
+import 'package:yunx/data/network/xunlei_web_credential.dart';
 
 /// 造一份 Room 形态的旧库
 File _createLegacyDb() {
@@ -156,5 +157,46 @@ void main() {
 
     expect(second.imported, 0);
     expect(await repo.byPlatform('quark'), hasLength(1));
+  });
+
+  test('旧库迁移：迅雷网页登录的 authType 一并保留', () async {
+    final dir = Directory.systemTemp.createTempSync('yunx_legacy_xunlei');
+    final file = File('${dir.path}/yunx.db');
+    final legacy = sqlite3.open(file.path);
+    legacy.execute('''
+      CREATE TABLE xunlei_account (
+        id TEXT PRIMARY KEY NOT NULL,
+        accessToken TEXT NOT NULL,
+        refreshToken TEXT NOT NULL,
+        deviceId TEXT NOT NULL,
+        captchaToken TEXT NOT NULL,
+        nickname TEXT NOT NULL,
+        authType TEXT NOT NULL DEFAULT '',
+        updatedAt INTEGER NOT NULL,
+        isPrimary INTEGER NOT NULL,
+        remark TEXT NOT NULL
+      );
+    ''');
+    legacy.execute(
+      "INSERT INTO xunlei_account "
+      "(id, accessToken, refreshToken, deviceId, captchaToken, nickname, "
+      "authType, updatedAt, isPrimary, remark) "
+      "VALUES ('xunlei', 'at', 'rt', 'dev', 'cap', '老迅雷', "
+      "'${XunleiWebCredential.authType}', 1, 1, '')",
+    );
+    legacy.close();
+    addTearDown(() => dir.deleteSync(recursive: true));
+
+    final migrator = LegacyMigrator(db, repo, legacyFile: file);
+    await migrator.runIfNeeded();
+
+    final accounts = await repo.byPlatform('xunlei');
+    expect(accounts, hasLength(1));
+    expect(
+      accounts.single.credential['authType'],
+      XunleiWebCredential.authType,
+    );
+    // 网页 token 的续期必须用网页 client_id，authType 不能丢
+    expect(accounts.single.credential['refreshToken'], 'rt');
   });
 }

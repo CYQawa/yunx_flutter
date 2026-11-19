@@ -13,6 +13,7 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 
 import 'http_client.dart';
+import 'xunlei_web_credential.dart';
 
 /// 迅雷登录中间结果（对应 Android 版 `XunleiLoginStep`）。
 class XunleiLoginStep {
@@ -103,6 +104,7 @@ class XunleiApi {
   static const String sendSmsUrl = '$authBase/xluser.core.login/v3/sendsms';
   static const String smsLoginUrl = '$authBase/xluser.core.login/v3/smslogin';
   static const String tokenUrl = '$authBase/v1/auth/signin/token';
+  static const String refreshUrl = '$authBase/v1/auth/token';
   static const String captchaInitUrl = '$authBase/v1/shield/captcha/init';
   static const String aboutUrl = '$panBase/drive/v1/about';
 
@@ -254,6 +256,110 @@ class XunleiApi {
     } catch (_) {
       return null;
     }
+  }
+
+  /// 用 refresh_token 刷新 access_token（OAuth2 refresh_token）。
+  ///
+  /// 对齐原版 `XunleiApi.refreshToken`：
+  /// - App 登录（密码 / 短信）走表单 + app client_id/client_secret；
+  /// - 网页登录（[XunleiWebCredential.authType]）走 JSON + 网页 client_id，
+  ///   且**不带** client_secret，同时带桌面 UA 与配套 Sec-CH-UA。
+  ///
+  /// 失败（含网络异常、响应里没有 access_token）返回 null，由上层提示重新登录。
+  Future<(String, String)?> refreshToken({
+    required String refreshToken,
+    required String deviceId,
+    String authType = '',
+  }) async {
+    final web = authType == XunleiWebCredential.authType;
+    try {
+      final Response<dynamic> response;
+      if (web) {
+        final body = {
+          'grant_type': 'refresh_token',
+          'client_id': XunleiWebCredential.clientId,
+          'refresh_token': refreshToken,
+        };
+        response = await _dio.postUri<dynamic>(
+          Uri.parse(refreshUrl),
+          data: jsonEncode(body),
+          options: Options(
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Device-Id': deviceId,
+              'X-Client-Id': XunleiWebCredential.clientId,
+              'Origin': 'https://pan.xunlei.com',
+              'Referer': 'https://pan.xunlei.com/',
+              'User-Agent': XunleiWebCredential.desktopUserAgent,
+              'Sec-Ch-Ua': XunleiWebCredential.desktopSecChUa,
+              'Sec-Ch-Ua-Mobile': XunleiWebCredential.desktopSecChUaMobile,
+              'Sec-Ch-Ua-Platform': XunleiWebCredential.desktopSecChUaPlatform,
+            },
+            responseType: ResponseType.plain,
+          ),
+        );
+      } else {
+        // 原版是 URLEncoder.encode(refreshToken, "UTF-8")：空格为 +、~ 为 %7E，
+        // 与 Dart 默认的 encodeQueryComponent 不完全一致，这里按 Java 规则编码。
+        final body = 'grant_type=refresh_token'
+            '&client_id=$appClientId'
+            '&client_secret=$appClientSecret'
+            '&refresh_token=${_javaUrlEncode(refreshToken)}';
+        response = await _dio.postUri<dynamic>(
+          Uri.parse(refreshUrl),
+          data: body,
+          options: Options(
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              'X-Device-Id': deviceId,
+              'User-Agent': appUa,
+            },
+            responseType: ResponseType.plain,
+          ),
+        );
+      }
+      final json = _decode(response.data);
+      if (json == null) return null;
+      final accessToken = _firstNonEmpty(
+        _str(json['access_token']),
+        _str(json['accessToken']),
+      );
+      final newRefreshToken = _firstNonEmpty(
+        _str(json['refresh_token']),
+        _str(json['refreshToken']),
+      );
+      if (accessToken.isEmpty) return null;
+      return (accessToken, newRefreshToken);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 解析 JWT 的 exp（秒）；解析失败返回 0。
+  ///
+  /// 与原版 `XunleiApi.jwtExp` 一致：取第二段 base64url（无 padding）解出 JSON 的 `exp`。
+  static int jwtExp(String token) {
+    final payload = _jwtPayload(token);
+    if (payload == null) return 0;
+    final exp = payload['exp'];
+    if (exp is int) return exp;
+    if (exp is num) return exp.toInt();
+    return int.tryParse('$exp') ?? 0;
+  }
+
+  static Map<String, dynamic>? _jwtPayload(String token) {
+    final parts = token.split('.');
+    if (parts.length < 2) return null;
+    try {
+      final normalized = base64Url.normalize(parts[1]);
+      final decoded = utf8.decode(base64Url.decode(normalized));
+      final json = jsonDecode(decoded);
+      if (json is Map<String, dynamic>) return json;
+      if (json is Map) return Map<String, dynamic>.from(json);
+    } catch (_) {
+      // 非 JWT / 被截断的 token 按「拿不到过期时间」处理
+    }
+    return null;
   }
 
   /// captcha/init：换 signin/token 之前必须先拿到验证码盾令牌。
@@ -465,4 +571,27 @@ class XunleiApi {
 
   static String _firstNonEmpty(String first, String second) =>
       first.isNotEmpty ? first : second;
+
+  /// Java `URLEncoder.encode(value, "UTF-8")` 的等价实现：
+  /// 仅保留 ASCII 字母数字与 `. - * _`，空格编码为 `+`，其余按 UTF-8 百分号编码。
+  static String _javaUrlEncode(String value) {
+    final buffer = StringBuffer();
+    for (final byte in utf8.encode(value)) {
+      final isUnreserved = (byte >= 0x30 && byte <= 0x39) ||
+          (byte >= 0x41 && byte <= 0x5a) ||
+          (byte >= 0x61 && byte <= 0x7a) ||
+          byte == 0x2e || // .
+          byte == 0x2d || // -
+          byte == 0x2a || // *
+          byte == 0x5f; // _
+      if (isUnreserved) {
+        buffer.writeCharCode(byte);
+      } else if (byte == 0x20) {
+        buffer.write('+');
+      } else {
+        buffer.write('%${byte.toRadixString(16).toUpperCase().padLeft(2, '0')}');
+      }
+    }
+    return buffer.toString();
+  }
 }

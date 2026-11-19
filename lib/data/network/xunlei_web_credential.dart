@@ -22,6 +22,16 @@ abstract final class XunleiWebCredential {
   static const String captchaKey = 'captcha_$clientId';
   static const String loginUrl = 'https://pan.xunlei.com/';
 
+  /// 网页版桌面 UA / 客户端提示：刷新网页 token 时必须与 client_id 成套使用，
+  /// 只改 UA 不同步 Sec-CH-UA 会被判成移动端而冲突（对应原版 DESKTOP_* 常量）。
+  static const String desktopUserAgent =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  static const String desktopSecChUa =
+      '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"';
+  static const String desktopSecChUaMobile = '?0';
+  static const String desktopSecChUaPlatform = '"Windows"';
+
   /// 读取登录态：返回 encodeURIComponent 后的 JSON（空串 = 还没登录）
   static String get readScript => '''
 (function(){try{

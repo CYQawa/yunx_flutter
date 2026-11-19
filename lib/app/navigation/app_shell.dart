@@ -6,9 +6,12 @@
  * 详见项目根目录 LICENSE。
  */
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/auth/account_repository.dart';
+import '../../data/auth/xunlei_token_service.dart';
 import '../../features/download/download_page.dart';
 import '../../features/drive/drive_page.dart';
 import '../../features/resolve/resolve_page.dart';
@@ -29,7 +32,7 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   late final List<Widget> _pages = [
     const ResolvePage(),
     DrivePage(repository: widget.repository),
@@ -37,7 +40,31 @@ class _AppShellState extends State<AppShell> {
     const SettingsPage(),
   ];
 
+  late final XunleiTokenService _xunleiTokens =
+      XunleiTokenService(widget.repository);
+
   int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 进程长时间在后台时 access_token 可能已过期：回前台补一次临期检查，
+    // 未临期不会发请求；失败不打扰用户，真正用到时再提示重新登录。
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_xunleiTokens.refreshExpiring());
+    }
+  }
 
   /// 宽 ≥600，或者矮横屏（高 <480 且宽 > 高）时改用侧边栏
   static bool _useRail(Size size) =>

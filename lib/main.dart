@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'app/app.dart';
 import 'data/auth/account_repository.dart';
 import 'data/auth/legacy_migrator.dart';
+import 'data/auth/xunlei_token_service.dart';
 import 'data/db/app_database.dart';
 
 void main() {
@@ -21,8 +22,30 @@ void main() {
   final database = AppDatabase.open();
   final repository = AccountRepository(database);
 
-  // 旧版（Kotlin）数据库一次性导入，后台执行、失败不影响启动
-  unawaited(LegacyMigrator(database, repository).runIfNeeded());
+  // 旧版（Kotlin）数据库一次性导入，后台执行、失败不影响启动；
+  // 导入完成后再检查迅雷 token 是否临期并自动续期（未临期不会发请求）。
+  unawaited(
+    _bootstrap(
+      LegacyMigrator(database, repository),
+      XunleiTokenService(repository),
+    ),
+  );
 
   runApp(YunXApp(repository: repository));
+}
+
+Future<void> _bootstrap(
+  LegacyMigrator migrator,
+  XunleiTokenService tokenService,
+) async {
+  try {
+    await migrator.runIfNeeded();
+  } catch (_) {
+    // 迁移失败不阻断启动，下次启动会重试
+  }
+  try {
+    await tokenService.refreshExpiring();
+  } catch (_) {
+    // 续期失败同样留给用户真正使用迅雷时再提示
+  }
 }

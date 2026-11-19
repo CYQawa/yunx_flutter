@@ -139,9 +139,13 @@ final LoginSpec xunleiWebSpec = LoginSpec(
   validate: (credential) async {
     final token = credential['accessToken'] ?? '';
     if (token.isEmpty) return null;
-    final deviceId = (credential['deviceId'] ?? '').isNotEmpty
-        ? credential['deviceId']!
-        : XunleiApi.newDeviceId();
+    var deviceId = credential['deviceId'] ?? '';
+    if (deviceId.isEmpty) {
+      // 网页没给 device_id 时用本机指纹兜底，并写回凭据：之后 refresh_token
+      // 续期必须带同一个 X-Device-Id（原版 saveWebCredential 也先定好 deviceId 再落库）。
+      deviceId = XunleiApi.newDeviceId();
+      credential['deviceId'] = deviceId;
+    }
     final ok = await XunleiApi().verifyAccessToken(
       accessToken: token,
       device: XunleiDevice(deviceId: deviceId, peerId: '', deviceSign: ''),

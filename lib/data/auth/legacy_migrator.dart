@@ -125,6 +125,9 @@ const _legacySpecs = <_TableSpec>[
       _FieldSpec('refreshToken', 'xunlei.refreshToken'),
       _FieldSpec('deviceId', 'xunlei.deviceId'),
       _FieldSpec('captchaToken', 'xunlei.captchaToken'),
+      // 网页登录的 token 只能配网页 OAuth 客户端刷新；漏掉这一列会让
+      // 升级用户的网页账号被当成 App 账号续期，表现为「刚登录就过期」。
+      _FieldSpec('authType', 'xunlei.authType'),
     ],
   ),
   _TableSpec(
