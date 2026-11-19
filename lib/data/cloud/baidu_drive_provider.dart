@@ -38,6 +38,9 @@ class BaiduDriveProvider extends DriveProvider {
   bool get supportsShareCreate => true;
 
   @override
+  SharePasscodeMode get sharePasscodeMode => SharePasscodeMode.required;
+
+  @override
   bool get supportsShareSave => true;
 
   @override

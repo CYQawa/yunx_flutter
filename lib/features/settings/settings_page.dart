@@ -6,12 +6,15 @@
  * 详见项目根目录 LICENSE。
  */
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/navigation/app_top_bar.dart';
 import '../../app/navigation/main_tab.dart';
 import '../../app/theme/app_shapes.dart';
 import '../../core/constants.dart';
+import '../../data/settings/app_settings.dart';
 import '../../ui/coming_soon.dart';
 import '../../ui/section_label.dart';
 
@@ -23,16 +26,25 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  bool _thumbnails = true;
   bool _clipboardDetect = true;
 
   @override
   Widget build(BuildContext context) {
+    final settings = AppSettingsScope.maybeOf(context);
+    final thumbnails = settings?.cloudThumbnails ?? true;
     final groups = <_Group>[
       _Group('下载', [
-        _Item(icon: Icons.settings_suggest_outlined, title: '下载引擎', value: 'Gopeed'),
+        _Item(
+          icon: Icons.settings_suggest_outlined,
+          title: '下载引擎',
+          value: 'Gopeed',
+        ),
         _Item(icon: Icons.grain, title: '下载线程', value: '8'),
-        _Item(icon: Icons.folder_outlined, title: '下载目录', value: 'Download/YunX'),
+        _Item(
+          icon: Icons.folder_outlined,
+          title: '下载目录',
+          value: 'Download/YunX',
+        ),
         _Item(icon: Icons.tune, title: '下载设置'),
       ]),
       _Group('外观', [
@@ -43,8 +55,13 @@ class _SettingsPageState extends State<SettingsPage> {
         _Item(
           icon: Icons.image_outlined,
           title: '列表缩略图',
-          switchValue: _thumbnails,
-          onSwitch: (v) => setState(() => _thumbnails = v),
+          subtitle: thumbnails
+              ? '图片文件在列表里显示小图（需要向网盘取图，会多花一点流量）'
+              : '已关闭，列表只显示文件图标（不发取图请求）',
+          switchValue: thumbnails,
+          onSwitch: settings == null
+              ? null
+              : (v) => unawaited(settings.setCloudThumbnails(v)),
         ),
         _Item(
           icon: Icons.content_paste_outlined,
@@ -61,9 +78,7 @@ class _SettingsPageState extends State<SettingsPage> {
         _Item(icon: Icons.upload_file_outlined, title: '导出授权'),
         _Item(icon: Icons.download_outlined, title: '导入授权'),
       ]),
-      _Group('链接唤起', [
-        _Item(icon: Icons.link_outlined, title: '链接打开'),
-      ]),
+      _Group('链接唤起', [_Item(icon: Icons.link_outlined, title: '链接打开')]),
       _Group('关于', [
         _Item(
           icon: Icons.info_outline,
@@ -92,8 +107,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 child: Text(
                   '${AppInfo.displayName} · ${AppInfo.license}',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
             ],
@@ -211,7 +226,11 @@ class _ItemTile extends StatelessWidget {
                   ),
                 ),
               const SizedBox(width: 4),
-              Icon(Icons.chevron_right, size: 20, color: scheme.onSurfaceVariant),
+              Icon(
+                Icons.chevron_right,
+                size: 20,
+                color: scheme.onSurfaceVariant,
+              ),
             ],
           ],
         ),

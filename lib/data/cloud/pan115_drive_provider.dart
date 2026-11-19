@@ -37,6 +37,9 @@ class Pan115DriveProvider extends DriveProvider {
   bool get supportsShareCreate => true;
 
   @override
+  SharePasscodeMode get sharePasscodeMode => SharePasscodeMode.serverGenerated;
+
+  @override
   bool get supportsShareSave => true;
 
   @override

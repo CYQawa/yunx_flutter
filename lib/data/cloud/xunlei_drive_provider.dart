@@ -65,6 +65,9 @@ class XunleiDriveProvider extends DriveProvider {
   bool get supportsShareCreate => true;
 
   @override
+  SharePasscodeMode get sharePasscodeMode => SharePasscodeMode.requiredOrAuto;
+
+  @override
   bool get supportsShareSave => true;
 
   @override

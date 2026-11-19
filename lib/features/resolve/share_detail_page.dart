@@ -567,16 +567,23 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
                     _preview(file);
                   },
                 ),
-              if (widget.account != null &&
-                  (_provider?.supportsShareSave ?? false))
-                ListTile(
-                  leading: const Icon(Icons.save_alt),
-                  title: const Text('保存到网盘'),
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    _saveToCloud(file);
-                  },
-                ),
+              if (widget.account != null)
+                if (_provider?.supportsShareSave ?? false)
+                  ListTile(
+                    leading: const Icon(Icons.save_alt),
+                    title: const Text('保存到网盘'),
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      _saveToCloud(file);
+                    },
+                  )
+                else if (_provider?.shareSaveUnsupportedReason != null)
+                  ListTile(
+                    enabled: false,
+                    leading: const Icon(Icons.block),
+                    title: const Text('暂不支持转存'),
+                    subtitle: Text(_provider!.shareSaveUnsupportedReason!),
+                  ),
               if (widget.account != null || (_provider?.supportsGuestDownload ?? false))
                 ListTile(
                   leading: const Icon(Icons.link),

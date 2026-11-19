@@ -32,6 +32,9 @@ abstract class DriveProvider {
   /// 支持把分享文件转存到个人网盘
   bool get supportsShareSave => false;
 
+  /// 不支持转存时展示给用户的原因（例如蓝奏云分享只能先下载再上传）。
+  String? get shareSaveUnsupportedReason => null;
+
   /// 个人网盘根目录 fid（大多数平台是 "0"，光鸭是空串）。
   String get rootFid => '0';
 
@@ -42,6 +45,9 @@ abstract class DriveProvider {
   /// 分享有效期档位：整数为 UI 中性码，具体平台值由实现层转换
   List<ShareExpireOption> get shareExpireOptions =>
       const [ShareExpireOption.forever, ShareExpireOption.oneDay, ShareExpireOption.sevenDays, ShareExpireOption.thirtyDays];
+
+  /// 创建分享时的提取码规则（对齐 Kotlin `PasscodeMode`）。
+  SharePasscodeMode get sharePasscodeMode => SharePasscodeMode.optional;
 
   Future<ShareSession> createShareSession({
     required String shareId,
@@ -121,6 +127,21 @@ abstract class DriveProvider {
   Future<QuotaInfo?> getQuota({required Account account}) async => null;
 
   void dispose() {}
+}
+
+/// 分享提取码规则：各平台创建分享时的差异。
+enum SharePasscodeMode {
+  /// 可选：用户自行勾选是否设置提取码（夸克 / UC / 123 / 光鸭等）
+  optional,
+
+  /// 必须：4 位提取码不能为空（百度）
+  required,
+
+  /// 必须带提取码，但可留空由服务端生成（迅雷）
+  requiredOrAuto,
+
+  /// 服务端生成，界面不提供输入（139 / 115）
+  serverGenerated,
 }
 
 /// UI 中性有效期码：各平台实现层再映射成自己的取值域。

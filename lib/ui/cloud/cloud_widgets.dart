@@ -9,7 +9,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/app_shapes.dart';
+import '../../data/settings/app_settings.dart';
 import '../../data/network/quark_models.dart';
+import '../../features/preview/preview_kind.dart';
 import '../format.dart';
 
 /// 列表行行首：有缩略图就画小图，否则画文件夹/文件图标（对应原版 FileLeadingIcon）。
@@ -23,7 +25,14 @@ class CloudFileLeading extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final thumbnail = file.thumbnail;
-    if (!file.isDir && thumbnail != null && thumbnail.url.startsWith('https://')) {
+    final showThumbnails =
+        AppSettingsScope.maybeOf(context)?.cloudThumbnails ?? true;
+    // 与 Kotlin 版一致：关闭时一个取图请求都不发；只有图片显示缩略图。
+    if (!file.isDir &&
+        showThumbnails &&
+        thumbnail != null &&
+        thumbnail.url.startsWith('https://') &&
+        PreviewRules.kindOf(file.name) == PreviewKind.image) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(9),
         child: Container(
@@ -64,7 +73,9 @@ class _Badge extends StatelessWidget {
       child: Icon(
         file.isDir ? Icons.folder_outlined : Icons.insert_drive_file_outlined,
         size: size / 2,
-        color: file.isDir ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
+        color: file.isDir
+            ? scheme.onSecondaryContainer
+            : scheme.onSurfaceVariant,
       ),
     );
   }
@@ -112,7 +123,10 @@ class CloudFileRow extends StatelessWidget {
         onTap: onTap,
         onLongPress: onLongPress,
         child: ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 2,
+          ),
           leading: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -137,10 +151,7 @@ class CloudFileRow extends StatelessWidget {
                   style: theme.textTheme.bodyLarge,
                 ),
               ),
-              if (badge != null) ...[
-                const SizedBox(width: 6),
-                badge!,
-              ],
+              if (badge != null) ...[const SizedBox(width: 6), badge!],
             ],
           ),
           subtitle: Text(
@@ -234,17 +245,18 @@ class _CloudCrumbBarState extends State<CloudCrumbBar> {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         itemCount: crumbs.length,
-        separatorBuilder: (_, _) => Icon(
-          Icons.chevron_right,
-          size: 16,
-          color: scheme.outline,
-        ),
+        separatorBuilder: (_, _) =>
+            Icon(Icons.chevron_right, size: 16, color: scheme.outline),
         itemBuilder: (context, index) {
           final last = index == crumbs.length - 1;
           if (last) {
             return Row(
               children: [
-                Icon(Icons.folder_open_outlined, size: 16, color: scheme.primary),
+                Icon(
+                  Icons.folder_open_outlined,
+                  size: 16,
+                  color: scheme.primary,
+                ),
                 const SizedBox(width: 4),
                 Center(
                   child: Text(
@@ -306,9 +318,9 @@ class CloudBackItem extends StatelessWidget {
               Text(
                 '返回上一级',
                 style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: scheme.primary,
-                      fontWeight: FontWeight.w500,
-                    ),
+                  color: scheme.primary,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ],
           ),

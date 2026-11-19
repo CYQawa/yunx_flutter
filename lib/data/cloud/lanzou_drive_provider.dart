@@ -44,6 +44,9 @@ class LanzouDriveProvider extends DriveProvider {
   bool get supportsCloud => true;
 
   @override
+  String? get shareSaveUnsupportedReason => '蓝奏分享暂不支持直接转存，请下载后上传';
+
+  @override
   bool get supportsShareCreate => true;
 
   @override
@@ -82,9 +85,7 @@ class LanzouDriveProvider extends DriveProvider {
         lastError = error;
       }
     }
-    throw LanzouException(
-      lastError?.toString() ?? '蓝奏分享解析失败，请检查链接是否有效',
-    );
+    throw LanzouException(lastError?.toString() ?? '蓝奏分享解析失败，请检查链接是否有效');
   }
 
   Future<LanzouSharePage> _pageFor(ShareSession session) async {

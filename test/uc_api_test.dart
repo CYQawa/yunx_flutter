@@ -37,7 +37,11 @@ class _FakeAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-ResponseBody _json(Object payload, {int statusCode = 200, Map<String, List<String>>? headers}) {
+ResponseBody _json(
+  Object payload, {
+  int statusCode = 200,
+  Map<String, List<String>>? headers,
+}) {
   return ResponseBody.fromString(
     jsonEncode(payload),
     statusCode,
@@ -50,10 +54,7 @@ ResponseBody _json(Object payload, {int statusCode = 200, Map<String, List<Strin
 
 Dio _dioWith(_FakeAdapter adapter) {
   final dio = Dio(
-    BaseOptions(
-      responseType: ResponseType.plain,
-      validateStatus: (_) => true,
-    ),
+    BaseOptions(responseType: ResponseType.plain, validateStatus: (_) => true),
   );
   dio.httpClientAdapter = adapter;
   return dio;
@@ -286,5 +287,78 @@ void main() {
     );
     expect(link.url, 'https://cdn.example.com/original.mp4');
     expect(link.size, 9999);
+  });
+
+  test('个人网盘取链：主通道 entry=ft 非 JSON 时回退云盘通道', () async {
+    final calls = <String>[];
+    final adapter = _FakeAdapter((options) {
+      calls.add(options.uri.toString());
+      if (options.uri.path.endsWith('/config')) {
+        return _json({'status': 200, 'data': <String, dynamic>{}});
+      }
+      if (options.uri.path.endsWith('/file/download') &&
+          options.uri.queryParameters['entry'] == 'ft') {
+        expect(options.headers['User-Agent'], UCConstants.userAgent);
+        expect(options.headers['Cookie'], '__pus=a; __puus=b');
+        return ResponseBody.fromString(
+          '<html>forbidden</html>',
+          403,
+          headers: {
+            Headers.contentTypeHeader: [Headers.textPlainContentType],
+          },
+        );
+      }
+      if (options.uri.path.endsWith('/file/download')) {
+        expect(options.uri.query, isEmpty);
+        expect(options.headers['User-Agent'], UCConstants.cloudUa);
+        return _json({
+          'status': 200,
+          'data': [
+            {
+              'fid': 'f1',
+              'file_name': '文档.pdf',
+              'download_url': 'https://cdn.example.com/fallback.pdf',
+              'size': 4096,
+            },
+          ],
+        });
+      }
+      return _json({'status': 404}, statusCode: 404);
+    });
+    final provider = UCDriveProvider(api: UCApi(dio: _dioWith(adapter)));
+    addTearDown(provider.dispose);
+    final account = Account(
+      id: 'uc:1',
+      platform: 'uc',
+      nickname: 'UC',
+      remark: '',
+      isPrimary: true,
+      kind: CredentialKind.cookie,
+      credential: const {'cookie': '__pus=a; __puus=b'},
+      status: AccountStatus.active,
+      updatedAt: DateTime(2026),
+    );
+
+    final link = await provider.getCloudDownloadLink(
+      account: account,
+      file: const ShareFile(
+        fid: 'f1',
+        name: '文档.pdf',
+        size: 4096,
+        isDir: false,
+        fidToken: '',
+        updatedAt: '',
+      ),
+    );
+
+    expect(link.url, 'https://cdn.example.com/fallback.pdf');
+    expect(
+      calls.where((uri) => uri.contains('/file/download')).toList(),
+      hasLength(2),
+    );
+    expect(
+      calls.firstWhere((uri) => uri.contains('/file/download')),
+      contains('entry=ft'),
+    );
   });
 }

@@ -275,6 +275,29 @@ class UCApi {
     );
   }
 
+  /// 个人网盘取链主通道：与 Kotlin 版 `UCApi.getDownloadLink` 一致，
+  /// 走带 `entry=ft&fr=pc&pr=UCBrowser` 的官方下载接口。
+  Future<DownloadLink> getDownloadLink({
+    required String fid,
+    required String cookie,
+  }) async {
+    final response = await _dio.postUri(
+      Uri.parse(UCConstants.downloadUrl),
+      data: {
+        'fids': [fid],
+      },
+      options: Options(
+        responseType: ResponseType.plain,
+        headers: {
+          'Cookie': cookie,
+          'User-Agent': UCConstants.userAgent,
+          'Content-Type': 'application/json',
+        },
+      ),
+    );
+    return _parseLink(_decode(response), fid);
+  }
+
   Future<DownloadLink> getCloudDownloadLink({
     required String fid,
     required String cookie,
@@ -285,6 +308,7 @@ class UCApi {
         'fids': [fid],
       },
       options: Options(
+        responseType: ResponseType.plain,
         headers: {
           'Cookie': cookie,
           'User-Agent': UCConstants.cloudUa,

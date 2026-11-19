@@ -176,11 +176,16 @@ class UCDriveProvider extends DriveProvider {
   Future<DownloadLink> getCloudDownloadLink({
     required Account account,
     required ShareFile file,
-  }) async =>
-      _api.getCloudDownloadLink(
-        fid: file.fid,
-        cookie: await _cookieFor(account),
-      );
+  }) async {
+    final cookie = await _cookieFor(account);
+    // 与 Kotlin 版 UCCoudViewModel.ucDownloadLink 的顺序一致：
+    // 先走分享同款 entry=ft 高速通道，失败再回退个人云盘通道。
+    try {
+      return await _api.getDownloadLink(fid: file.fid, cookie: cookie);
+    } catch (_) {
+      return _api.getCloudDownloadLink(fid: file.fid, cookie: cookie);
+    }
+  }
 
   @override
   Future<void> createFolder({

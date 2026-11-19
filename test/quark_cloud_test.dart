@@ -342,7 +342,7 @@ void main() {
 
     await tester.tap(find.text('视频.mp4'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('获取下载直链'));
+    await tester.tap(find.text('下载'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('https://cdn.example.com/cloud'), findsOneWidget);
