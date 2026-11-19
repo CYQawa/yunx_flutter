@@ -63,7 +63,7 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
   }
 
   String get _currentFid =>
-      _path.isEmpty ? _provider.rootFid : _path.last.fid;
+      _path.isEmpty ? _provider.rootFid : _provider.cloudFolderId(_path.last);
 
   @override
   void initState() {
@@ -107,7 +107,7 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
   }
 
   Future<void> _openFolder(ShareFile folder) async {
-    await _loadDir(folder.fid, [..._path, folder]);
+    await _loadDir(_provider.cloudFolderId(folder), [..._path, folder]);
     if (mounted) {
       setState(() {
         _query = '';
@@ -118,7 +118,10 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
 
   Future<void> _goUp() async {
     if (_path.isEmpty) return;
-    await _loadDir(_currentFid, _path.sublist(0, _path.length - 1));
+    final parent = _path.length <= 1
+        ? _provider.rootFid
+        : _provider.cloudFolderId(_path[_path.length - 2]);
+    await _loadDir(parent, _path.sublist(0, _path.length - 1));
   }
 
   Future<void> _navigateToLevel(int level) async {
@@ -129,7 +132,7 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
 
   String keptFid(List<ShareFile> keep, int level) {
     if (level == 0) return _provider.rootFid;
-    return keep.last.fid;
+    return _provider.cloudFolderId(keep.last);
   }
 
   Future<void> _download(ShareFile file) async {
@@ -732,7 +735,9 @@ class _MovePickerPageState extends State<_MovePickerPage> {
   String? _error;
 
   String get _currentFid =>
-      _path.isEmpty ? widget.provider.rootFid : _path.last.fid;
+      _path.isEmpty
+          ? widget.provider.rootFid
+          : widget.provider.cloudFolderId(_path.last);
 
   @override
   void initState() {
@@ -826,8 +831,10 @@ class _MovePickerPageState extends State<_MovePickerPage> {
                                     index,
                                     _folders.length,
                                   ),
-                                  onTap: () =>
-                                      _load(folder.fid, [..._path, folder]),
+                                  onTap: () => _load(
+                                    widget.provider.cloudFolderId(folder),
+                                    [..._path, folder],
+                                  ),
                                 );
                               },
                             ),

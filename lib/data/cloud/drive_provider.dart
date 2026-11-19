@@ -32,6 +32,10 @@ abstract class DriveProvider {
   /// 个人网盘根目录 fid（大多数平台是 "0"，光鸭是空串）。
   String get rootFid => '0';
 
+  /// 个人网盘里进入文件夹时使用的目录标识。
+  /// 多数平台是 fid；百度云盘是绝对路径（存在 fidToken 字段）。
+  String cloudFolderId(ShareFile file) => file.fid;
+
   /// 分享有效期档位：整数为 UI 中性码，具体平台值由实现层转换
   List<ShareExpireOption> get shareExpireOptions =>
       const [ShareExpireOption.forever, ShareExpireOption.oneDay, ShareExpireOption.sevenDays, ShareExpireOption.thirtyDays];

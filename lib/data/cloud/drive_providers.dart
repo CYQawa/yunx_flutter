@@ -9,6 +9,7 @@
 import '../auth/account_repository.dart';
 import '../network/share_platform.dart';
 import 'drive_provider.dart';
+import 'baidu_drive_provider.dart';
 import 'guangya_drive_provider.dart';
 import 'ilanzou_drive_provider.dart';
 import 'pan123_drive_provider.dart';
@@ -26,6 +27,7 @@ DriveProvider? createDriveProvider(
     SharePlatform.guangya => GuangYaDriveProvider(),
     SharePlatform.ilanzou => ILanzouDriveProvider(),
     SharePlatform.pan123 => Pan123DriveProvider(),
+    SharePlatform.baidu => BaiduDriveProvider(),
     _ => null,
   };
 }
