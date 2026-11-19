@@ -9,11 +9,13 @@
 import '../network/share_platform.dart';
 import 'drive_provider.dart';
 import 'quark_drive_provider.dart';
+import 'uc_drive_provider.dart';
 
 /// 平台 → 能力的入口。尚未接入的平台返回 null，UI 显示明确提示而不是假装可用。
 DriveProvider? createDriveProvider(SharePlatform platform) {
   return switch (platform) {
     SharePlatform.quark => QuarkDriveProvider(),
+    SharePlatform.uc => UCDriveProvider(),
     _ => null,
   };
 }
