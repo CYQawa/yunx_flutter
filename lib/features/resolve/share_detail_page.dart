@@ -109,7 +109,7 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
       );
       final files = await provider.listShareFiles(
         session: session,
-        dirFid: '0',
+        dirFid: provider.rootFid,
         account: widget.account,
       );
       if (!mounted) return;

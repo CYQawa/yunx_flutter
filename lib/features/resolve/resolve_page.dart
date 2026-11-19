@@ -53,7 +53,10 @@ class _ResolvePageState extends State<ResolvePage> {
         ..showSnackBar(const SnackBar(content: Text('没识别到支持的分享链接')));
       return;
     }
-    final provider = createDriveProvider(parsed.platform);
+    final provider = createDriveProvider(
+      parsed.platform,
+      repository: widget.repository,
+    );
     if (provider == null) {
       messenger
         ..hideCurrentSnackBar()

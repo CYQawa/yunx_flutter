@@ -88,7 +88,7 @@ class _DrivePageState extends State<DrivePage> {
       showYunxSnackBar(context, '${spec.displayName} 暂未接入');
       return;
     }
-    final provider = createDriveProvider(platform);
+    final provider = createDriveProvider(platform, repository: _repo);
     if (provider == null) {
       showYunxSnackBar(context, '${spec.displayName} 暂未接入');
       return;

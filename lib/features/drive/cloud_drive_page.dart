@@ -62,7 +62,8 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
     ];
   }
 
-  String get _currentFid => _path.isEmpty ? '0' : _path.last.fid;
+  String get _currentFid =>
+      _path.isEmpty ? _provider.rootFid : _path.last.fid;
 
   @override
   void initState() {
@@ -76,7 +77,7 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
     super.dispose();
   }
 
-  Future<void> _loadRoot() => _loadDir('0', const []);
+  Future<void> _loadRoot() => _loadDir(_provider.rootFid, const []);
 
   Future<void> _loadDir(String dirFid, List<ShareFile> path) async {
     setState(() {
@@ -127,7 +128,7 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
   }
 
   String keptFid(List<ShareFile> keep, int level) {
-    if (level == 0) return '0';
+    if (level == 0) return _provider.rootFid;
     return keep.last.fid;
   }
 
@@ -730,12 +731,13 @@ class _MovePickerPageState extends State<_MovePickerPage> {
   bool _loading = true;
   String? _error;
 
-  String get _currentFid => _path.isEmpty ? '0' : _path.last.fid;
+  String get _currentFid =>
+      _path.isEmpty ? widget.provider.rootFid : _path.last.fid;
 
   @override
   void initState() {
     super.initState();
-    _load('0', const []);
+    _load(widget.provider.rootFid, const []);
   }
 
   Future<void> _load(String dirFid, List<ShareFile> path) async {
@@ -792,7 +794,12 @@ class _MovePickerPageState extends State<_MovePickerPage> {
                         pathNames: [for (final dir in _path) dir.name],
                         onNavigate: (level) {
                           final keep = _path.sublist(0, level);
-                          _load(level == 0 ? '0' : keep.last.fid, keep);
+                          _load(
+                            level == 0
+                                ? widget.provider.rootFid
+                                : keep.last.fid,
+                            keep,
+                          );
                         },
                       ),
                     ),

@@ -12,6 +12,7 @@ import 'dart:math';
 import 'package:dio/dio.dart';
 
 import 'http_client.dart';
+import 'quark_models.dart';
 
 /// 光鸭账号接口异常。
 class GuangYaException implements Exception {
@@ -24,6 +25,14 @@ class GuangYaException implements Exception {
 }
 
 /// 短信验证码挑战（发码成功后返回）。
+/// 分享者未开启免登录下载（业务码 207）。
+class GuangYaShareRestrictedException implements Exception {
+  const GuangYaShareRestrictedException();
+
+  @override
+  String toString() => '分享者未开启免登录下载，请登录后转存';
+}
+
 class GuangYaSmsChallenge {
   const GuangYaSmsChallenge({
     required this.verificationId,
@@ -61,6 +70,10 @@ class GuangYaApi {
 
   final Dio _dio;
   final Random _random = Random.secure();
+  late final String _publicDeviceId = _hex32();
+
+  /// 业务 API 的 did（由 provider 按当前账号注入；为空时用匿名兜底）。
+  String? businessDeviceId;
 
   /// 发码时用的设备，登录时沿用（原版 pendingSmsDevice 的等价物）
   String? _pendingDeviceId;
@@ -534,12 +547,496 @@ class GuangYaApi {
     throw GuangYaException(message);
   }
 
+
+  // ---------------------------------------------------------------- 业务 API（分享 / 个人盘）
+
+  Map<String, String> _businessHeaders({
+    String? deviceId,
+    String? accessToken,
+  }) {
+    String hex(int n) => List.generate(
+          n,
+          (_) => '0123456789abcdef'[_random.nextInt(16)],
+        ).join();
+    final trace = '00-${hex(32)}-${hex(16)}-01';
+    return {
+      'Accept': 'application/json, text/plain, */*',
+      'Content-Type': 'application/json',
+      'User-Agent': webUserAgent,
+      'Origin': webSite,
+      'Referer': '$webSite/',
+      'dt': '4',
+      'traceparent': trace,
+      'did': deviceId?.isNotEmpty == true
+          ? deviceId!
+          : (businessDeviceId?.isNotEmpty == true
+              ? businessDeviceId!
+              : _publicDeviceId),
+      if ((accessToken ?? '').isNotEmpty)
+        'Authorization': 'Bearer $accessToken',
+    };
+  }
+
+  Future<Map<String, dynamic>> _postBusiness(
+    String url,
+    Map<String, dynamic> body, {
+    String? deviceId,
+    String? accessToken,
+  }) async {
+    final response = await _dio.postUri(
+      Uri.parse(url),
+      data: body,
+      options: Options(
+        headers: _businessHeaders(
+          deviceId: deviceId,
+          accessToken: accessToken,
+        ),
+      ),
+    );
+    return _asJson(response);
+  }
+
+  Map<String, dynamic>? _businessData(Map<String, dynamic> json) {
+    final data = json['data'];
+    if (data is Map<String, dynamic>) return data;
+    return json;
+  }
+
+  void _checkBusiness(Map<String, dynamic> json, String fallback) {
+    if (_isSuccess(json)) return;
+    final code = '${json['code'] ?? ''}';
+    final message = _firstNonBlank([
+      '${json['msg'] ?? ''}',
+      '${json['message'] ?? ''}',
+      '${json['error_description'] ?? ''}',
+    ]);
+    final mapped = switch (code) {
+      '209' => '分享提取码不正确',
+      '200' || '201' || '202' => '分享已失效或不可访问',
+      '205' || '206' || '207' || '504' => '分享者未开启免登录下载，请登录后转存',
+      '157' => '网盘空间不足',
+      _ => '',
+    };
+    throw GuangYaException(
+      mapped.isNotEmpty
+          ? mapped
+          : (message.isNotEmpty ? message : '$fallback（code $code）'),
+    );
+  }
+
+  List<ShareFile> _parseFileArray(Object? raw) {
+    if (raw is! List) return const [];
+    return [
+      for (final item in raw)
+        if (item is Map<String, dynamic>) _parseFile(item),
+    ];
+  }
+
+  ShareFile _parseFile(Map<String, dynamic> item) {
+    String pick(List<String> keys) {
+      for (final key in keys) {
+        final value = '${item[key] ?? ''}'.trim();
+        if (value.isNotEmpty && value != 'null') return value;
+      }
+      return '';
+    }
+
+    final fid = pick(['fileId', 'file_id', 'id', 'resId', 'resourceId']);
+    final name = pick([
+      'fileName', 'name', 'filename', 'dirName', 'title',
+    ]);
+    final sizeText = pick(['fileSize', 'size', 'file_size']);
+    final size = int.tryParse(sizeText) ?? 0;
+    final resType = '${item['resType'] ?? ''}';
+    final dirType = '${item['dirType'] ?? ''}';
+    final isDir = switch (resType) {
+      '2' => true,
+      '1' => false,
+      _ => item['isDir'] == true ||
+          item['isdir'] == true ||
+          item['dir'] == true ||
+          item['isFolder'] == true ||
+          item['folder'] == true ||
+          '${item['dirName'] ?? ''}'.isNotEmpty ||
+          const {'folder', 'dir', 'directory', '0'}
+              .contains('${item['type'] ?? ''}'.toLowerCase()) ||
+          const {'folder', 'dir', 'directory', '0'}
+              .contains('${item['fileType'] ?? ''}'.toLowerCase()) ||
+          (!name.contains('.') && dirType == '1'),
+    };
+    final parent = pick(['parentId', 'parentFileId', 'parent_id']);
+    final updated = pick([
+      'updatedAt', 'updateTime', 'modifyTime', 'modifiedTime', 'createdAt',
+    ]);
+    final thumbnail = pick([
+      'thumbnail', 'thumbnailUrl', 'thumb', 'cover', 'coverUrl',
+    ]);
+    return ShareFile(
+      fid: fid,
+      name: name,
+      size: size,
+      isDir: isDir,
+      fidToken: '',
+      updatedAt: updated,
+      parentFid: parent,
+      thumbnail: thumbnail.startsWith('https://')
+          ? FileThumbnail(url: thumbnail)
+          : null,
+    );
+  }
+
+  List<String> _fileIds(List<ShareFile> files) =>
+      [for (final file in files) file.fid];
+
+  /// 分享摘要标题。
+  Future<String?> getShareSummary(String shareId) async {
+    try {
+      final json = await _postBusiness(
+        'https://api.guangyapan.com/userres/v1/get_share_summary',
+        {'shareId': shareId},
+      );
+      _checkBusiness(json, '获取分享信息失败');
+      final data = _businessData(json) ?? json;
+      final title = _firstNonBlank([
+        '${data['title'] ?? ''}',
+        '${data['shareName'] ?? ''}',
+      ]);
+      return title.isEmpty ? null : title;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 提取码换分享访问令牌。
+  Future<String> getShareAccessToken(String shareId, String code) async {
+    final json = await _postBusiness(
+      'https://api.guangyapan.com/userres/v1/get_share_access_token',
+      {'shareId': shareId, 'code': code},
+    );
+    _checkBusiness(json, '获取分享令牌失败');
+    final data = _businessData(json);
+    final token = data == null
+        ? ''
+        : _firstNonBlank([
+            '${data['accessToken'] ?? ''}',
+            '${data['access_token'] ?? ''}',
+          ]);
+    if (token.isEmpty) throw const GuangYaException('分享链接无效');
+    return token;
+  }
+
+  /// 分享列目录，返回 (列表, 下一页游标)。
+  Future<(List<ShareFile>, String?)> listShareFiles({
+    required String accessToken,
+    required String parentId,
+    String? cursor,
+  }) async {
+    final body = <String, dynamic>{
+      'parentId': parentId,
+      'pageSize': 100,
+      'orderBy': 0,
+      'sortType': 0,
+      'accessToken': accessToken,
+      if (cursor != null && cursor.isNotEmpty)
+        'cursor': int.tryParse(cursor) ?? cursor,
+    };
+    final json = await _postBusiness(
+      'https://api.guangyapan.com/userres/v1/get_share_page_files_list',
+      body,
+    );
+    _checkBusiness(json, '获取分享文件列表失败');
+    final data = _businessData(json);
+    if (data == null) return (const <ShareFile>[], null);
+    final raw = data['list'] ??
+        data['items'] ??
+        data['files'] ??
+        data['records'] ??
+        data['content'];
+    final files = _parseFileArray(raw);
+    final next = '${data['cursor'] ?? ''}';
+    final hasMore = data.containsKey('hasMore')
+        ? data['hasMore'] == true
+        : data.containsKey('total')
+            ? ((int.tryParse('${data['total']}') ?? 0) >
+                (int.tryParse(next) ?? files.length))
+            : (files.length >= 100 && next.isNotEmpty);
+    return (files, hasMore && next.isNotEmpty ? next : null);
+  }
+
+  /// 分享取直链；业务码 207 抛 [GuangYaShareRestrictedException]。
+  Future<DownloadLink> getShareDownloadUrl({
+    required ShareFile file,
+    required String accessToken,
+  }) async {
+    final json = await _postBusiness(
+      'https://api.guangyapan.com/userres/v1/get_share_download_url',
+      {'fileId': file.fid, 'accessToken': accessToken},
+    );
+    if ('${json['code'] ?? ''}' == '207') {
+      throw const GuangYaShareRestrictedException();
+    }
+    _checkBusiness(json, '获取下载直链失败');
+    final data = _businessData(json);
+    if (data == null) throw const GuangYaException('获取下载直链失败');
+    final url = _firstNonBlank([
+      '${data['signedURL'] ?? ''}',
+      '${data['signedUrl'] ?? ''}',
+      '${data['downloadUrl'] ?? ''}',
+      '${data['download_url'] ?? ''}',
+      '${data['url'] ?? ''}',
+      '${data['cdnUrl'] ?? ''}',
+    ]);
+    if (url.isEmpty) throw const GuangYaException('未获取到有效下载地址');
+    final size = int.tryParse('${data['size'] ?? ''}') ?? file.size;
+    return DownloadLink(
+      fid: file.fid,
+      fileName: file.name,
+      url: url,
+      size: size,
+      cookie: '',
+    );
+  }
+
+  /// 转存分享到个人盘。
+  Future<void> restoreShare({
+    required String accountToken,
+    required String shareToken,
+    required List<ShareFile> files,
+    required String parentId,
+  }) async {
+    final json = await _postBusiness(
+      'https://api.guangyapan.com/userres/v1/restore_share',
+      {
+        'accessToken': shareToken,
+        'fileIds': _fileIds(files),
+        'parentId': parentId,
+      },
+      accessToken: accountToken,
+    );
+    _checkBusiness(json, '转存失败');
+    final taskId = '${_businessData(json)?['taskId'] ?? ''}';
+    if (taskId.isNotEmpty) {
+      await waitTask(accountToken, taskId);
+    }
+  }
+
+  Future<ShareInfo> createShare({
+    required String accessToken,
+    required List<ShareFile> files,
+    required String title,
+    required String passcode,
+    required int expireDays,
+  }) async {
+    final json = await _postBusiness(
+      'https://api.guangyapan.com/userres/v1/share_file',
+      {
+        'fileIds': _fileIds(files),
+        'title': title,
+        'validateDuration': expireDays,
+        'shareType': passcode.isNotEmpty ? 1 : 0,
+        'code': passcode,
+        'autoFillCode': false,
+        'trafficLimit': '0',
+        'maxRestoreCount': 0,
+        'downloadType': 1,
+      },
+      accessToken: accessToken,
+    );
+    _checkBusiness(json, '创建分享失败');
+    final data = _businessData(json);
+    if (data == null) throw const GuangYaException('创建分享失败');
+    final shareUrl = '${data['shareUrl'] ?? ''}';
+    final shareId = _firstNonBlank([
+      '${data['shareId'] ?? ''}',
+      '${data['id'] ?? ''}',
+    ]);
+    final url = shareUrl.isNotEmpty
+        ? shareUrl
+        : (shareId.isNotEmpty ? '$webSite/s/$shareId' : '');
+    if (url.isEmpty) throw const GuangYaException('创建分享失败');
+    return ShareInfo(
+      shareUrl: url,
+      passcode: '${data['code'] ?? passcode}',
+      pwdId: shareId,
+      title: title,
+      expiredType: 1,
+    );
+  }
+
+  Future<List<ShareFile>> listCloudFiles({
+    required String accessToken,
+    required String parentId,
+  }) async {
+    final all = <ShareFile>[];
+    final seen = <String>{};
+    var page = 0;
+    while (page < 1000) {
+      final json = await _postBusiness(
+        'https://api.guangyapan.com/userres/v1/file/get_file_list',
+        {
+          'parentId': parentId,
+          'pageSize': 100,
+          'orderBy': 0,
+          'sortType': 0,
+          'page': page,
+        },
+        accessToken: accessToken,
+      );
+      _checkBusiness(json, '获取文件列表失败');
+      final data = _businessData(json);
+      if (data == null) break;
+      final raw = data['list'] ??
+          data['items'] ??
+          data['files'] ??
+          data['records'] ??
+          data['content'];
+      final files = _parseFileArray(raw);
+      if (files.isEmpty) break;
+      var added = 0;
+      for (final file in files) {
+        if (seen.add(file.fid)) {
+          all.add(file);
+          added++;
+        }
+      }
+      if (added == 0) throw const GuangYaException('文件列表分页异常');
+      final total = int.tryParse('${data['total'] ?? ''}') ?? 0;
+      if (total > 0 && all.length >= total) break;
+      if (total <= 0 && files.length < 100) break;
+      page++;
+    }
+    return all;
+  }
+
+  Future<String> createDir({
+    required String accessToken,
+    required String parentId,
+    required String name,
+  }) async {
+    final json = await _postBusiness(
+      'https://api.guangyapan.com/userres/v1/file/create_dir',
+      {'parentId': parentId, 'dirName': name, 'failIfNameExist': true},
+      accessToken: accessToken,
+    );
+    _checkBusiness(json, '创建文件夹失败');
+    final data = _businessData(json);
+    final id = _firstNonBlank([
+      '${data?['fileId'] ?? ''}',
+      '${data?['id'] ?? ''}',
+    ]);
+    if (id.isEmpty) throw const GuangYaException('创建文件夹失败');
+    return id;
+  }
+
+  Future<void> renameFile({
+    required String accessToken,
+    required ShareFile file,
+    required String newName,
+  }) async {
+    final json = await _postBusiness(
+      'https://api.guangyapan.com/userres/v1/file/rename',
+      {'fileId': file.fid, 'newName': newName},
+      accessToken: accessToken,
+    );
+    _checkBusiness(json, '重命名失败');
+  }
+
+  Future<void> moveFiles({
+    required String accessToken,
+    required List<ShareFile> files,
+    required String toParentId,
+  }) async {
+    final json = await _postBusiness(
+      'https://api.guangyapan.com/userres/v1/file/move_file',
+      {'fileIds': _fileIds(files), 'parentId': toParentId},
+      accessToken: accessToken,
+    );
+    _checkBusiness(json, '移动失败');
+  }
+
+  Future<void> deleteFiles({
+    required String accessToken,
+    required List<ShareFile> files,
+  }) async {
+    final json = await _postBusiness(
+      'https://api.guangyapan.com/userres/v1/file/delete_file',
+      {'fileIds': _fileIds(files)},
+      accessToken: accessToken,
+    );
+    _checkBusiness(json, '删除失败');
+  }
+
+  Future<DownloadLink> getDownloadLink({
+    required String accessToken,
+    required ShareFile file,
+  }) async {
+    final json = await _postBusiness(
+      'https://api.guangyapan.com/userres/v1/get_res_download_url',
+      {'fileId': file.fid},
+      accessToken: accessToken,
+    );
+    _checkBusiness(json, '获取下载直链失败');
+    final data = _businessData(json);
+    final url = data == null
+        ? ''
+        : _firstNonBlank([
+            '${data['signedURL'] ?? ''}',
+            '${data['signedUrl'] ?? ''}',
+            '${data['downloadUrl'] ?? ''}',
+            '${data['download_url'] ?? ''}',
+            '${data['url'] ?? ''}',
+            '${data['cdnUrl'] ?? ''}',
+          ]);
+    if (url.isEmpty) throw const GuangYaException('未获取到有效下载地址');
+    return DownloadLink(
+      fid: file.fid,
+      fileName: file.name,
+      url: url,
+      size: file.size,
+      cookie: '',
+    );
+  }
+
+  Future<void> waitTask(String accessToken, String taskId) async {
+    for (var i = 0; i < 80; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 750));
+      final json = await _postBusiness(
+        'https://api.guangyapan.com/userres/v1/get_task_status',
+        {'taskId': taskId},
+        accessToken: accessToken,
+      );
+      if (!_isSuccess(json)) continue;
+      final data = _businessData(json);
+      final status = '${data?['status'] ?? data?['taskStatus'] ?? ''}';
+      if (status == '2' || status == '3' || status == 'success') return;
+    }
+    throw const GuangYaException('任务超时，请稍后重试');
+  }
+
+  Future<QuotaInfo> getQuota({
+    required String accessToken,
+  }) async {
+    final json = await _postBusiness(
+      'https://api.guangyapan.com/assets/v1/get_assets',
+      const <String, dynamic>{},
+      accessToken: accessToken,
+    );
+    _checkBusiness(json, '获取空间信息失败');
+    final data = _businessData(json);
+    if (data == null) throw const GuangYaException('获取空间信息失败');
+    final total = int.tryParse('${data['totalSpaceSize'] ?? ''}') ?? 0;
+    final used = int.tryParse('${data['usedSpaceSize'] ?? ''}') ?? 0;
+    return QuotaInfo(used: used, total: total);
+  }
+
   String _firstNonBlank(List<String> values) {
     for (final value in values) {
       if (value.trim().isNotEmpty) return value.trim();
     }
     return '';
   }
+
+  void dispose() => _dio.close(force: true);
 
   Map<String, dynamic> _asJson(Response<dynamic> response) {
     final data = response.data;

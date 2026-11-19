@@ -29,6 +29,9 @@ abstract class DriveProvider {
   /// 创建分享链接
   bool get supportsShareCreate => false;
 
+  /// 个人网盘根目录 fid（大多数平台是 "0"，光鸭是空串）。
+  String get rootFid => '0';
+
   /// 分享有效期档位：整数为 UI 中性码，具体平台值由实现层转换
   List<ShareExpireOption> get shareExpireOptions =>
       const [ShareExpireOption.forever, ShareExpireOption.oneDay, ShareExpireOption.sevenDays, ShareExpireOption.thirtyDays];

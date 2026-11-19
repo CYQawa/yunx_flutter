@@ -16,6 +16,8 @@ import 'package:yunx/data/auth/account_repository.dart';
 import 'package:yunx/data/cloud/quark_drive_provider.dart';
 import 'package:yunx/data/network/quark_api.dart';
 import 'package:yunx/data/network/share_platform.dart';
+import 'package:yunx/data/db/app_database.dart';
+import 'package:yunx/data/network/quark_models.dart';
 import 'package:yunx/features/drive/cloud_drive_page.dart';
 
 class _FakeAdapter implements HttpClientAdapter {
@@ -38,12 +40,17 @@ class _FakeAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-ResponseBody _json(Object payload, {int statusCode = 200}) {
+ResponseBody _json(
+  Object payload, {
+  int statusCode = 200,
+  Map<String, List<String>>? headers,
+}) {
   return ResponseBody.fromString(
     jsonEncode(payload),
     statusCode,
     headers: {
       Headers.contentTypeHeader: [Headers.jsonContentType],
+      ...?headers,
     },
   );
 }
@@ -339,5 +346,69 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('https://cdn.example.com/cloud'), findsOneWidget);
+  });
+
+  test('__puus 刷新成功后回写数据库，同实例不再重复刷新', () async {
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    final repo = AccountRepository(db);
+    await repo.upsert(
+      id: 'quark:1',
+      platform: 'quark',
+      nickname: '夸克用户',
+      kind: CredentialKind.cookie,
+      credential: const {'cookie': '__pus=a; __puus=OLD'},
+    );
+    final account = (await repo.byId('quark:1'))!;
+
+    var configCalls = 0;
+    final downloadCookies = <String?>[];
+    final adapter = _FakeAdapter((options) {
+      if (options.uri.path == '/1/clouddrive/config') {
+        configCalls++;
+        expect(options.headers['Cookie'], '__pus=a');
+        return _json(
+          {'status': 200, 'data': <String, dynamic>{}},
+          headers: {
+            'set-cookie': ['__puus=NEW; Path=/; HttpOnly'],
+          },
+        );
+      }
+      if (options.uri.path == '/1/clouddrive/file/download') {
+        downloadCookies.add(options.headers['Cookie'] as String?);
+        return _json({
+          'status': 200,
+          'data': [
+            {
+              'fid': 'f1',
+              'file_name': '视频.mp4',
+              'download_url': 'https://cdn.example.com/x',
+              'size': 1,
+            },
+          ],
+        });
+      }
+      return _json({'status': 404}, statusCode: 404);
+    });
+    final provider = QuarkDriveProvider(
+      api: QuarkApi(dio: _dioWith(adapter)),
+      repository: repo,
+    );
+    const file = ShareFile(
+      fid: 'f1',
+      name: '视频.mp4',
+      size: 1,
+      isDir: false,
+      fidToken: '',
+      updatedAt: '',
+    );
+
+    await provider.getCloudDownloadLink(account: account, file: file);
+    await provider.getCloudDownloadLink(account: account, file: file);
+
+    expect(configCalls, 1);
+    expect(downloadCookies, ['__pus=a; __puus=NEW', '__pus=a; __puus=NEW']);
+    final stored = await repo.byId('quark:1');
+    expect(stored!.credential['cookie'], '__pus=a; __puus=NEW');
   });
 }

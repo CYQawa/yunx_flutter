@@ -16,10 +16,17 @@ import 'drive_provider.dart';
 
 /// 夸克网盘：游客分享直链 + 登录态免转存取链（失败自动回退转存）+ 个人网盘。
 class QuarkDriveProvider extends DriveProvider {
-  QuarkDriveProvider({QuarkApi? api}) : _api = api ?? QuarkApi();
+  QuarkDriveProvider({QuarkApi? api, this.repository})
+      : _api = api ?? QuarkApi();
 
   final QuarkApi _api;
+  final AccountRepository? repository;
   final Random _random = Random();
+
+  /// `__puus` 约 3 小时过期，原版提前到 90 分钟刷新；这里同样节流。
+  static const _refreshInterval = Duration(minutes: 90);
+  final Map<String, String> _cookies = {};
+  final Map<String, DateTime> _lastRefresh = {};
 
   @override
   SharePlatform get platform => SharePlatform.quark;
@@ -36,27 +43,54 @@ class QuarkDriveProvider extends DriveProvider {
   @override
   bool get supportsShareCreate => true;
 
-  String _cookie(Account? account) => account?.cookie ?? '';
+  String _rawCookie(Account? account) {
+    if (account == null) return '';
+    return _cookies[account.id] ?? account.cookie ?? '';
+  }
+
+  /// 取保证 `__puus` 新鲜的 Cookie；刷新成功后回写数据库。
+  Future<String> _cookieFor(Account? account) async {
+    final current = _rawCookie(account);
+    if (account == null || current.isEmpty) return current;
+    final last = _lastRefresh[account.id];
+    if (last != null &&
+        DateTime.now().difference(last) < _refreshInterval) {
+      return current;
+    }
+    final refreshed = await _api.refreshSession(cookie: current);
+    _lastRefresh[account.id] = DateTime.now();
+    if (refreshed == null || refreshed == current) return current;
+    _cookies[account.id] = refreshed;
+    await repository?.updateCredential(
+      account.id,
+      (credential) => {...credential, 'cookie': refreshed},
+    );
+    return refreshed;
+  }
 
   @override
   Future<ShareSession> createShareSession({
     required String shareId,
     String? pwd,
     Account? account,
-  }) =>
-      _api.getShareToken(shareId, pwd, cookie: _cookie(account));
+  }) async =>
+      _api.getShareToken(
+        shareId,
+        pwd,
+        cookie: await _cookieFor(account),
+      );
 
   @override
   Future<List<ShareFile>> listShareFiles({
     required ShareSession session,
     required String dirFid,
     Account? account,
-  }) =>
+  }) async =>
       _api.getShareFiles(
         shareId: session.shareId,
         stoken: session.stoken,
         pdirFid: dirFid,
-        cookie: _cookie(account),
+        cookie: await _cookieFor(account),
       );
 
   @override
@@ -65,7 +99,7 @@ class QuarkDriveProvider extends DriveProvider {
     required ShareFile file,
     Account? account,
   }) async {
-    final cookie = _cookie(account);
+    final cookie = await _cookieFor(account);
     if (cookie.isEmpty) {
       return _api.getDownloadLink(
         fid: file.fid,
@@ -126,26 +160,32 @@ class QuarkDriveProvider extends DriveProvider {
   Future<List<ShareFile>> listCloudFiles({
     required Account account,
     String dirFid = '0',
-  }) =>
-      _api.listCloudFiles(cookie: _cookie(account), pdirFid: dirFid);
+  }) async =>
+      _api.listCloudFiles(
+        cookie: await _cookieFor(account),
+        pdirFid: dirFid,
+      );
 
   @override
   Future<DownloadLink> getCloudDownloadLink({
     required Account account,
     required ShareFile file,
-  }) =>
-      _api.getCloudDownloadLink(fid: file.fid, cookie: _cookie(account));
+  }) async =>
+      _api.getCloudDownloadLink(
+        fid: file.fid,
+        cookie: await _cookieFor(account),
+      );
 
   @override
   Future<void> createFolder({
     required Account account,
     required String parentFid,
     required String name,
-  }) =>
+  }) async =>
       _api.createFolder(
         name: name,
         parentFid: parentFid,
-        cookie: _cookie(account),
+        cookie: await _cookieFor(account),
       );
 
   @override
@@ -153,11 +193,11 @@ class QuarkDriveProvider extends DriveProvider {
     required Account account,
     required ShareFile file,
     required String newName,
-  }) =>
+  }) async =>
       _api.renameFile(
         fid: file.fid,
         newName: newName,
-        cookie: _cookie(account),
+        cookie: await _cookieFor(account),
       );
 
   @override
@@ -169,7 +209,7 @@ class QuarkDriveProvider extends DriveProvider {
     await _api.moveFiles(
       fids: [for (final file in files) file.fid],
       toPdirFid: toDirFid,
-      cookie: _cookie(account),
+      cookie: await _cookieFor(account),
     );
   }
 
@@ -180,7 +220,7 @@ class QuarkDriveProvider extends DriveProvider {
   }) async {
     await _api.deleteFiles(
       fids: [for (final file in files) file.fid],
-      cookie: _cookie(account),
+      cookie: await _cookieFor(account),
     );
   }
 
@@ -193,20 +233,21 @@ class QuarkDriveProvider extends DriveProvider {
     required String passcode,
     required int expiredType,
   }) async {
+    final cookie = await _cookieFor(account);
     final shareId = await _api.createShare(
       fids: [for (final file in files) file.fid],
       title: title,
       urlType: withPassword ? 2 : 1,
       passcode: withPassword ? passcode : '',
       expiredType: expiredType,
-      cookie: _cookie(account),
+      cookie: cookie,
     );
-    return _api.getShareInfo(shareId: shareId, cookie: _cookie(account));
+    return _api.getShareInfo(shareId: shareId, cookie: cookie);
   }
 
   @override
-  Future<QuotaInfo?> getQuota({required Account account}) =>
-      _api.getQuota(cookie: _cookie(account));
+  Future<QuotaInfo?> getQuota({required Account account}) async =>
+      _api.getQuota(cookie: await _cookieFor(account));
 
   @override
   void dispose() => _api.dispose();

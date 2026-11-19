@@ -13,6 +13,7 @@ import 'package:dio/dio.dart';
 import 'http_client.dart';
 import 'quark_constants.dart';
 import 'quark_models.dart';
+import 'session_cookie.dart';
 
 /// 夸克网盘接口（对齐 Android 版 QuarkApi.kt）。
 ///
@@ -501,6 +502,28 @@ class QuarkApi {
       title: '${data['title'] ?? ''}',
       expiredType: (data['expired_type'] as num?)?.toInt() ?? 0,
     );
+  }
+
+
+  /// 刷新会话 Cookie（`__puus` 约 3 小时过期）：剥离后请求 /config，服务端重下发。
+  Future<String?> refreshSession({required String cookie}) async {
+    if (cookie.isEmpty) return null;
+    try {
+      final response = await _dio.getUri(
+        Uri.parse(QuarkConstants.configUrl),
+        options: Options(
+          headers: {
+            'Cookie': withoutPuus(cookie),
+            'User-Agent': QuarkConstants.apiUserAgent,
+            'Referer': 'https://pan.quark.cn/',
+          },
+        ),
+      );
+      final setCookies = response.headers['set-cookie'] ?? const <String>[];
+      return mergeSessionCookies(cookie, setCookies);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// 空间详情。
