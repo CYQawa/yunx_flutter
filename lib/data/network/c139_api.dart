@@ -204,6 +204,84 @@ class C139Api {
 
   // ---------- 个人网盘 ----------
 
+  Future<String> createTransferTask({
+    required List<String> coIds,
+    required String toFolderId,
+    required String linkId,
+    required String account,
+    required String authorization,
+  }) async {
+    final plain = jsonEncode({
+      'createOuterLinkBatchOprTaskReq': {
+        'msisdn': account,
+        'ownerAccount': '',
+        'taskType': 1,
+        'taskInfo': {
+          'contentInfoList': [for (final id in coIds) '/$id'],
+          'catalogInfoList': <String>[],
+          'newCatalogID': toFolderId,
+          'linkID': linkId,
+          'newCatalogName': '手机图片',
+          'needPassword': true,
+        },
+        'linkID': linkId,
+        'needPassword': true,
+      },
+      'commonAccountInfo': {'account': account, 'accountType': 1},
+    });
+    final json = await _sharePostEncrypted(
+      '$shareBase/yun-share/richlifeApp/devapp/IBatchOprTask/createOuterLinkBatchOprTask',
+      plain,
+      authorization,
+    );
+    final code = '${json['resultCode'] ?? json['code'] ?? ''}';
+    if (code.isNotEmpty && code != '0') {
+      throw C139Exception('${json['desc'] ?? '创建转存任务失败（$code）'}');
+    }
+    final data = json['data'];
+    final taskId = data is Map ? '${data['taskID'] ?? ''}' : '';
+    if (taskId.isEmpty) throw const C139Exception('创建转存任务失败');
+    return taskId;
+  }
+
+  Future<Map<String, String>> queryTransferTask({
+    required String taskId,
+    required String account,
+    required String authorization,
+  }) async {
+    final plain = jsonEncode({
+      'queryBatchOprTaskDetailReq': {
+        'taskID': taskId,
+        'msisdn': account,
+        'commonAccountInfo': {'account': account, 'accountType': 1},
+      },
+    });
+    final json = await _sharePostEncrypted(
+      '$shareBase/yun-share/richlifeApp/devapp/IBatchOprTask/queryBatchOprTaskDetail',
+      plain,
+      authorization,
+    );
+    final code = '${json['resultCode'] ?? json['code'] ?? ''}';
+    if (code.isNotEmpty && code != '0') {
+      throw C139Exception('${json['desc'] ?? '查询转存任务失败（$code）'}');
+    }
+    final data = json['data'];
+    if (data is! Map<String, dynamic>) return const {};
+    final content = data['contentList'];
+    final list = content is Map ? content['idRspInfo'] : null;
+    final mapping = <String, String>{};
+    if (list is List) {
+      for (final item in list) {
+        if (item is! Map) continue;
+        if ('${item['reason'] ?? ''}' != '0000') continue;
+        final src = '${item['srcId'] ?? ''}';
+        final rst = '${item['rstId'] ?? ''}';
+        if (src.isNotEmpty && rst.isNotEmpty) mapping[src] = rst;
+      }
+    }
+    return mapping;
+  }
+
   Future<List<ShareFile>> listCloudFiles({
     required String parentFileId,
     required String cookie,

@@ -283,6 +283,124 @@ class Pan123Api {
     return id;
   }
 
+  /// 保存分享到个人网盘（mshare 子域，无需签名），返回 (taskID, shareId)。
+  Future<(int, String)> copySave({
+    required String shareKey,
+    required String sharePwd,
+    required ShareFile file,
+    required String toDirFid,
+    required String token,
+  }) async {
+    final (s3KeyFlag, etag, storageNode) = _decodeToken(file.fidToken);
+    final shareId = s3KeyFlag.split('-').first;
+    if (shareId.isEmpty) {
+      throw const Pan123Exception('123 云盘分享 ID 缺失');
+    }
+    final body = {
+      'fileList': [
+        {
+          'fileID': int.tryParse(file.fid) ?? 0,
+          'fileId': int.tryParse(file.fid) ?? 0,
+          'size': file.size,
+          'etag': etag,
+          'type': file.isDir ? 1 : 0,
+          'parentFileID': int.tryParse(toDirFid) ?? 0,
+          'parentFileId': int.tryParse(toDirFid) ?? 0,
+          'fileName': file.name,
+          'driveID': 0,
+          'driveId': 0,
+          's3keyFlag': s3KeyFlag,
+          'S3KeyFlag': s3KeyFlag,
+          'StorageNode': storageNode,
+        },
+      ],
+      'shareKey': shareKey,
+      'sharePwd': sharePwd,
+      'currentLevel': 1,
+      'superAdmin': null,
+    };
+    final response = await _dio.postUri(
+      Uri.parse(
+        'https://$shareId.mshare.123pan.cn/b/api/restful/goapi/v1/file/copy/save',
+      ),
+      data: jsonEncode(body),
+      options: Options(
+        headers: {
+          'Authorization': 'Bearer $token',
+          'LoginUuid': loginUuid,
+          'platform': 'web',
+          'Content-Type': 'application/json;charset=UTF-8',
+          'User-Agent': dartUserAgent,
+        },
+        validateStatus: (_) => true,
+        responseType: ResponseType.plain,
+      ),
+    );
+    final json = _decode(response);
+    _checkOk(json, '转存失败');
+    final data = json['data'];
+    final taskId = data is Map ? _int(data['taskID']) : 0;
+    if (taskId == 0) throw const Pan123Exception('转存失败：未返回任务 ID');
+    return (taskId, shareId);
+  }
+
+  /// 轮询转存任务，返回新文件 ID。
+  Future<String> pollCopySave({
+    required int taskId,
+    required String shareId,
+    required String token,
+  }) async {
+    for (var i = 0; i < 15; i++) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      final response = await _dio.getUri(
+        Uri.parse(
+          'https://$shareId.mshare.123pan.cn/b/api/restful/goapi/v1/file/copy/save/get?taskID=$taskId',
+        ),
+        options: Options(
+          headers: {
+            'Authorization': 'Bearer $token',
+            'LoginUuid': loginUuid,
+            'platform': 'web',
+            'User-Agent': dartUserAgent,
+          },
+          validateStatus: (_) => true,
+          responseType: ResponseType.plain,
+        ),
+      );
+      final json = _decode(response);
+      if (_int(json['code']) != 0) {
+        final message = '${json['message'] ?? ''}';
+        if (message.isNotEmpty) {
+          throw Pan123Exception('转存失败：$message');
+        }
+        continue;
+      }
+      final data = json['data'];
+      if (data is! Map<String, dynamic>) continue;
+      final status = _int(data['status']);
+      final state = '${data['state'] ?? ''}'.toLowerCase();
+      final done = data['finished'] == true ||
+          status == 2 ||
+          status == 3 ||
+          state == 'success' ||
+          state == 'done' ||
+          state == '2' ||
+          data.containsKey('fileId') ||
+          data.containsKey('FileId') ||
+          data.containsKey('newFileId');
+      if (done) {
+        final id = _firstNonEmpty([
+          '${data['newFileId'] ?? ''}',
+          '${data['FileId'] ?? ''}',
+          '${data['fileId'] ?? ''}',
+          '$taskId',
+        ]);
+        return id;
+      }
+    }
+    throw const Pan123Exception('转存超时，请稍后重试');
+  }
+
   Future<void> renameFile({
     required ShareFile file,
     required String newName,
@@ -630,6 +748,13 @@ class Pan123Api {
       '${message.isEmpty ? fallback : message}（code $code）',
       code,
     );
+  }
+
+  static String _firstNonEmpty(List<String> values) {
+    for (final value in values) {
+      if (value.isNotEmpty) return value;
+    }
+    return '';
   }
 
   static int _int(Object? value) {

@@ -35,6 +35,9 @@ class Pan123DriveProvider extends DriveProvider {
   @override
   bool get supportsShareCreate => true;
 
+  @override
+  bool get supportsShareSave => true;
+
   String _token(Account? account) =>
       account?.credential['accessToken'] ?? '';
 
@@ -96,6 +99,27 @@ class Pan123DriveProvider extends DriveProvider {
       shareKey: session.stoken,
       file: file,
       token: token,
+    );
+  }
+
+  @override
+  Future<void> saveShareFile({
+    required Account account,
+    required ShareSession session,
+    required ShareFile file,
+    required String toDirFid,
+  }) async {
+    final (taskId, shareId) = await _api.copySave(
+      shareKey: session.shareId,
+      sharePwd: _sharePwd[session.shareId] ?? '',
+      file: file,
+      toDirFid: toDirFid.isEmpty ? '0' : toDirFid,
+      token: _token(account),
+    );
+    await _api.pollCopySave(
+      taskId: taskId,
+      shareId: shareId,
+      token: _token(account),
     );
   }
 

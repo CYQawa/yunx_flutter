@@ -38,6 +38,9 @@ class C139DriveProvider extends DriveProvider {
   bool get supportsShareCreate => true;
 
   @override
+  bool get supportsShareSave => true;
+
+  @override
   String get rootFid => '/';
 
   String _dir(String fid) => (fid.isEmpty || fid == '0') ? '/' : fid;
@@ -114,6 +117,38 @@ class C139DriveProvider extends DriveProvider {
       size: link.size == 0 ? file.size : link.size,
       cookie: '',
     );
+  }
+
+  @override
+  Future<void> saveShareFile({
+    required Account account,
+    required ShareSession session,
+    required ShareFile file,
+    required String toDirFid,
+  }) async {
+    final cookie = account.cookie ?? '';
+    final authorization = _authorization(cookie);
+    final accountFull = _accountFull(cookie);
+    if (authorization == null || accountFull == null) {
+      throw const C139Exception('139 登录信息缺少 authorization 或账号');
+    }
+    final taskId = await _api.createTransferTask(
+      coIds: [file.fid],
+      toFolderId: _dir(toDirFid),
+      linkId: session.shareId,
+      account: accountFull,
+      authorization: authorization,
+    );
+    for (var i = 0; i < 30; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      final mapping = await _api.queryTransferTask(
+        taskId: taskId,
+        account: accountFull,
+        authorization: authorization,
+      );
+      if (mapping[file.fid]?.isNotEmpty == true) return;
+    }
+    throw const C139Exception('转存超时，请稍后重试');
   }
 
   @override
