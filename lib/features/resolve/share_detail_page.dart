@@ -301,18 +301,29 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
                 ),
               ),
               const Divider(),
-              ListTile(
-                leading: const Icon(Icons.link),
-                title: const Text('获取下载直链'),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  if (file.isDir) {
-                    _fetchFolderLinks(file);
-                  } else {
-                    _fetchLink(file);
-                  }
-                },
-              ),
+              if (widget.account != null || (_provider?.supportsGuestDownload ?? false))
+                ListTile(
+                  leading: const Icon(Icons.link),
+                  title: const Text('获取下载直链'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    if (file.isDir) {
+                      _fetchFolderLinks(file);
+                    } else {
+                      _fetchLink(file);
+                    }
+                  },
+                )
+              else
+                ListTile(
+                  leading: Icon(
+                    Icons.lock_outline,
+                    color: Theme.of(sheetContext).colorScheme.onSurfaceVariant,
+                  ),
+                  title: const Text('登录后可下载 / 转存'),
+                  subtitle: const Text('请先在网盘页登录该账号'),
+                  onTap: () => Navigator.of(sheetContext).pop(),
+                ),
               ListTile(
                 leading: const Icon(Icons.close),
                 title: const Text('关闭'),
@@ -525,8 +536,10 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                widget.platform == SharePlatform.quark
-                                    ? '游客可浏览并下载约 50MB 内的小文件；大文件请在网盘页登录后解析'
+                                (_provider?.supportsGuestDownload ?? false)
+                                    ? (widget.platform == SharePlatform.quark
+                                        ? '游客可浏览并下载约 50MB 内的小文件；大文件请在网盘页登录后解析'
+                                        : '游客可浏览文件列表，部分分享可直接下载；受限分享请在网盘页登录')
                                     : '游客可浏览文件列表；下载与转存请先在网盘页登录',
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: theme.colorScheme.onSecondaryContainer,

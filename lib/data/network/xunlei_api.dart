@@ -13,6 +13,7 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 
 import 'http_client.dart';
+import 'quark_models.dart';
 import 'xunlei_web_credential.dart';
 
 /// 迅雷登录中间结果（对应 Android 版 `XunleiLoginStep`）。
@@ -66,6 +67,27 @@ class XunleiDevice {
 }
 
 /// 迅雷登录接口异常。
+class XunleiUnauthorizedException implements Exception {
+  const XunleiUnauthorizedException();
+
+  @override
+  String toString() => '迅雷登录已过期，请重新登录';
+}
+
+class XunleiShareResult {
+  const XunleiShareResult({
+    required this.title,
+    required this.files,
+    required this.passCodeToken,
+    required this.nextPageToken,
+  });
+
+  final String title;
+  final List<ShareFile> files;
+  final String passCodeToken;
+  final String nextPageToken;
+}
+
 class XunleiException implements Exception {
   const XunleiException(this.message);
 
@@ -83,6 +105,9 @@ class XunleiApi {
   XunleiApi({Dio? dio}) : _dio = dio ?? createApiDio();
 
   final Dio _dio;
+
+  /// 最近一次成功请求使用的 captcha token（captcha_invalid 自动重签后会更新）。
+  String lastCaptchaToken = '';
 
   static const String authBase = 'https://xluser-ssl.xunlei.com';
   static const String panBase = 'https://api-pan.xunlei.com';
@@ -107,6 +132,12 @@ class XunleiApi {
   static const String refreshUrl = '$authBase/v1/auth/token';
   static const String captchaInitUrl = '$authBase/v1/shield/captcha/init';
   static const String aboutUrl = '$panBase/drive/v1/about';
+  static const String filesUrl = '$panBase/drive/v1/files';
+  static const String shareUrl = '$panBase/drive/v1/share';
+  static const String shareDetailUrl = '$panBase/drive/v1/share/detail';
+  static const String restoreUrl = '$panBase/drive/v1/share/restore';
+  static const String tasksUrl = '$panBase/drive/v1/tasks';
+  static const String webOrigin = 'https://pan.xunlei.com';
 
   /// Android 端 captcha 盐（10 个，alist 源码确认）
   static const List<String> captchaSalts = [
@@ -347,6 +378,10 @@ class XunleiApi {
     return int.tryParse('$exp') ?? 0;
   }
 
+  /// 解析 JWT 的 sub（用户 ID）；失败返回空串。
+  static String jwtSub(String token) =>
+      '${_jwtPayload(token)?['sub'] ?? ''}';
+
   static Map<String, dynamic>? _jwtPayload(String token) {
     final parts = token.split('.');
     if (parts.length < 2) return null;
@@ -405,6 +440,535 @@ class XunleiApi {
     } catch (_) {
       return null;
     }
+  }
+
+
+  // ---------- Pan / 分享 / 个人网盘 ----------
+
+  Future<String?> refreshCaptcha({
+    required String deviceId,
+    required String action,
+    required String oldToken,
+    String userId = '',
+  }) async {
+    final ts = DateTime.now().millisecondsSinceEpoch.toString();
+    final sign = buildCaptchaSign(deviceId, ts);
+    try {
+      final json = await _postJson(
+        captchaInitUrl,
+        {
+          'client_id': appClientId,
+          'action': action,
+          'device_id': deviceId,
+          'redirect_uri': 'xlaccsdk01://xunlei.com/callback?state=harbor',
+          'meta': {
+            'client_version': appClientVersion,
+            'package_name': appPackageName,
+            'timestamp': ts,
+            'captcha_sign': sign,
+            'user_id': userId,
+          },
+          'captcha_token': oldToken,
+        },
+        headers: {
+          'User-Agent': appUa,
+          'Accept': 'application/json;charset=UTF-8',
+          'Content-Type': 'application/json',
+          'X-Client-Id': appClientId,
+          'X-Device-Id': deviceId,
+          'X-Client-Version': '8.31.0.9726',
+        },
+      );
+      final token = _str(json['captcha_token']);
+      return token.isEmpty ? null : token;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>> _panCall({
+    required String url,
+    required String method,
+    required String action,
+    required String accessToken,
+    required String deviceId,
+    required String captchaToken,
+    String userId = '',
+    Map<String, dynamic>? body,
+    bool allowCaptchaRefresh = true,
+  }) async {
+    var captcha = captchaToken;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final response = await _dio.requestUri<dynamic>(
+          Uri.parse(url),
+          data: body == null ? null : jsonEncode(body),
+          options: Options(
+            method: method,
+            headers: {
+              'User-Agent': webUa,
+              'X-Device-Id': deviceId,
+              'X-Client-Version': '8.31.0.9726',
+              'Content-Type': 'application/json',
+              'Origin': webOrigin,
+              'Referer': '$webOrigin/',
+              if (accessToken.isNotEmpty)
+                'Authorization': 'Bearer $accessToken',
+              if (captcha.isNotEmpty) 'X-Captcha-Token': captcha,
+            },
+            validateStatus: (_) => true,
+            responseType: ResponseType.plain,
+          ),
+        );
+        final json = _decode(response.data) ??
+            (throw XunleiException(
+              '迅雷响应解析失败（HTTP ${response.statusCode}）',
+            ));
+        final status = response.statusCode ?? 0;
+        final error = _str(json['error']);
+        if (status == 401 || error == 'unauthenticated') {
+          throw const XunleiUnauthorizedException();
+        }
+        if (json.containsKey('error') && error.isNotEmpty) {
+          if (allowCaptchaRefresh &&
+              error == 'captcha_invalid' &&
+              attempt == 0) {
+            final refreshed = await refreshCaptcha(
+              deviceId: deviceId,
+              action: action,
+              oldToken: captcha,
+              userId: userId,
+            );
+            if (refreshed != null) {
+              captcha = refreshed;
+              lastCaptchaToken = refreshed;
+              continue;
+            }
+          }
+          final description = _str(json['error_description']);
+          final message = _str(json['message']);
+          throw XunleiException(
+            description.isNotEmpty
+                ? description
+                : (message.isNotEmpty ? message : error),
+          );
+        }
+        if (status < 200 || status >= 300) {
+          throw XunleiException('迅雷请求失败（$status）');
+        }
+        lastCaptchaToken = captcha;
+        final data = json['data'];
+        return data is Map<String, dynamic> ? data : json;
+      } on XunleiUnauthorizedException {
+        rethrow;
+      } on XunleiException {
+        rethrow;
+      } on DioException catch (error) {
+        throw XunleiException(error.message ?? '网络请求失败');
+      }
+    }
+    throw const XunleiException('迅雷验证码刷新失败');
+  }
+
+  Future<XunleiShareResult> getShare({
+    required String shareId,
+    required String passCode,
+    required String accessToken,
+    required String deviceId,
+    required String captchaToken,
+    String userId = '',
+    String pageToken = '',
+  }) async {
+    final uri = Uri.parse(shareUrl).replace(
+      queryParameters: {
+        'share_id': shareId,
+        'pass_code': passCode,
+        'limit': '100',
+        'page_token': pageToken,
+        'thumbnail_size': 'SIZE_SMALL',
+      },
+    );
+    final data = await _panCall(
+      url: uri.toString(),
+      method: 'GET',
+      action: 'GET:/drive/v1/share',
+      accessToken: accessToken,
+      deviceId: deviceId,
+      captchaToken: captchaToken,
+      userId: userId,
+      allowCaptchaRefresh: accessToken.isNotEmpty,
+    );
+    switch (_str(data['share_status'])) {
+      case 'PASS_CODE_EMPTY':
+        throw const XunleiException('请输入提取码');
+      case 'PASS_CODE_ERROR':
+        throw const XunleiException('提取码错误');
+      case 'PASS_CODE_NEED':
+        throw const XunleiException('该分享需要提取码');
+    }
+    return XunleiShareResult(
+      title: _str(data['title']),
+      files: _parseFiles(data['files']),
+      passCodeToken: _str(data['pass_code_token']),
+      nextPageToken: _str(data['next_page_token']),
+    );
+  }
+
+  Future<(List<ShareFile>, String)> getShareDetail({
+    required String shareId,
+    required String parentId,
+    required String passCodeToken,
+    required String accessToken,
+    required String deviceId,
+    required String captchaToken,
+    String userId = '',
+    String pageToken = '',
+  }) async {
+    final uri = Uri.parse(shareDetailUrl).replace(
+      queryParameters: {
+        'share_id': shareId,
+        'parent_id': parentId,
+        'pass_code_token': passCodeToken,
+        'limit': '100',
+        'page_token': pageToken,
+        'thumbnail_size': 'SIZE_SMALL',
+      },
+    );
+    final data = await _panCall(
+      url: uri.toString(),
+      method: 'GET',
+      action: 'GET:/drive/v1/share/detail',
+      accessToken: accessToken,
+      deviceId: deviceId,
+      captchaToken: captchaToken,
+      userId: userId,
+      allowCaptchaRefresh: accessToken.isNotEmpty,
+    );
+    return (
+      _parseFiles(data['files']),
+      _str(data['next_page_token']),
+    );
+  }
+
+  Future<List<ShareFile>> getFiles({
+    required String parentId,
+    required String accessToken,
+    required String deviceId,
+    required String captchaToken,
+    String userId = '',
+  }) async {
+    final all = <ShareFile>[];
+    var token = '';
+    for (var page = 0; page < 100; page++) {
+      final uri = Uri.parse(filesUrl).replace(
+        queryParameters: {
+          'parent_id': parentId,
+          'page_token': token,
+          'limit': '100',
+          'with_audit': 'true',
+          'filters': '{"trashed":{"eq":false}}',
+          'thumbnail_size': 'SIZE_SMALL',
+        },
+      );
+      final data = await _panCall(
+        url: uri.toString(),
+        method: 'GET',
+        action: 'GET:/drive/v1/files',
+        accessToken: accessToken,
+        deviceId: deviceId,
+        captchaToken: captchaToken,
+        userId: userId,
+      );
+      all.addAll(_parseFiles(data['files']));
+      token = _str(data['next_page_token']);
+      if (token.isEmpty) break;
+    }
+    return all;
+  }
+
+  Future<String> createFolder({
+    required String name,
+    required String parentId,
+    required String accessToken,
+    required String deviceId,
+    required String captchaToken,
+    String userId = '',
+  }) async {
+    final data = await _panCall(
+      url: filesUrl,
+      method: 'POST',
+      action: 'POST:/drive/v1/files',
+      accessToken: accessToken,
+      deviceId: deviceId,
+      captchaToken: captchaToken,
+      userId: userId,
+      body: {
+        'kind': 'drive#folder',
+        'name': name,
+        'parent_id': parentId,
+        'space': '',
+      },
+    );
+    final id = _str(data['id']);
+    if (id.isEmpty) throw const XunleiException('创建文件夹失败');
+    return id;
+  }
+
+  Future<DownloadLink> getFileDetail({
+    required String fileId,
+    required String accessToken,
+    required String deviceId,
+    required String captchaToken,
+    String userId = '',
+  }) async {
+    final data = await _panCall(
+      url: '$filesUrl/$fileId?_magic=2021&usage=PLAY'
+          '&thumbnail_size=SIZE_LARGE&with=hdr10&with=subtitle_files'
+          '&with=task&with=public_share_tag',
+      method: 'GET',
+      action: 'GET:/drive/v1/files/$fileId',
+      accessToken: accessToken,
+      deviceId: deviceId,
+      captchaToken: captchaToken,
+      userId: userId,
+    );
+    final links = data['links'];
+    var url = '';
+    if (links is Map && links['application/octet-stream'] is Map) {
+      url = _str((links['application/octet-stream'] as Map)['url']);
+    }
+    if (url.isEmpty) url = _str(data['web_content_link']);
+    if (url.isEmpty) throw const XunleiException('未获取到下载直链');
+    return DownloadLink(
+      fid: _str(data['id']),
+      fileName: _str(data['name']),
+      url: url,
+      size: _int(data['size']),
+      cookie: '',
+    );
+  }
+
+  Future<String> restoreShare({
+    required String shareId,
+    required String passCodeToken,
+    required String parentFolderId,
+    required String fileId,
+    required String accessToken,
+    required String deviceId,
+    required String captchaToken,
+    String userId = '',
+  }) async {
+    final data = await _panCall(
+      url: restoreUrl,
+      method: 'POST',
+      action: 'POST:/drive/v1/share/restore',
+      accessToken: accessToken,
+      deviceId: deviceId,
+      captchaToken: captchaToken,
+      userId: userId,
+      body: {
+        'share_id': shareId,
+        'pass_code_token': passCodeToken,
+        'parent_id': parentFolderId,
+        'ancestor_ids': <String>[],
+        'file_ids': [fileId],
+        'specify_parent_id': true,
+      },
+    );
+    final params = data['params'];
+    if (params is Map) {
+      final trace = _str(params['trace_file_ids']);
+      if (trace.isNotEmpty) {
+        try {
+          final map = jsonDecode(trace);
+          if (map is Map && map[fileId] != null) return '${map[fileId]}';
+        } catch (_) {
+          // 落到 file_id
+        }
+      }
+    }
+    final newId = _str(data['file_id']);
+    if (newId.isEmpty) throw const XunleiException('转存失败');
+    return newId;
+  }
+
+  Future<void> deleteFiles({
+    required List<String> ids,
+    required String accessToken,
+    required String deviceId,
+    required String captchaToken,
+    String userId = '',
+  }) async {
+    await _panCall(
+      url: '$filesUrl:batchTrash',
+      method: 'POST',
+      action: 'POST:/drive/v1/files:batchTrash',
+      accessToken: accessToken,
+      deviceId: deviceId,
+      captchaToken: captchaToken,
+      userId: userId,
+      body: {'ids': ids, 'space': ''},
+    );
+  }
+
+  Future<void> moveFiles({
+    required List<String> ids,
+    required String toParentId,
+    required String accessToken,
+    required String deviceId,
+    required String captchaToken,
+    String userId = '',
+  }) async {
+    await _panCall(
+      url: '$filesUrl:batchMove',
+      method: 'POST',
+      action: 'POST:/drive/v1/files:batchMove',
+      accessToken: accessToken,
+      deviceId: deviceId,
+      captchaToken: captchaToken,
+      userId: userId,
+      body: {
+        'ids': ids,
+        'to': {'parent_id': toParentId, 'space': ''},
+        'space': '',
+      },
+    );
+  }
+
+  Future<void> renameFile({
+    required String fileId,
+    required String name,
+    required String accessToken,
+    required String deviceId,
+    required String captchaToken,
+    String userId = '',
+  }) async {
+    await _panCall(
+      url: '$filesUrl/$fileId',
+      method: 'PATCH',
+      action: 'PATCH:/drive/v1/files/$fileId',
+      accessToken: accessToken,
+      deviceId: deviceId,
+      captchaToken: captchaToken,
+      userId: userId,
+      body: {'name': name},
+    );
+  }
+
+  Future<ShareInfo> createShare({
+    required List<String> fileIds,
+    required String title,
+    required String expirationDays,
+    required String accessToken,
+    required String deviceId,
+    required String captchaToken,
+    String userId = '',
+    String passCode = '',
+  }) async {
+    final data = await _panCall(
+      url: shareUrl,
+      method: 'POST',
+      action: 'POST:/drive/v1/share',
+      accessToken: accessToken,
+      deviceId: deviceId,
+      captchaToken: captchaToken,
+      userId: userId,
+      body: {
+        'file_ids': fileIds,
+        'share_to': 'copy',
+        'params': {
+          'subscribe_push': 'false',
+          'WithPassCodeInLink': 'true',
+          'with_pass_code_in_link': 'true',
+          if (passCode.isNotEmpty) 'pass_code': passCode,
+        },
+        'title': title.isEmpty ? '分享文件' : title,
+        'restore_limit': '-1',
+        'expiration_days': expirationDays,
+      },
+    );
+    final url = _str(data['share_url']);
+    if (url.isEmpty) throw const XunleiException('创建分享失败');
+    return ShareInfo(
+      shareUrl: url,
+      passcode: _str(data['pass_code']),
+      pwdId: _str(data['share_id']),
+      title: _str(data['title']).isEmpty ? title : _str(data['title']),
+      expiredType: 0,
+    );
+  }
+
+  Future<QuotaInfo> getQuota({
+    required String accessToken,
+    required String deviceId,
+    required String captchaToken,
+    String userId = '',
+  }) async {
+    final data = await _panCall(
+      url: aboutUrl,
+      method: 'GET',
+      action: 'GET:/drive/v1/about',
+      accessToken: accessToken,
+      deviceId: deviceId,
+      captchaToken: captchaToken,
+      userId: userId,
+    );
+    final quota = data['quota'];
+    if (quota is! Map) return const QuotaInfo(used: 0, total: 0);
+    return QuotaInfo(
+      used: _int(quota['usage']),
+      total: _int(quota['limit']),
+      usedInTrash: _int(quota['usage_in_trash']),
+    );
+  }
+
+  Future<String> ensureTempDir({
+    required String accessToken,
+    required String deviceId,
+    required String captchaToken,
+    String userId = '',
+  }) async {
+    final root = await getFiles(
+      parentId: '',
+      accessToken: accessToken,
+      deviceId: deviceId,
+      captchaToken: captchaToken,
+      userId: userId,
+    );
+    for (final file in root) {
+      if (file.isDir && file.name == 'YunX临时转存') return file.fid;
+    }
+    return createFolder(
+      name: 'YunX临时转存',
+      parentId: '',
+      accessToken: accessToken,
+      deviceId: deviceId,
+      captchaToken: captchaToken,
+      userId: userId,
+    );
+  }
+
+  List<ShareFile> _parseFiles(Object? raw) {
+    if (raw is! List) return const [];
+    return [
+      for (final item in raw)
+        if (item is Map<String, dynamic>)
+          ShareFile(
+            fid: _str(item['id']),
+            name: _str(item['name']),
+            size: _int(item['size']),
+            isDir: _str(item['kind']) == 'drive#folder',
+            fidToken: '',
+            updatedAt: _str(item['modified_time']),
+            parentFid: _str(item['parent_id']),
+            thumbnail: _str(item['thumbnail_link']).startsWith('https://')
+                ? FileThumbnail(
+                    url: _str(item['thumbnail_link']),
+                    headers: {'User-Agent': appUa},
+                  )
+                : null,
+          ),
+    ];
   }
 
   /// 校验 access_token 是否真的能用（网页登录落库前调用）。
@@ -568,6 +1132,14 @@ class XunleiApi {
   }
 
   static String _str(Object? value) => value == null ? '' : '$value'.trim();
+
+  void dispose() => _dio.close(force: true);
+
+  static int _int(Object? value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse('$value') ?? 0;
+  }
 
   static String _firstNonEmpty(String first, String second) =>
       first.isNotEmpty ? first : second;

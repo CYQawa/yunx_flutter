@@ -15,6 +15,7 @@ import 'ilanzou_drive_provider.dart';
 import 'pan123_drive_provider.dart';
 import 'quark_drive_provider.dart';
 import 'uc_drive_provider.dart';
+import 'xunlei_drive_provider.dart';
 
 /// 平台 → 能力的入口。尚未接入的平台返回 null，UI 显示明确提示而不是假装可用。
 DriveProvider? createDriveProvider(
@@ -28,6 +29,7 @@ DriveProvider? createDriveProvider(
     SharePlatform.ilanzou => ILanzouDriveProvider(),
     SharePlatform.pan123 => Pan123DriveProvider(),
     SharePlatform.baidu => BaiduDriveProvider(),
+    SharePlatform.xunlei => XunleiDriveProvider(repository: repository),
     _ => null,
   };
 }

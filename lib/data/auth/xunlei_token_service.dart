@@ -75,6 +75,13 @@ class XunleiTokenService {
     }
   }
 
+  /// 服务端明确返回 401 时强制续期一次（不走临期判断）。
+  Future<Account> forceRefresh(Account account) async {
+    final latest = await _repository.byId(account.id);
+    if (latest == null) throw const XunleiException(loginExpiredMessage);
+    return _refreshSingleFlight(latest);
+  }
+
   Future<Account> _refreshSingleFlight(Account account) {
     final running = _inflight[account.id];
     if (running != null) return running;
