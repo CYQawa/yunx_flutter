@@ -12,6 +12,7 @@ import 'drive_provider.dart';
 import 'baidu_drive_provider.dart';
 import 'guangya_drive_provider.dart';
 import 'ilanzou_drive_provider.dart';
+import 'pan115_drive_provider.dart';
 import 'pan123_drive_provider.dart';
 import 'quark_drive_provider.dart';
 import 'uc_drive_provider.dart';
@@ -30,6 +31,7 @@ DriveProvider? createDriveProvider(
     SharePlatform.pan123 => Pan123DriveProvider(),
     SharePlatform.baidu => BaiduDriveProvider(),
     SharePlatform.xunlei => XunleiDriveProvider(repository: repository),
+    SharePlatform.pan115 => Pan115DriveProvider(),
     _ => null,
   };
 }
