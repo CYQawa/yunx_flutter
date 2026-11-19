@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yunx/app/app.dart';
 import 'package:yunx/data/auth/account_repository.dart';
+import 'package:yunx/data/auth/bookmark_repository.dart';
 import 'package:yunx/data/db/app_database.dart';
 import 'package:yunx/app/navigation/app_shell.dart';
 import 'package:yunx/core/constants.dart';
@@ -24,6 +25,7 @@ Widget _wrap(Widget child) => MaterialApp(home: Scaffold(body: child));
 
 final _db = AppDatabase.memory();
 final _repository = AccountRepository(_db);
+final _bookmarks = BookmarkRepository(_db);
 AccountRepository _repo() => _repository;
 
 void main() {
@@ -33,7 +35,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(_wrap(ResolvePage(repository: _repo())));
+    await tester.pumpWidget(_wrap(ResolvePage(repository: _repo(), bookmarks: _bookmarks)));
     await tester.pumpAndSettle();
 
     expect(find.text('粘贴分享链接或口令，一键解析分享内容'), findsOneWidget);
@@ -48,7 +50,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(_wrap(ResolvePage(repository: _repo())));
+    await tester.pumpWidget(_wrap(ResolvePage(repository: _repo(), bookmarks: _bookmarks)));
     await tester.pumpAndSettle();
 
     await tester.enterText(

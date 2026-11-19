@@ -12,16 +12,18 @@ import '../../app/navigation/app_top_bar.dart';
 import '../../app/navigation/main_tab.dart';
 import '../../app/theme/app_shapes.dart';
 import '../../data/auth/account_repository.dart';
+import '../../data/auth/bookmark_repository.dart';
+import '../bookmarks/bookmarks_page.dart';
 import '../../data/cloud/drive_providers.dart';
 import '../../data/network/share_link_parser.dart';
 import 'share_detail_page.dart';
-import '../../ui/coming_soon.dart';
 import '../../ui/section_label.dart';
 
 class ResolvePage extends StatefulWidget {
-  const ResolvePage({super.key, required this.repository});
+  const ResolvePage({super.key, required this.repository, required this.bookmarks});
 
   final AccountRepository repository;
+  final BookmarkRepository bookmarks;
 
   @override
   State<ResolvePage> createState() => _ResolvePageState();
@@ -31,6 +33,7 @@ class _ResolvePageState extends State<ResolvePage> {
   final _linkController = TextEditingController();
   final _pwdController = TextEditingController();
   ParsedShare? _parsed;
+  late Future<List<Bookmark>> _homeFuture = widget.bookmarks.homePinned();
 
   @override
   void dispose() {
@@ -41,6 +44,23 @@ class _ResolvePageState extends State<ResolvePage> {
 
   void _onLinkChanged(String text) {
     setState(() => _parsed = ShareLinkParser.parse(text));
+  }
+
+  Future<void> _openBookmarks() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => BookmarksPage(repository: widget.bookmarks),
+      ),
+    );
+    if (!mounted) return;
+    setState(() => _homeFuture = widget.bookmarks.homePinned());
+  }
+
+  Future<void> _openShortcut(Bookmark bookmark) async {
+    _linkController.text = bookmark.link;
+    _pwdController.text = bookmark.pwd;
+    _onLinkChanged(bookmark.link);
+    await _onResolve();
   }
 
   Future<void> _onResolve() async {
@@ -79,6 +99,8 @@ class _ResolvePageState extends State<ResolvePage> {
           pwd: pwd.isNotEmpty ? pwd : parsed.pwd,
           account: account,
           provider: provider,
+          bookmarks: widget.bookmarks,
+          shareUrl: _linkController.text.trim(),
         ),
       ),
     );
@@ -99,7 +121,7 @@ class _ResolvePageState extends State<ResolvePage> {
             IconButton(
               icon: const Icon(Icons.bookmarks_outlined),
               tooltip: '收藏',
-              onPressed: () => showComingSoon(context, '收藏'),
+              onPressed: _openBookmarks,
             ),
           ],
         ),
@@ -167,40 +189,97 @@ class _ResolvePageState extends State<ResolvePage> {
               SectionLabel(
                 '快捷方式',
                 trailing: TextButton.icon(
-                  onPressed: () => showComingSoon(context, '收藏管理'),
+                  onPressed: _openBookmarks,
                   icon: const Icon(Icons.bookmark_border, size: 16),
                   label: const Text('管理'),
                 ),
               ),
-              Card(
-                elevation: 0,
-                color: theme.colorScheme.surfaceContainerLow,
-                shape: RoundedRectangleBorder(borderRadius: shapes.large),
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    children: [
-                      Icon(
-                        Icons.bookmark_add_outlined,
-                        size: 32,
-                        color: theme.colorScheme.onSurfaceVariant,
+              FutureBuilder<List<Bookmark>>(
+                future: _homeFuture,
+                builder: (context, snapshot) {
+                  final items = snapshot.data ?? const <Bookmark>[];
+                  if (items.isEmpty) {
+                    return Card(
+                      elevation: 0,
+                      color: theme.colorScheme.surfaceContainerLow,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: shapes.large,
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '还没有快捷方式',
-                        style: theme.textTheme.titleSmall,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '把常看的分享链接添加到主页，下次一键直达',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          children: [
+                            Icon(
+                              Icons.bookmark_add_outlined,
+                              size: 32,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              '还没有快捷方式',
+                              style: theme.textTheme.titleSmall,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '把常看的分享链接添加到主页，下次一键直达',
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
+                    );
+                  }
+                  return SizedBox(
+                    height: 108,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: items.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
+                      itemBuilder: (context, index) {
+                        final item = items[index];
+                        return SizedBox(
+                          width: 96,
+                          child: Card(
+                            elevation: 0,
+                            margin: EdgeInsets.zero,
+                            color: theme.colorScheme.surfaceContainerLow,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: shapes.large,
+                            ),
+                            child: InkWell(
+                              borderRadius: shapes.large,
+                              onTap: () => _openShortcut(item),
+                              child: Padding(
+                                padding: const EdgeInsets.all(10),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Icon(
+                                      Icons.bookmark,
+                                      color: theme.colorScheme.primary,
+                                      size: 22,
+                                    ),
+                                    const Spacer(),
+                                    Text(
+                                      item.displayTitle,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.labelMedium,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  );
+                },
               ),
             ],
           ),

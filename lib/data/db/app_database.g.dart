@@ -980,12 +980,552 @@ class MetaEntriesCompanion extends UpdateCompanion<MetaEntry> {
   }
 }
 
+class $BookmarksTable extends Bookmarks
+    with TableInfo<$BookmarksTable, BookmarkRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $BookmarksTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _linkMeta = const VerificationMeta('link');
+  @override
+  late final GeneratedColumn<String> link = GeneratedColumn<String>(
+    'link',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _platformMeta = const VerificationMeta(
+    'platform',
+  );
+  @override
+  late final GeneratedColumn<String> platform = GeneratedColumn<String>(
+    'platform',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _pwdMeta = const VerificationMeta('pwd');
+  @override
+  late final GeneratedColumn<String> pwd = GeneratedColumn<String>(
+    'pwd',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _categoryMeta = const VerificationMeta(
+    'category',
+  );
+  @override
+  late final GeneratedColumn<String> category = GeneratedColumn<String>(
+    'category',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('未分类'),
+  );
+  static const VerificationMeta _homePinnedMeta = const VerificationMeta(
+    'homePinned',
+  );
+  @override
+  late final GeneratedColumn<bool> homePinned = GeneratedColumn<bool>(
+    'home_pinned',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("home_pinned" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _homeLabelMeta = const VerificationMeta(
+    'homeLabel',
+  );
+  @override
+  late final GeneratedColumn<String> homeLabel = GeneratedColumn<String>(
+    'home_label',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _createTimeMeta = const VerificationMeta(
+    'createTime',
+  );
+  @override
+  late final GeneratedColumn<int> createTime = GeneratedColumn<int>(
+    'create_time',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    link,
+    title,
+    platform,
+    pwd,
+    category,
+    homePinned,
+    homeLabel,
+    createTime,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'bookmarks';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<BookmarkRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('link')) {
+      context.handle(
+        _linkMeta,
+        link.isAcceptableOrUnknown(data['link']!, _linkMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_linkMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    }
+    if (data.containsKey('platform')) {
+      context.handle(
+        _platformMeta,
+        platform.isAcceptableOrUnknown(data['platform']!, _platformMeta),
+      );
+    }
+    if (data.containsKey('pwd')) {
+      context.handle(
+        _pwdMeta,
+        pwd.isAcceptableOrUnknown(data['pwd']!, _pwdMeta),
+      );
+    }
+    if (data.containsKey('category')) {
+      context.handle(
+        _categoryMeta,
+        category.isAcceptableOrUnknown(data['category']!, _categoryMeta),
+      );
+    }
+    if (data.containsKey('home_pinned')) {
+      context.handle(
+        _homePinnedMeta,
+        homePinned.isAcceptableOrUnknown(data['home_pinned']!, _homePinnedMeta),
+      );
+    }
+    if (data.containsKey('home_label')) {
+      context.handle(
+        _homeLabelMeta,
+        homeLabel.isAcceptableOrUnknown(data['home_label']!, _homeLabelMeta),
+      );
+    }
+    if (data.containsKey('create_time')) {
+      context.handle(
+        _createTimeMeta,
+        createTime.isAcceptableOrUnknown(data['create_time']!, _createTimeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createTimeMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  BookmarkRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return BookmarkRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      link: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}link'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      platform: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}platform'],
+      )!,
+      pwd: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pwd'],
+      )!,
+      category: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category'],
+      )!,
+      homePinned: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}home_pinned'],
+      )!,
+      homeLabel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}home_label'],
+      )!,
+      createTime: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}create_time'],
+      )!,
+    );
+  }
+
+  @override
+  $BookmarksTable createAlias(String alias) {
+    return $BookmarksTable(attachedDatabase, alias);
+  }
+}
+
+class BookmarkRow extends DataClass implements Insertable<BookmarkRow> {
+  final int id;
+  final String link;
+  final String title;
+  final String platform;
+  final String pwd;
+  final String category;
+  final bool homePinned;
+  final String homeLabel;
+  final int createTime;
+  const BookmarkRow({
+    required this.id,
+    required this.link,
+    required this.title,
+    required this.platform,
+    required this.pwd,
+    required this.category,
+    required this.homePinned,
+    required this.homeLabel,
+    required this.createTime,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['link'] = Variable<String>(link);
+    map['title'] = Variable<String>(title);
+    map['platform'] = Variable<String>(platform);
+    map['pwd'] = Variable<String>(pwd);
+    map['category'] = Variable<String>(category);
+    map['home_pinned'] = Variable<bool>(homePinned);
+    map['home_label'] = Variable<String>(homeLabel);
+    map['create_time'] = Variable<int>(createTime);
+    return map;
+  }
+
+  BookmarksCompanion toCompanion(bool nullToAbsent) {
+    return BookmarksCompanion(
+      id: Value(id),
+      link: Value(link),
+      title: Value(title),
+      platform: Value(platform),
+      pwd: Value(pwd),
+      category: Value(category),
+      homePinned: Value(homePinned),
+      homeLabel: Value(homeLabel),
+      createTime: Value(createTime),
+    );
+  }
+
+  factory BookmarkRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return BookmarkRow(
+      id: serializer.fromJson<int>(json['id']),
+      link: serializer.fromJson<String>(json['link']),
+      title: serializer.fromJson<String>(json['title']),
+      platform: serializer.fromJson<String>(json['platform']),
+      pwd: serializer.fromJson<String>(json['pwd']),
+      category: serializer.fromJson<String>(json['category']),
+      homePinned: serializer.fromJson<bool>(json['homePinned']),
+      homeLabel: serializer.fromJson<String>(json['homeLabel']),
+      createTime: serializer.fromJson<int>(json['createTime']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'link': serializer.toJson<String>(link),
+      'title': serializer.toJson<String>(title),
+      'platform': serializer.toJson<String>(platform),
+      'pwd': serializer.toJson<String>(pwd),
+      'category': serializer.toJson<String>(category),
+      'homePinned': serializer.toJson<bool>(homePinned),
+      'homeLabel': serializer.toJson<String>(homeLabel),
+      'createTime': serializer.toJson<int>(createTime),
+    };
+  }
+
+  BookmarkRow copyWith({
+    int? id,
+    String? link,
+    String? title,
+    String? platform,
+    String? pwd,
+    String? category,
+    bool? homePinned,
+    String? homeLabel,
+    int? createTime,
+  }) => BookmarkRow(
+    id: id ?? this.id,
+    link: link ?? this.link,
+    title: title ?? this.title,
+    platform: platform ?? this.platform,
+    pwd: pwd ?? this.pwd,
+    category: category ?? this.category,
+    homePinned: homePinned ?? this.homePinned,
+    homeLabel: homeLabel ?? this.homeLabel,
+    createTime: createTime ?? this.createTime,
+  );
+  BookmarkRow copyWithCompanion(BookmarksCompanion data) {
+    return BookmarkRow(
+      id: data.id.present ? data.id.value : this.id,
+      link: data.link.present ? data.link.value : this.link,
+      title: data.title.present ? data.title.value : this.title,
+      platform: data.platform.present ? data.platform.value : this.platform,
+      pwd: data.pwd.present ? data.pwd.value : this.pwd,
+      category: data.category.present ? data.category.value : this.category,
+      homePinned: data.homePinned.present
+          ? data.homePinned.value
+          : this.homePinned,
+      homeLabel: data.homeLabel.present ? data.homeLabel.value : this.homeLabel,
+      createTime: data.createTime.present
+          ? data.createTime.value
+          : this.createTime,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BookmarkRow(')
+          ..write('id: $id, ')
+          ..write('link: $link, ')
+          ..write('title: $title, ')
+          ..write('platform: $platform, ')
+          ..write('pwd: $pwd, ')
+          ..write('category: $category, ')
+          ..write('homePinned: $homePinned, ')
+          ..write('homeLabel: $homeLabel, ')
+          ..write('createTime: $createTime')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    link,
+    title,
+    platform,
+    pwd,
+    category,
+    homePinned,
+    homeLabel,
+    createTime,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is BookmarkRow &&
+          other.id == this.id &&
+          other.link == this.link &&
+          other.title == this.title &&
+          other.platform == this.platform &&
+          other.pwd == this.pwd &&
+          other.category == this.category &&
+          other.homePinned == this.homePinned &&
+          other.homeLabel == this.homeLabel &&
+          other.createTime == this.createTime);
+}
+
+class BookmarksCompanion extends UpdateCompanion<BookmarkRow> {
+  final Value<int> id;
+  final Value<String> link;
+  final Value<String> title;
+  final Value<String> platform;
+  final Value<String> pwd;
+  final Value<String> category;
+  final Value<bool> homePinned;
+  final Value<String> homeLabel;
+  final Value<int> createTime;
+  const BookmarksCompanion({
+    this.id = const Value.absent(),
+    this.link = const Value.absent(),
+    this.title = const Value.absent(),
+    this.platform = const Value.absent(),
+    this.pwd = const Value.absent(),
+    this.category = const Value.absent(),
+    this.homePinned = const Value.absent(),
+    this.homeLabel = const Value.absent(),
+    this.createTime = const Value.absent(),
+  });
+  BookmarksCompanion.insert({
+    this.id = const Value.absent(),
+    required String link,
+    this.title = const Value.absent(),
+    this.platform = const Value.absent(),
+    this.pwd = const Value.absent(),
+    this.category = const Value.absent(),
+    this.homePinned = const Value.absent(),
+    this.homeLabel = const Value.absent(),
+    required int createTime,
+  }) : link = Value(link),
+       createTime = Value(createTime);
+  static Insertable<BookmarkRow> custom({
+    Expression<int>? id,
+    Expression<String>? link,
+    Expression<String>? title,
+    Expression<String>? platform,
+    Expression<String>? pwd,
+    Expression<String>? category,
+    Expression<bool>? homePinned,
+    Expression<String>? homeLabel,
+    Expression<int>? createTime,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (link != null) 'link': link,
+      if (title != null) 'title': title,
+      if (platform != null) 'platform': platform,
+      if (pwd != null) 'pwd': pwd,
+      if (category != null) 'category': category,
+      if (homePinned != null) 'home_pinned': homePinned,
+      if (homeLabel != null) 'home_label': homeLabel,
+      if (createTime != null) 'create_time': createTime,
+    });
+  }
+
+  BookmarksCompanion copyWith({
+    Value<int>? id,
+    Value<String>? link,
+    Value<String>? title,
+    Value<String>? platform,
+    Value<String>? pwd,
+    Value<String>? category,
+    Value<bool>? homePinned,
+    Value<String>? homeLabel,
+    Value<int>? createTime,
+  }) {
+    return BookmarksCompanion(
+      id: id ?? this.id,
+      link: link ?? this.link,
+      title: title ?? this.title,
+      platform: platform ?? this.platform,
+      pwd: pwd ?? this.pwd,
+      category: category ?? this.category,
+      homePinned: homePinned ?? this.homePinned,
+      homeLabel: homeLabel ?? this.homeLabel,
+      createTime: createTime ?? this.createTime,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (link.present) {
+      map['link'] = Variable<String>(link.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (platform.present) {
+      map['platform'] = Variable<String>(platform.value);
+    }
+    if (pwd.present) {
+      map['pwd'] = Variable<String>(pwd.value);
+    }
+    if (category.present) {
+      map['category'] = Variable<String>(category.value);
+    }
+    if (homePinned.present) {
+      map['home_pinned'] = Variable<bool>(homePinned.value);
+    }
+    if (homeLabel.present) {
+      map['home_label'] = Variable<String>(homeLabel.value);
+    }
+    if (createTime.present) {
+      map['create_time'] = Variable<int>(createTime.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BookmarksCompanion(')
+          ..write('id: $id, ')
+          ..write('link: $link, ')
+          ..write('title: $title, ')
+          ..write('platform: $platform, ')
+          ..write('pwd: $pwd, ')
+          ..write('category: $category, ')
+          ..write('homePinned: $homePinned, ')
+          ..write('homeLabel: $homeLabel, ')
+          ..write('createTime: $createTime')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
   late final $AccountsTable accounts = $AccountsTable(this);
   late final $SettingsTable settings = $SettingsTable(this);
   late final $MetaEntriesTable metaEntries = $MetaEntriesTable(this);
+  late final $BookmarksTable bookmarks = $BookmarksTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -994,6 +1534,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     accounts,
     settings,
     metaEntries,
+    bookmarks,
   ];
 }
 
@@ -1559,6 +2100,287 @@ typedef $$MetaEntriesTableProcessedTableManager =
       MetaEntry,
       PrefetchHooks Function()
     >;
+typedef $$BookmarksTableCreateCompanionBuilder = BookmarksCompanion Function({
+  Value<int> id,
+  required String link,
+  Value<String> title,
+  Value<String> platform,
+  Value<String> pwd,
+  Value<String> category,
+  Value<bool> homePinned,
+  Value<String> homeLabel,
+  required int createTime,
+});
+typedef $$BookmarksTableUpdateCompanionBuilder = BookmarksCompanion Function({
+  Value<int> id,
+  Value<String> link,
+  Value<String> title,
+  Value<String> platform,
+  Value<String> pwd,
+  Value<String> category,
+  Value<bool> homePinned,
+  Value<String> homeLabel,
+  Value<int> createTime,
+});
+
+class $$BookmarksTableFilterComposer
+    extends Composer<_$AppDatabase, $BookmarksTable> {
+  $$BookmarksTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get link => $composableBuilder(
+    column: $table.link,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get platform => $composableBuilder(
+    column: $table.platform,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pwd => $composableBuilder(
+    column: $table.pwd,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get homePinned => $composableBuilder(
+    column: $table.homePinned,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get homeLabel => $composableBuilder(
+    column: $table.homeLabel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createTime => $composableBuilder(
+    column: $table.createTime,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$BookmarksTableOrderingComposer
+    extends Composer<_$AppDatabase, $BookmarksTable> {
+  $$BookmarksTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get link => $composableBuilder(
+    column: $table.link,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get platform => $composableBuilder(
+    column: $table.platform,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get pwd => $composableBuilder(
+    column: $table.pwd,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get homePinned => $composableBuilder(
+    column: $table.homePinned,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get homeLabel => $composableBuilder(
+    column: $table.homeLabel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createTime => $composableBuilder(
+    column: $table.createTime,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$BookmarksTableAnnotationComposer
+    extends Composer<_$AppDatabase, $BookmarksTable> {
+  $$BookmarksTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get link =>
+      $composableBuilder(column: $table.link, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get platform =>
+      $composableBuilder(column: $table.platform, builder: (column) => column);
+
+  GeneratedColumn<String> get pwd =>
+      $composableBuilder(column: $table.pwd, builder: (column) => column);
+
+  GeneratedColumn<String> get category =>
+      $composableBuilder(column: $table.category, builder: (column) => column);
+
+  GeneratedColumn<bool> get homePinned => $composableBuilder(
+    column: $table.homePinned,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get homeLabel =>
+      $composableBuilder(column: $table.homeLabel, builder: (column) => column);
+
+  GeneratedColumn<int> get createTime => $composableBuilder(
+    column: $table.createTime,
+    builder: (column) => column,
+  );
+}
+
+class $$BookmarksTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $BookmarksTable,
+          BookmarkRow,
+          $$BookmarksTableFilterComposer,
+          $$BookmarksTableOrderingComposer,
+          $$BookmarksTableAnnotationComposer,
+          $$BookmarksTableCreateCompanionBuilder,
+          $$BookmarksTableUpdateCompanionBuilder,
+          (
+            BookmarkRow,
+            BaseReferences<_$AppDatabase, $BookmarksTable, BookmarkRow>,
+          ),
+          BookmarkRow,
+          PrefetchHooks Function()
+        > {
+  $$BookmarksTableTableManager(_$AppDatabase db, $BookmarksTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$BookmarksTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$BookmarksTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$BookmarksTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> link = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> platform = const Value.absent(),
+                Value<String> pwd = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<bool> homePinned = const Value.absent(),
+                Value<String> homeLabel = const Value.absent(),
+                Value<int> createTime = const Value.absent(),
+              }) => BookmarksCompanion(
+                id: id,
+                link: link,
+                title: title,
+                platform: platform,
+                pwd: pwd,
+                category: category,
+                homePinned: homePinned,
+                homeLabel: homeLabel,
+                createTime: createTime,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String link,
+                Value<String> title = const Value.absent(),
+                Value<String> platform = const Value.absent(),
+                Value<String> pwd = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<bool> homePinned = const Value.absent(),
+                Value<String> homeLabel = const Value.absent(),
+                required int createTime,
+              }) => BookmarksCompanion.insert(
+                id: id,
+                link: link,
+                title: title,
+                platform: platform,
+                pwd: pwd,
+                category: category,
+                homePinned: homePinned,
+                homeLabel: homeLabel,
+                createTime: createTime,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$BookmarksTable, BookmarkRow>(table),
+                  BaseReferences<_$AppDatabase, $BookmarksTable, BookmarkRow>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$BookmarksTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $BookmarksTable,
+      BookmarkRow,
+      $$BookmarksTableFilterComposer,
+      $$BookmarksTableOrderingComposer,
+      $$BookmarksTableAnnotationComposer,
+      $$BookmarksTableCreateCompanionBuilder,
+      $$BookmarksTableUpdateCompanionBuilder,
+      (
+        BookmarkRow,
+        BaseReferences<_$AppDatabase, $BookmarksTable, BookmarkRow>,
+      ),
+      BookmarkRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -1569,4 +2391,6 @@ class $AppDatabaseManager {
       $$SettingsTableTableManager(_db, _db.settings);
   $$MetaEntriesTableTableManager get metaEntries =>
       $$MetaEntriesTableTableManager(_db, _db.metaEntries);
+  $$BookmarksTableTableManager get bookmarks =>
+      $$BookmarksTableTableManager(_db, _db.bookmarks);
 }

@@ -50,6 +50,20 @@ class Settings extends Table {
   Set<Column> get primaryKey => {key};
 }
 
+/// 网盘链接收藏。
+@DataClassName('BookmarkRow')
+class Bookmarks extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get link => text()();
+  TextColumn get title => text().withDefault(const Constant(''))();
+  TextColumn get platform => text().withDefault(const Constant(''))();
+  TextColumn get pwd => text().withDefault(const Constant(''))();
+  TextColumn get category => text().withDefault(const Constant('未分类'))();
+  BoolColumn get homePinned => boolean().withDefault(const Constant(false))();
+  TextColumn get homeLabel => text().withDefault(const Constant(''))();
+  IntColumn get createTime => integer()();
+}
+
 /// 内部元信息（迁移标记等）。
 class MetaEntries extends Table {
   TextColumn get key => text()();
@@ -59,7 +73,7 @@ class MetaEntries extends Table {
   Set<Column> get primaryKey => {key};
 }
 
-@DriftDatabase(tables: [Accounts, Settings, MetaEntries])
+@DriftDatabase(tables: [Accounts, Settings, MetaEntries, Bookmarks])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
@@ -69,7 +83,17 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.memory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        onCreate: (m) => m.createAll(),
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            await m.createTable(bookmarks);
+          }
+        },
+      );
 
   static QueryExecutor _openConnection() {
     return LazyDatabase(() async {

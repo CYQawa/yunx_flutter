@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/app_shapes.dart';
 import '../../data/auth/account_repository.dart';
+import '../../data/auth/bookmark_repository.dart';
 import '../../data/cloud/drive_provider.dart';
 import '../../data/cloud/drive_providers.dart';
 import '../../data/network/quark_models.dart';
@@ -33,6 +34,8 @@ class ShareDetailPage extends StatefulWidget {
     this.pwd,
     this.account,
     this.provider,
+    this.bookmarks,
+    this.shareUrl,
   });
 
   final SharePlatform platform;
@@ -44,6 +47,11 @@ class ShareDetailPage extends StatefulWidget {
 
   /// 测试注入；null 时按平台创建
   final DriveProvider? provider;
+
+  final BookmarkRepository? bookmarks;
+
+  /// 原始分享链接/文案（收藏用）
+  final String? shareUrl;
 
   @override
   State<ShareDetailPage> createState() => _ShareDetailPageState();
@@ -447,6 +455,78 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
     }
   }
 
+  Future<void> _addBookmark() async {
+    final repo = widget.bookmarks;
+    final session = _session;
+    if (repo == null || session == null) return;
+    final titleController = TextEditingController(text: session.title);
+    var category = BookmarkRepository.categories.first;
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('收藏分享'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: titleController,
+                  decoration: const InputDecoration(
+                    labelText: '标题',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: category,
+                  decoration: const InputDecoration(
+                    labelText: '分类',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final item in BookmarkRepository.categories)
+                      DropdownMenuItem(value: item, child: Text(item)),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) setState(() => category = value);
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result != true || !mounted) return;
+    final link = widget.shareUrl?.trim() ?? '';
+    if (link.isEmpty) {
+      showYunxSnackBar(context, '缺少原始分享链接，无法收藏');
+      return;
+    }
+    await repo.insert(
+      link: link,
+      title: titleController.text.trim().isEmpty
+          ? session.title
+          : titleController.text.trim(),
+      platform: widget.platform.name,
+      pwd: widget.pwd ?? '',
+      category: category,
+    );
+    if (!mounted) return;
+    showYunxSnackBar(context, '已收藏到「$category」');
+  }
+
   Future<void> _openActions(ShareFile file) async {
     await showModalBottomSheet<void>(
       context: context,
@@ -469,6 +549,15 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
                 ),
               ),
               const Divider(),
+              if (widget.bookmarks != null)
+                ListTile(
+                  leading: const Icon(Icons.bookmark_add_outlined),
+                  title: const Text('收藏分享'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _addBookmark();
+                  },
+                ),
               if (!file.isDir && PreviewRules.canPreview(file.name))
                 ListTile(
                   leading: const Icon(Icons.visibility_outlined),

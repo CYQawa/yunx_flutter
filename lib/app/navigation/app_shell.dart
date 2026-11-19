@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/auth/account_repository.dart';
+import '../../data/auth/bookmark_repository.dart';
 import '../../data/auth/xunlei_token_service.dart';
 import '../../features/download/download_page.dart';
 import '../../features/drive/drive_page.dart';
@@ -33,8 +34,11 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
+  late final BookmarkRepository _bookmarks =
+      BookmarkRepository(widget.repository.database);
+
   late final List<Widget> _pages = [
-    ResolvePage(repository: widget.repository),
+    ResolvePage(repository: widget.repository, bookmarks: _bookmarks),
     DrivePage(repository: widget.repository),
     const DownloadPage(),
     const SettingsPage(),
