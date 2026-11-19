@@ -37,6 +37,9 @@ class Pan115DriveProvider extends DriveProvider {
   bool get supportsShareCreate => true;
 
   @override
+  bool get supportsShareSave => true;
+
+  @override
   List<ShareExpireOption> get shareExpireOptions => const [
         ShareExpireOption('长期', 101),
         ShareExpireOption('1 天', 102),
@@ -129,6 +132,21 @@ class Pan115DriveProvider extends DriveProvider {
       cookie: _cookie(account),
     );
   }
+
+  @override
+  Future<void> saveShareFile({
+    required Account account,
+    required ShareSession session,
+    required ShareFile file,
+    required String toDirFid,
+  }) =>
+      _api.receiveShare(
+        shareCode: session.shareId,
+        receiveCode: _receives[session.shareId] ?? '',
+        fileId: file.fid,
+        toCid: toDirFid.isEmpty ? '0' : toDirFid,
+        cookie: _cookie(account),
+      );
 
   @override
   Future<List<ShareFile>> listCloudFiles({

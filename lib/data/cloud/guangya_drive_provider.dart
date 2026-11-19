@@ -40,6 +40,9 @@ class GuangYaDriveProvider extends DriveProvider {
   bool get supportsShareCreate => true;
 
   @override
+  bool get supportsShareSave => true;
+
+  @override
   String get rootFid => '';
 
   String _token(Account? account) =>
@@ -211,6 +214,23 @@ class GuangYaDriveProvider extends DriveProvider {
       }
     }
     throw const GuangYaException('转存超时，目标文件未出现');
+  }
+
+  @override
+  Future<void> saveShareFile({
+    required Account account,
+    required ShareSession session,
+    required ShareFile file,
+    required String toDirFid,
+  }) async {
+    _useDevice(account);
+    final shareToken = await _freshShareToken(session);
+    await _api.restoreShare(
+      accountToken: _token(account),
+      shareToken: shareToken,
+      files: [file],
+      parentId: toDirFid,
+    );
   }
 
   @override

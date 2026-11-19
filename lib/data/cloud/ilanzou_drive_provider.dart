@@ -34,6 +34,9 @@ class ILanzouDriveProvider extends DriveProvider {
   @override
   bool get supportsShareCreate => false;
 
+  @override
+  bool get supportsShareSave => true;
+
   String _token(Account? account) => account?.credential['appToken'] ?? '';
 
   Future<String> _uuid(Account? account) async {
@@ -106,6 +109,36 @@ class ILanzouDriveProvider extends DriveProvider {
       size: file.size,
       cookie: '',
     );
+  }
+
+  @override
+  Future<void> saveShareFile({
+    required Account account,
+    required ShareSession session,
+    required ShareFile file,
+    required String toDirFid,
+  }) async {
+    final uuid = await _uuid(account);
+    final key = await _api.transferShare(
+      appToken: _token(account),
+      uuid: uuid,
+      shareId: session.stoken,
+      fileIds: file.isDir ? const [] : [_fileNumeric(file.fid)],
+      folderIds: file.isDir ? [_folderNumeric(file.fid)] : const [],
+      targetFolderId: toDirFid.isEmpty ? '0' : _folderNumeric(toDirFid),
+    );
+    if (key.isNotEmpty) {
+      for (var i = 0; i < 30; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        final count = await _api.transferCount(
+          appToken: _token(account),
+          uuid: uuid,
+          transferKey: key,
+        );
+        if (count == 1) return;
+      }
+      throw const ILanzouException('转存处理中，请稍后刷新网盘');
+    }
   }
 
   @override

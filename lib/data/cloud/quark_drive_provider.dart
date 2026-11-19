@@ -43,6 +43,9 @@ class QuarkDriveProvider extends DriveProvider {
   @override
   bool get supportsShareCreate => true;
 
+  @override
+  bool get supportsShareSave => true;
+
   String _rawCookie(Account? account) {
     if (account == null) return '';
     return _cookies[account.id] ?? account.cookie ?? '';
@@ -154,6 +157,26 @@ class QuarkDriveProvider extends DriveProvider {
       cookie: '',
       cleanupDirFid: subDir,
     );
+  }
+
+  @override
+  Future<void> saveShareFile({
+    required Account account,
+    required ShareSession session,
+    required ShareFile file,
+    required String toDirFid,
+  }) async {
+    final cookie = await _cookieFor(account);
+    final taskId = await _api.saveShareFile(
+      shareId: session.shareId,
+      stoken: session.stoken,
+      pdirFid: file.parentFid,
+      fid: file.fid,
+      fidToken: file.fidToken,
+      toPdirFid: toDirFid,
+      cookie: cookie,
+    );
+    await _api.pollTask(taskId: taskId, cookie: cookie);
   }
 
   @override

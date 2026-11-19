@@ -65,6 +65,9 @@ class XunleiDriveProvider extends DriveProvider {
   bool get supportsShareCreate => true;
 
   @override
+  bool get supportsShareSave => true;
+
+  @override
   String get rootFid => '';
 
   String _deviceId(Account? account) =>
@@ -288,6 +291,26 @@ class XunleiDriveProvider extends DriveProvider {
       );
     });
   }
+
+  @override
+  Future<void> saveShareFile({
+    required Account account,
+    required ShareSession session,
+    required ShareFile file,
+    required String toDirFid,
+  }) =>
+      _withAuth(account, (creds) async {
+        await _api.restoreShare(
+          shareId: session.shareId,
+          passCodeToken: _passCodeTokens[session.shareId] ?? '',
+          parentFolderId: toDirFid,
+          fileId: file.fid,
+          accessToken: creds.accessToken,
+          deviceId: creds.deviceId,
+          captchaToken: creds.captchaToken,
+          userId: creds.userId,
+        );
+      });
 
   @override
   Future<List<ShareFile>> listCloudFiles({

@@ -38,6 +38,9 @@ class BaiduDriveProvider extends DriveProvider {
   bool get supportsShareCreate => true;
 
   @override
+  bool get supportsShareSave => true;
+
+  @override
   String get rootFid => '/';
 
   @override
@@ -177,6 +180,25 @@ class BaiduDriveProvider extends DriveProvider {
       // 回退根目录
     }
     return '/';
+  }
+
+  @override
+  Future<void> saveShareFile({
+    required Account account,
+    required ShareSession session,
+    required ShareFile file,
+    required String toDirFid,
+  }) async {
+    final cookie = _cookie(account);
+    final info = await _requireShareInfo(session, cookie);
+    await _api.transfer(
+      shareId: info.$1,
+      uk: info.$2,
+      sekey: _sekey[session.shareId] ?? session.stoken,
+      fsId: file.fid,
+      toDir: _dir(toDirFid),
+      cookie: cookie,
+    );
   }
 
   @override

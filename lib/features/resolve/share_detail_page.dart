@@ -18,6 +18,9 @@ import '../../ui/cloud/cloud_widgets.dart';
 import '../../ui/cloud/download_link_views.dart';
 import '../../ui/format.dart';
 import '../../ui/snackbar.dart';
+import '../preview/preview_kind.dart';
+import '../preview/preview_page.dart';
+import '../../ui/cloud/cloud_folder_picker.dart';
 
 /// 分享详情页（所有网盘共用）：列文件、进文件夹、取直链。
 ///
@@ -295,6 +298,37 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
     }
   }
 
+  Future<void> _preview(ShareFile file) async {
+    final provider = _provider;
+    final session = _session;
+    if (provider == null || session == null) return;
+    setState(() => _fetchingFid = file.fid);
+    try {
+      final link = await provider.getShareDownloadLink(
+        session: session,
+        file: file,
+        account: widget.account,
+      );
+      if (!mounted) return;
+      setState(() => _fetchingFid = null);
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => PreviewPage(
+            fileName: file.name,
+            url: link.url,
+            headers: link.cookie.isEmpty
+                ? const {}
+                : {'Cookie': link.cookie},
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _fetchingFid = null);
+      showYunxSnackBar(context, e.toString());
+    }
+  }
+
   Future<void> _fetchLink(ShareFile file) async {
     final provider = _provider;
     final session = _session;
@@ -375,6 +409,44 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
     }
   }
 
+  Future<void> _saveToCloud(ShareFile file) async {
+    final provider = _provider;
+    final session = _session;
+    final account = widget.account;
+    if (provider == null ||
+        session == null ||
+        account == null ||
+        !provider.supportsShareSave) {
+      return;
+    }
+    final target = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => CloudFolderPickerPage(
+          provider: provider,
+          account: account,
+          title: '保存到网盘',
+        ),
+      ),
+    );
+    if (target == null) return;
+    setState(() => _batchProgress = '正在保存到网盘…');
+    try {
+      await provider.saveShareFile(
+        account: account,
+        session: session,
+        file: file,
+        toDirFid: target,
+      );
+      if (!mounted) return;
+      setState(() => _batchProgress = null);
+      showYunxSnackBar(context, '已保存到网盘');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _batchProgress = null);
+      showYunxSnackBar(context, e.toString());
+    }
+  }
+
   Future<void> _openActions(ShareFile file) async {
     await showModalBottomSheet<void>(
       context: context,
@@ -397,6 +469,25 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
                 ),
               ),
               const Divider(),
+              if (!file.isDir && PreviewRules.canPreview(file.name))
+                ListTile(
+                  leading: const Icon(Icons.visibility_outlined),
+                  title: const Text('在线预览'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _preview(file);
+                  },
+                ),
+              if (widget.account != null &&
+                  (_provider?.supportsShareSave ?? false))
+                ListTile(
+                  leading: const Icon(Icons.save_alt),
+                  title: const Text('保存到网盘'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _saveToCloud(file);
+                  },
+                ),
               if (widget.account != null || (_provider?.supportsGuestDownload ?? false))
                 ListTile(
                   leading: const Icon(Icons.link),

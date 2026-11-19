@@ -20,6 +20,8 @@ import '../../ui/cloud/cloud_widgets.dart';
 import '../../ui/cloud/download_link_views.dart';
 import '../../ui/format.dart';
 import '../../ui/snackbar.dart';
+import '../preview/preview_kind.dart';
+import '../preview/preview_page.dart';
 
 /// 个人网盘页（所有网盘共用）：目录浏览、取直链、新建文件夹、重命名、移动、删除、创建分享。
 ///
@@ -201,6 +203,33 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
         return;
       }
       await showFolderLinksSheet(context, links);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busyMessage = null);
+      showYunxSnackBar(context, e.toString());
+    }
+  }
+
+  Future<void> _preview(ShareFile file) async {
+    setState(() => _busyMessage = '正在获取预览直链…');
+    try {
+      final link = await _provider.getCloudDownloadLink(
+        account: widget.account,
+        file: file,
+      );
+      if (!mounted) return;
+      setState(() => _busyMessage = null);
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => PreviewPage(
+            fileName: file.name,
+            url: link.url,
+            headers: link.cookie.isEmpty
+                ? const {}
+                : {'Cookie': link.cookie},
+          ),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _busyMessage = null);
@@ -659,6 +688,15 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
                 ),
               ),
               const Divider(),
+              if (!file.isDir && PreviewRules.canPreview(file.name))
+                ListTile(
+                  leading: const Icon(Icons.visibility_outlined),
+                  title: const Text('在线预览'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _preview(file);
+                  },
+                ),
               ListTile(
                 leading: const Icon(Icons.download_outlined),
                 title: const Text('获取下载直链'),

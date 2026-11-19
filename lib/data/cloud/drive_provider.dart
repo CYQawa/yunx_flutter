@@ -29,6 +29,9 @@ abstract class DriveProvider {
   /// 创建分享链接
   bool get supportsShareCreate => false;
 
+  /// 支持把分享文件转存到个人网盘
+  bool get supportsShareSave => false;
+
   /// 个人网盘根目录 fid（大多数平台是 "0"，光鸭是空串）。
   String get rootFid => '0';
 
@@ -96,6 +99,14 @@ abstract class DriveProvider {
     required List<ShareFile> files,
   }) =>
       Future.error(const DriveApiException('该平台暂不支持删除'));
+
+  Future<void> saveShareFile({
+    required Account account,
+    required ShareSession session,
+    required ShareFile file,
+    required String toDirFid,
+  }) =>
+      Future.error(const DriveApiException('该平台暂不支持转存'));
 
   Future<ShareInfo> createShare({
     required Account account,
