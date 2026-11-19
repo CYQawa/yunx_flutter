@@ -11,14 +11,17 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/navigation/app_top_bar.dart';
 import '../../app/navigation/main_tab.dart';
 import '../../app/theme/app_shapes.dart';
+import '../../data/auth/account_repository.dart';
+import '../../data/cloud/drive_providers.dart';
 import '../../data/network/share_link_parser.dart';
-import '../../data/network/share_platform.dart';
 import 'share_detail_page.dart';
 import '../../ui/coming_soon.dart';
 import '../../ui/section_label.dart';
 
 class ResolvePage extends StatefulWidget {
-  const ResolvePage({super.key});
+  const ResolvePage({super.key, required this.repository});
+
+  final AccountRepository repository;
 
   @override
   State<ResolvePage> createState() => _ResolvePageState();
@@ -40,7 +43,7 @@ class _ResolvePageState extends State<ResolvePage> {
     setState(() => _parsed = ShareLinkParser.parse(text));
   }
 
-  void _onResolve() {
+  Future<void> _onResolve() async {
     final parsed = ShareLinkParser.parse(_linkController.text);
     final messenger = ScaffoldMessenger.of(context);
 
@@ -50,7 +53,8 @@ class _ResolvePageState extends State<ResolvePage> {
         ..showSnackBar(const SnackBar(content: Text('没识别到支持的分享链接')));
       return;
     }
-    if (parsed.platform != SharePlatform.quark) {
+    final provider = createDriveProvider(parsed.platform);
+    if (provider == null) {
       messenger
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -58,16 +62,24 @@ class _ResolvePageState extends State<ResolvePage> {
         );
       return;
     }
-
+    final accounts = await widget.repository.byPlatform(parsed.platform.name);
+    final account = accounts.isEmpty
+        ? null
+        : accounts.firstWhere((a) => a.isPrimary, orElse: () => accounts.first);
+    if (!mounted) return;
     final pwd = _pwdController.text.trim();
-    Navigator.of(context).push(
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ShareDetailPage(
+          platform: parsed.platform,
           shareId: parsed.shareId,
           pwd: pwd.isNotEmpty ? pwd : parsed.pwd,
+          account: account,
+          provider: provider,
         ),
       ),
     );
+    provider.dispose();
   }
 
   @override

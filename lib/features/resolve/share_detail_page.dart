@@ -7,33 +7,48 @@
  */
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 
-import '../../data/network/quark_api.dart';
+import '../../app/theme/app_shapes.dart';
+import '../../data/auth/account_repository.dart';
+import '../../data/cloud/drive_provider.dart';
+import '../../data/cloud/drive_providers.dart';
 import '../../data/network/quark_models.dart';
+import '../../data/network/share_platform.dart';
+import '../../ui/cloud/cloud_widgets.dart';
+import '../../ui/cloud/download_link_views.dart';
 import '../../ui/format.dart';
+import '../../ui/snackbar.dart';
 
-/// 夸克分享详情：列文件、进文件夹、取直链。
+/// 分享详情页（所有网盘共用）：列文件、进文件夹、取直链。
+///
+/// 对齐原版 `ShareDetailScreen` 的主链路；转存/收藏/预览等能力随后按平台接入。
 class ShareDetailPage extends StatefulWidget {
   const ShareDetailPage({
     super.key,
+    required this.platform,
     required this.shareId,
     this.pwd,
-    this.api,
+    this.account,
+    this.provider,
   });
 
+  final SharePlatform platform;
   final String shareId;
   final String? pwd;
 
-  /// 测试时注入
-  final QuarkApi? api;
+  /// 主账号；null = 游客
+  final Account? account;
+
+  /// 测试注入；null 时按平台创建
+  final DriveProvider? provider;
 
   @override
   State<ShareDetailPage> createState() => _ShareDetailPageState();
 }
 
 class _ShareDetailPageState extends State<ShareDetailPage> {
-  late final QuarkApi _api = widget.api ?? QuarkApi();
+  late final DriveProvider? _provider =
+      widget.provider ?? createDriveProvider(widget.platform);
 
   ShareSession? _session;
   List<ShareFile> _files = const [];
@@ -43,6 +58,12 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
   String? _error;
   String? _fetchingFid;
 
+  bool _searchOpen = false;
+  final _searchController = TextEditingController();
+  String _query = '';
+
+  String? _batchProgress;
+
   @override
   void initState() {
     super.initState();
@@ -51,20 +72,45 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
 
   @override
   void dispose() {
-    if (widget.api == null) _api.dispose();
+    _searchController.dispose();
+    if (widget.provider == null) _provider?.dispose();
     super.dispose();
   }
 
-  Future<void> _loadRoot() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  List<ShareFile> get _displayFiles {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return _files;
+    return [
+      for (final file in _files)
+        if (file.name.toLowerCase().contains(q)) file,
+    ];
+  }
+
+  Future<void> _loadRoot({bool refresh = false}) async {
+    final provider = _provider;
+    if (provider == null) {
+      setState(() {
+        _loading = false;
+        _error = '${widget.platform.displayName} 的个人网盘与分享解析暂未接入';
+      });
+      return;
+    }
+    if (!refresh) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
-      final session = await _api.getShareToken(widget.shareId, widget.pwd);
-      final files = await _api.getShareFiles(
+      final session = await provider.createShareSession(
         shareId: widget.shareId,
-        stoken: session.stoken,
+        pwd: widget.pwd,
+        account: widget.account,
+      );
+      final files = await provider.listShareFiles(
+        session: session,
+        dirFid: '0',
+        account: widget.account,
       );
       if (!mounted) return;
       setState(() {
@@ -76,127 +122,205 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
         _loading = false;
+        _error = e.toString();
       });
     }
   }
 
   Future<void> _openFolder(ShareFile folder) async {
+    final provider = _provider;
     final session = _session;
-    if (session == null) return;
+    if (provider == null || session == null) return;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final files = await _api.getShareFiles(
-        shareId: widget.shareId,
-        stoken: session.stoken,
-        pdirFid: folder.fid,
+      final files = await provider.listShareFiles(
+        session: session,
+        dirFid: folder.fid,
+        account: widget.account,
       );
       if (!mounted) return;
       setState(() {
         _files = files;
         _path.add(folder);
         _loading = false;
+        _query = '';
+        _searchController.clear();
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
         _loading = false;
+        _error = e.toString();
       });
     }
   }
 
-  void _goUp() {
-    if (_path.isEmpty) return;
-    final parent = _path.length >= 2 ? _path[_path.length - 2] : null;
-    _path.removeLast();
-    if (parent == null) {
-      _loadRoot();
-    } else {
-      _openFolder(parent);
+  Future<void> _navigateToLevel(int level) async {
+    // level 0 = 根目录；1 = 第一层目录
+    if (level >= _path.length) return;
+    final provider = _provider;
+    final session = _session;
+    if (provider == null || session == null) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final keep = _path.sublist(0, level);
+      final dirFid = keep.isEmpty ? '0' : keep.last.fid;
+      final files = await provider.listShareFiles(
+        session: session,
+        dirFid: dirFid,
+        account: widget.account,
+      );
+      if (!mounted) return;
+      setState(() {
+        _path
+          ..clear()
+          ..addAll(keep);
+        _files = files;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.toString();
+      });
     }
   }
 
-  Future<void> _onFileTap(ShareFile file) async {
+  Future<void> _goUp() async {
+    if (_path.isEmpty) return;
+    await _navigateToLevel(_path.length - 1);
+  }
+
+  Future<void> _fetchLink(ShareFile file) async {
+    final provider = _provider;
     final session = _session;
-    if (session == null) return;
-
-    if (file.isDir) {
-      await _openFolder(file);
-      return;
-    }
-
+    if (provider == null || session == null || _fetchingFid != null) return;
     setState(() => _fetchingFid = file.fid);
     try {
-      final link = await _api.getDownloadLink(
-        fid: file.fid,
-        fidToken: file.fidToken,
-        shareId: widget.shareId,
-        stoken: session.stoken,
+      final link = await provider.getShareDownloadLink(
+        session: session,
+        file: file,
+        account: widget.account,
       );
       if (!mounted) return;
-      setState(() => _fetchingFid = null);
-      await _showLinkDialog(link);
+      setState(() {
+        _fetchingFid = null;
+      });
+      await showDownloadLinkDialog(context, link);
     } catch (e) {
       if (!mounted) return;
       setState(() => _fetchingFid = null);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(e.toString())));
+      showYunxSnackBar(context, e.toString());
     }
   }
 
-  Future<void> _showLinkDialog(DownloadLink link) {
-    return showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(
-          link.fileName.isEmpty ? '下载直链' : link.fileName,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              formatBytes(link.size),
-              style: Theme.of(context).textTheme.bodySmall,
+  Future<void> _fetchFolderLinks(ShareFile folder) async {
+    final provider = _provider;
+    final session = _session;
+    if (provider == null || session == null) return;
+    setState(() {
+      _batchProgress = '正在读取文件夹…';
+    });
+    final links = <DownloadLink>[];
+    var scanned = 0;
+    Future<void> walk(ShareFile dir) async {
+      if (links.length >= 200) return;
+      final files = await provider.listShareFiles(
+        session: session,
+        dirFid: dir.fid,
+        account: widget.account,
+      );
+      for (final file in files) {
+        if (links.length >= 200) break;
+        if (file.isDir) {
+          if (scanned < 200) {
+            scanned++;
+            setState(() => _batchProgress = '正在读取 ${file.name}…');
+            await walk(file);
+          }
+          continue;
+        }
+        setState(() => _batchProgress = '正在获取直链 ${links.length + 1}…');
+        try {
+          links.add(
+            await provider.getShareDownloadLink(
+              session: session,
+              file: file,
+              account: widget.account,
             ),
-            const SizedBox(height: 8),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 160),
-              child: SingleChildScrollView(
-                child: SelectableText(
-                  link.url,
-                  style: Theme.of(context).textTheme.bodySmall,
+          );
+        } catch (_) {
+          // 单个文件失败不阻断整个文件夹
+        }
+      }
+    }
+
+    try {
+      await walk(folder);
+      if (!mounted) return;
+      setState(() => _batchProgress = null);
+      if (links.isEmpty) {
+        showYunxSnackBar(context, '没有取到可用的下载直链');
+        return;
+      }
+      await showFolderLinksSheet(context, links);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _batchProgress = null);
+      showYunxSnackBar(context, e.toString());
+    }
+  }
+
+  Future<void> _openActions(ShareFile file) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: CloudFileLeading(file: file, size: 48),
+                title: Text(
+                  file.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  file.isDir ? '文件夹' : formatBytes(file.size),
                 ),
               ),
-            ),
-          ],
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.link),
+                title: const Text('获取下载直链'),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  if (file.isDir) {
+                    _fetchFolderLinks(file);
+                  } else {
+                    _fetchLink(file);
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.close),
+                title: const Text('关闭'),
+                onTap: () => Navigator.of(sheetContext).pop(),
+              ),
+            ],
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('关闭'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final messenger = ScaffoldMessenger.of(this.context);
-              await Clipboard.setData(ClipboardData(text: link.url));
-              if (!context.mounted) return;
-              Navigator.of(context).pop();
-              messenger
-                ..hideCurrentSnackBar()
-                ..showSnackBar(const SnackBar(content: Text('直链已复制')));
-            },
-            child: const Text('复制链接'),
-          ),
-        ],
       ),
     );
   }
@@ -204,6 +328,11 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final title = _path.isEmpty
+        ? (_session?.title.isNotEmpty == true
+            ? _session!.title
+            : '${widget.platform.displayName}分享')
+        : _path.last.name;
 
     return PopScope(
       canPop: _path.isEmpty,
@@ -212,13 +341,54 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text(
-            _path.isEmpty ? (_session?.title ?? '分享文件') : _path.last.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+          title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          actions: [
+            IconButton(
+              tooltip: _searchOpen ? '关闭搜索' : '搜索文件',
+              onPressed: () => setState(() => _searchOpen = !_searchOpen),
+              icon: Icon(
+                Icons.search,
+                color: _searchOpen ? theme.colorScheme.primary : null,
+              ),
+            ),
+            IconButton(
+              tooltip: '刷新',
+              onPressed: _loading ? null : () => _loadRoot(refresh: true),
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
         ),
-        body: _buildBody(theme),
+        body: Stack(
+          children: [
+            _buildBody(theme),
+            if (_batchProgress != null)
+              Positioned.fill(
+                child: ColoredBox(
+                  color: theme.colorScheme.scrim.withValues(alpha: 0.32),
+                  child: Center(
+                    child: Card(
+                      elevation: 3,
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                            const SizedBox(width: 14),
+                            Text(_batchProgress!),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -246,92 +416,169 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
                 style: theme.textTheme.bodyMedium,
               ),
               const SizedBox(height: 16),
-              FilledButton(
-                onPressed: _path.isEmpty ? _loadRoot : _goUp,
-                child: const Text('重试'),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  OutlinedButton(
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    child: const Text('返回'),
+                  ),
+                  const SizedBox(width: 12),
+                  FilledButton(
+                    onPressed: _loadRoot,
+                    child: const Text('重试'),
+                  ),
+                ],
               ),
             ],
           ),
         ),
       );
     }
-    if (_files.isEmpty) {
-      return Center(
-        child: Text(
-          '这个目录是空的',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
+
+    final display = _displayFiles;
+    final shapes = AppShapes.of(context);
+    return RefreshIndicator(
+      onRefresh: () => _loadRoot(refresh: true),
+      edgeOffset: 4,
+      child: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _query.isEmpty
+                              ? '共 ${_files.length} 项'
+                              : '匹配 ${display.length} / ${_files.length} 项',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      if (_path.isNotEmpty)
+                        TextButton.icon(
+                          onPressed: _goUp,
+                          icon: const Icon(Icons.arrow_upward, size: 18),
+                          label: const Text('上一级'),
+                        ),
+                    ],
+                  ),
+                  CloudCrumbBar(
+                    rootTitle: _session?.title.isNotEmpty == true
+                        ? _session!.title
+                        : widget.platform.displayName,
+                    pathNames: [for (final dir in _path) dir.name],
+                    onNavigate: _navigateToLevel,
+                  ),
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeOut,
+                    child: !_searchOpen
+                        ? const SizedBox.shrink()
+                        : Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: TextField(
+                              controller: _searchController,
+                              autofocus: true,
+                              onChanged: (value) => setState(() => _query = value),
+                              decoration: InputDecoration(
+                                hintText: '搜索当前目录文件',
+                                prefixIcon: const Icon(Icons.search),
+                                suffixIcon: _query.isEmpty
+                                    ? null
+                                    : IconButton(
+                                        tooltip: '清空',
+                                        onPressed: () {
+                                          _searchController.clear();
+                                          setState(() => _query = '');
+                                        },
+                                        icon: const Icon(Icons.close),
+                                      ),
+                                border: OutlineInputBorder(
+                                  borderRadius: shapes.large,
+                                ),
+                              ),
+                            ),
+                          ),
+                  ),
+                  if (widget.account == null) ...[
+                    const SizedBox(height: 10),
+                    Card(
+                      elevation: 0,
+                      margin: EdgeInsets.zero,
+                      color: theme.colorScheme.secondaryContainer,
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.info_outline,
+                              size: 18,
+                              color: theme.colorScheme.onSecondaryContainer,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                widget.platform == SharePlatform.quark
+                                    ? '游客可浏览并下载约 50MB 内的小文件；大文件请在网盘页登录后解析'
+                                    : '游客可浏览文件列表；下载与转存请先在网盘页登录',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSecondaryContainer,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
-        ),
-      );
-    }
-
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      itemCount: _files.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 2),
-      itemBuilder: (context, i) => _FileRow(
-        file: _files[i],
-        fetching: _fetchingFid == _files[i].fid,
-        onTap: () => _onFileTap(_files[i]),
-      ),
-    );
-  }
-}
-
-class _FileRow extends StatelessWidget {
-  const _FileRow({
-    required this.file,
-    required this.fetching,
-    required this.onTap,
-  });
-
-  final ShareFile file;
-  final bool fetching;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-
-    return Card(
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      color: scheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: ListTile(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        onTap: fetching ? null : onTap,
-        leading: Icon(
-          file.isDir ? Icons.folder_outlined : Icons.insert_drive_file_outlined,
-          color: file.isDir ? scheme.primary : scheme.onSurfaceVariant,
-        ),
-        title: Text(
-          file.name,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodyLarge,
-        ),
-        subtitle: file.isDir
-            ? null
-            : Text(
-                formatBytes(file.size),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
+          if (display.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: Text(
+                  _files.isEmpty ? '这个目录是空的' : '没有匹配的文件',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
-        trailing: fetching
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : Icon(
-                file.isDir ? Icons.chevron_right : Icons.link,
-                size: 20,
-                color: scheme.onSurfaceVariant,
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+              sliver: SliverList.separated(
+                itemCount: display.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 3),
+                itemBuilder: (context, index) {
+                  final file = display[index];
+                  return CloudFileRow(
+                    file: file,
+                    shape: shapes.listGroup(index, display.length),
+                    trailingBusy: _fetchingFid == file.fid,
+                    onTap: () {
+                      if (file.isDir) {
+                        _openFolder(file);
+                      } else {
+                        _openActions(file);
+                      }
+                    },
+                    onMore: file.isDir ? () => _openActions(file) : null,
+                  );
+                },
               ),
+            ),
+        ],
       ),
     );
   }

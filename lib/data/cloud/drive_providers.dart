@@ -1,0 +1,19 @@
+/*
+ * YunX (云析) - A network drive share-link parser and high-speed downloader.
+ * Copyright (C) 2026 CYQawa
+ *
+ * 本文件以 GNU Affero General Public License v3.0 或更新版本授权。
+ * 详见项目根目录 LICENSE。
+ */
+
+import '../network/share_platform.dart';
+import 'drive_provider.dart';
+import 'quark_drive_provider.dart';
+
+/// 平台 → 能力的入口。尚未接入的平台返回 null，UI 显示明确提示而不是假装可用。
+DriveProvider? createDriveProvider(SharePlatform platform) {
+  return switch (platform) {
+    SharePlatform.quark => QuarkDriveProvider(),
+    _ => null,
+  };
+}

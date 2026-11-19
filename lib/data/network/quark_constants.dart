@@ -27,11 +27,48 @@ abstract final class QuarkConstants {
   static const String shareDetailUrl =
       '$apiBase/1/clouddrive/share/sharepage/detail?pr=ucpro&fr=pc';
 
+  static const String shareSaveUrl =
+      '$apiBase/1/clouddrive/share/sharepage/save?pr=ucpro&fr=pc';
+
+  static const String sharePasswordUrl =
+      '$apiBase/1/clouddrive/share/password?pr=ucpro&fr=pc&uc_param_str=';
+
+  static const String shareCreateUrl =
+      '$apiBase/1/clouddrive/share?pr=ucpro&fr=pc&uc_param_str=';
+
+  static const String fileUrl = '$apiBase/1/clouddrive/file?pr=ucpro&fr=pc';
+
+  static const String cloudFileSortUrl =
+      '$apiBase/1/clouddrive/file/sort?pr=ucpro&fr=pc';
+
+  static const String taskUrl =
+      '$apiBase/1/clouddrive/task?pr=ucpro&fr=pc';
+
+  static const String deleteUrl =
+      '$apiBase/1/clouddrive/file/delete?pr=ucpro&fr=pc&uc_param_str=';
+
+  static const String renameUrl =
+      '$apiBase/1/clouddrive/file/rename?pr=ucpro&fr=pc&uc_param_str=';
+
+  static const String moveUrl =
+      '$apiBase/1/clouddrive/file/move?pr=ucpro&fr=pc&uc_param_str=';
+
+  static const String memberUrl =
+      '$apiBase/1/clouddrive/member?pr=ucpro&fr=pc&fetch_subscribe=true&_ch=home';
+
+  static const String configUrl = '$apiBase/1/clouddrive/config?pr=ucpro&fr=pc';
+
   static const String downloadUrl =
       '$apiBase/1/clouddrive/file/download?pr=ucpro&fr=pc&sys=win32&ve=3.23.2';
 
   /// 分享根目录
   static const String defaultPdirFid = '0';
+
+  /// 临时转存目录名
+  static const String tempDirName = 'YunX临时转存';
+
+  /// 缩略图域名（只有该域名才带账号 Cookie）
+  static const String thumbnailHost = 'drive-pc.quark.cn';
 
   /// 游客取链超出大小上限
   static const int codeGuestSizeLimit = 23018;

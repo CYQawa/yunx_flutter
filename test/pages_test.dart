@@ -33,7 +33,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(_wrap(const ResolvePage()));
+    await tester.pumpWidget(_wrap(ResolvePage(repository: _repo())));
     await tester.pumpAndSettle();
 
     expect(find.text('粘贴分享链接或口令，一键解析分享内容'), findsOneWidget);
@@ -48,7 +48,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(_wrap(const ResolvePage()));
+    await tester.pumpWidget(_wrap(ResolvePage(repository: _repo())));
     await tester.pumpAndSettle();
 
     await tester.enterText(

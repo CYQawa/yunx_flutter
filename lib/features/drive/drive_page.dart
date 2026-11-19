@@ -12,7 +12,10 @@ import '../../app/navigation/app_top_bar.dart';
 import '../../app/navigation/main_tab.dart';
 import '../../app/theme/app_shapes.dart';
 import '../../data/auth/account_repository.dart';
+import '../../data/cloud/drive_providers.dart';
+import '../../data/network/share_platform.dart';
 import '../../ui/platform_logo.dart';
+import '../../ui/snackbar.dart';
 import '../../ui/section_label.dart';
 import '../login/api_login_page.dart';
 import '../login/ilanzou_login_page.dart';
@@ -23,6 +26,7 @@ import '../login/manual_cookie_page.dart';
 import '../login/web_login_page.dart';
 import '../login/xunlei_api_login_page.dart';
 import 'account_sheet.dart';
+import 'cloud_drive_page.dart';
 
 class DrivePage extends StatefulWidget {
   const DrivePage({super.key, required this.repository});
@@ -76,6 +80,35 @@ class _DrivePageState extends State<DrivePage> {
     _reload();
   }
 
+  Future<void> _openCloud(LoginSpec spec, List<Account> accounts) async {
+    final platform = SharePlatform.values
+        .where((p) => p.name == spec.platformId)
+        .firstOrNull;
+    if (platform == null) {
+      showYunxSnackBar(context, '${spec.displayName} 暂未接入');
+      return;
+    }
+    final provider = createDriveProvider(platform);
+    if (provider == null) {
+      showYunxSnackBar(context, '${spec.displayName} 暂未接入');
+      return;
+    }
+    final account = accounts.firstWhere(
+      (a) => a.isPrimary,
+      orElse: () => accounts.first,
+    );
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => CloudDrivePage(
+          provider: provider,
+          account: account,
+          platform: platform,
+        ),
+      ),
+    );
+    provider.dispose();
+  }
+
   Future<void> _openAccounts(LoginSpec spec) async {
     await showModalBottomSheet<void>(
       context: context,
@@ -114,6 +147,7 @@ class _DrivePageState extends State<DrivePage> {
               spec: spec,
               accounts: accounts.where((a) => a.platform == spec.platformId).toList(),
               onLogin: () => _login(spec),
+              onOpen: (items) => _openCloud(spec, items),
               onManage: () => _openAccounts(spec),
             ),
           const SectionLabel('视频解析'),
@@ -122,6 +156,7 @@ class _DrivePageState extends State<DrivePage> {
               spec: spec,
               accounts: accounts.where((a) => a.platform == spec.platformId).toList(),
               onLogin: () => _login(spec),
+              onOpen: (items) => _openCloud(spec, items),
               onManage: () => _openAccounts(spec),
             ),
         ];
@@ -162,12 +197,14 @@ class _PlatformCard extends StatelessWidget {
     required this.spec,
     required this.accounts,
     required this.onLogin,
+    required this.onOpen,
     required this.onManage,
   });
 
   final LoginSpec spec;
   final List<Account> accounts;
   final VoidCallback onLogin;
+  final ValueChanged<List<Account>> onOpen;
   final VoidCallback onManage;
 
   static String _logoId(String platformId) {
@@ -198,7 +235,7 @@ class _PlatformCard extends StatelessWidget {
       ),
       child: InkWell(
         borderRadius: AppShapes.of(context).large,
-        onTap: loggedIn ? onManage : onLogin,
+        onTap: loggedIn ? () => onOpen(accounts) : onLogin,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Row(

@@ -15,6 +15,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:yunx/features/resolve/share_detail_page.dart';
 import 'package:yunx/data/network/quark_api.dart';
 import 'package:yunx/data/network/quark_models.dart';
+import 'package:yunx/data/cloud/quark_drive_provider.dart';
+import 'package:yunx/data/network/share_platform.dart';
 
 /// 按请求 URL 返回固定响应，用来模拟夸克接口。
 class FakeAdapter implements HttpClientAdapter {
@@ -221,14 +223,20 @@ void main() {
     );
 
     await tester.pumpWidget(MaterialApp(
-      home: ShareDetailPage(shareId: 'share1', api: api),
+      home: ShareDetailPage(
+        platform: SharePlatform.quark,
+        shareId: 'share1',
+        provider: QuarkDriveProvider(api: api),
+      ),
     ));
     await tester.pumpAndSettle();
 
-    expect(find.text('测试分享'), findsOneWidget);
+    expect(find.text('测试分享'), findsAtLeastNWidgets(1));
     expect(find.text('视频.mp4'), findsOneWidget);
 
     await tester.tap(find.text('视频.mp4'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('获取下载直链'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('https://cdn.example.com/x'), findsOneWidget);

@@ -34,7 +34,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   late final List<Widget> _pages = [
-    const ResolvePage(),
+    ResolvePage(repository: widget.repository),
     DrivePage(repository: widget.repository),
     const DownloadPage(),
     const SettingsPage(),

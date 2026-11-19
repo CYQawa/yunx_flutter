@@ -14,10 +14,9 @@ import 'http_client.dart';
 import 'quark_constants.dart';
 import 'quark_models.dart';
 
-/// 夸克网盘接口（对齐 Android 版 QuarkApi.kt 的分享相关部分）。
+/// 夸克网盘接口（对齐 Android 版 QuarkApi.kt）。
 ///
-/// 当前只实现「免登录」链路：取分享凭证 → 列文件 → 游客取直链。
-/// 游客态有约 50MB 的大小限制，超出会返回 [QuarkConstants.codeGuestSizeLimit]。
+/// 分享链路同时支持游客与登录态；个人网盘链路使用账号 Cookie。
 class QuarkApi {
   QuarkApi({Dio? dio}) : _dio = dio ?? createApiDio();
 
@@ -28,8 +27,14 @@ class QuarkApi {
 
   String get guestCookie => _guestCookie;
 
-  /// 1) 取分享凭证
-  Future<ShareSession> getShareToken(String shareId, String? pwd) async {
+  // ---------- 分享解析 ----------
+
+  /// 1) 取分享凭证。`cookie` 为空时走游客。
+  Future<ShareSession> getShareToken(
+    String shareId,
+    String? pwd, {
+    String cookie = '',
+  }) async {
     final data = await _postJson(
       QuarkConstants.shareTokenUrl,
       {
@@ -37,9 +42,11 @@ class QuarkApi {
         'passcode': pwd ?? '',
         'support_visit_limit_private_share': true,
       },
-      withGuestCookie: true,
+      cookie: cookie,
+      guest: cookie.isEmpty,
     );
     final session = ShareSession(
+      shareId: shareId,
       stoken: '${data['stoken'] ?? ''}',
       title: '${data['title'] ?? ''}',
       firstFid: '${data['first_fid'] ?? ''}',
@@ -50,13 +57,14 @@ class QuarkApi {
     return session;
   }
 
-  /// 2) 列分享文件
+  /// 2) 列分享文件。
   Future<List<ShareFile>> getShareFiles({
     required String shareId,
     required String stoken,
     String pdirFid = QuarkConstants.defaultPdirFid,
     int page = 1,
     int size = 100,
+    String cookie = '',
   }) async {
     final base = Uri.parse(QuarkConstants.shareDetailUrl);
     final uri = base.replace(
@@ -80,12 +88,7 @@ class QuarkApi {
     final response = await _dio.getUri(
       uri,
       options: Options(
-        headers: {
-          // 该接口不带 Origin / Referer 会返回 400
-          'Origin': 'https://pan.quark.cn',
-          'Referer': 'https://pan.quark.cn/',
-          if (_guestCookie.isNotEmpty) 'Cookie': _guestCookie,
-        },
+        headers: _shareHeaders(cookie),
       ),
     );
 
@@ -101,7 +104,7 @@ class QuarkApi {
     ];
   }
 
-  /// 3) 游客免转存取直链
+  /// 3) 游客免转存取直链（约 50MB 以内可用）。
   Future<DownloadLink> getDownloadLink({
     required String fid,
     required String fidToken,
@@ -121,6 +124,7 @@ class QuarkApi {
       options: Options(
         headers: {
           'Content-Type': 'application/json',
+          'User-Agent': QuarkConstants.apiUserAgent,
           if (_guestCookie.isNotEmpty) 'Cookie': _guestCookie,
         },
       ),
@@ -136,27 +140,397 @@ class QuarkApi {
     if (status != 200 && code != 0) {
       throw QuarkApiException(_guestErrorMessage(json), code);
     }
-
-    final data = json['data'];
-    if (data is! List || data.isEmpty) {
-      throw const QuarkApiException('未取到下载直链');
-    }
-    final item = data.first;
-    if (item is! Map<String, dynamic>) {
-      throw const QuarkApiException('未取到下载直链');
-    }
-
-    final url = '${item['download_url'] ?? ''}';
-    if (url.isEmpty) {
-      throw const QuarkApiException('未取到下载直链');
-    }
-
+    final link = _linkFromDownloadJson(json, fid);
     return DownloadLink(
-      fid: '${item['fid'] ?? fid}',
-      fileName: '${item['file_name'] ?? item['filename'] ?? ''}',
-      url: url,
-      size: (item['size'] as num?)?.toInt() ?? 0,
+      fid: link.fid,
+      fileName: link.fileName,
+      url: link.url,
+      size: link.size,
       cookie: responseCookie ?? _guestCookie,
+    );
+  }
+
+  /// 3b) 登录态免转存取直链（直接用分享凭证，不进用户网盘）。
+  Future<DownloadLink> getShareDownloadLinkWithoutSave({
+    required String fid,
+    required String fidToken,
+    required String shareId,
+    required String stoken,
+    required String cookie,
+  }) async {
+    final response = await _dio.postUri(
+      Uri.parse(QuarkConstants.downloadUrl),
+      data: {
+        'fids': [fid],
+        'fids_token': [fidToken],
+        'pwd_id': shareId,
+        'stoken': stoken,
+        'speedup_session': '',
+        'token': '',
+      },
+      options: Options(
+        headers: _jsonHeaders(cookie),
+      ),
+    );
+    final json = _decode(response);
+    final code = (json['code'] as num?)?.toInt() ?? 0;
+    final status = (json['status'] as num?)?.toInt() ?? 0;
+    if (status != 200 && code != 0) {
+      final message = '${json['message'] ?? ''}'.trim();
+      throw QuarkApiException(
+        switch (code) {
+          31001 => '夸克登录已过期，请重新登录',
+          23018 => '服务端仍按游客大小限制，请转存后再下载',
+          _ => message.isEmpty ? '获取下载直链失败' : message,
+        },
+        code,
+      );
+    }
+    return _linkFromDownloadJson(json, fid);
+  }
+
+  // ---------- 个人网盘 ----------
+
+  /// 云盘文件列表（自动翻页，封顶 100 页）。
+  Future<List<ShareFile>> listCloudFiles({
+    required String cookie,
+    String pdirFid = QuarkConstants.defaultPdirFid,
+    int page = 1,
+    int size = 100,
+  }) async {
+    final all = <ShareFile>[];
+    var current = page;
+    while (true) {
+      final uri = Uri.parse(
+        '${QuarkConstants.cloudFileSortUrl}'
+        '&uc_param_str=&pdir_fid=$pdirFid&_page=$current&_size=$size'
+        '&_fetch_total=1&_fetch_sub_dirs=0'
+        '&_sort=file_type:asc,updated_at:desc'
+        '&fetch_all_file=1&fetch_risk_file_name=1',
+      );
+      final response = await _dio.getUri(
+        uri,
+        options: Options(headers: _shareHeaders(cookie)),
+      );
+      final data = _unwrap(_decode(response));
+      final list = data['list'];
+      final batch = <ShareFile>[
+        if (list is List)
+          for (final item in list)
+            if (item is Map<String, dynamic>) _cloudFile(item, cookie),
+      ];
+      all.addAll(batch);
+      if (batch.length < size || current >= 100) break;
+      current++;
+    }
+    return all;
+  }
+
+  ShareFile _cloudFile(Map<String, dynamic> item, String cookie) {
+    final file = ShareFile.fromJson(item);
+    final raw = '${item['thumbnail'] ?? ''}'.trim();
+    FileThumbnail? thumbnail;
+    if (raw.startsWith('https://')) {
+      final host = Uri.tryParse(raw)?.host ?? '';
+      thumbnail = FileThumbnail(
+        url: raw,
+        headers: {
+          'User-Agent': QuarkConstants.apiUserAgent,
+          'Referer': 'https://pan.quark.cn/',
+          if (host == QuarkConstants.thumbnailHost) 'Cookie': cookie,
+        },
+      );
+    }
+    return ShareFile(
+      fid: file.fid,
+      name: file.name,
+      size: file.size,
+      isDir: file.isDir,
+      fidToken: file.fidToken,
+      updatedAt: file.updatedAt,
+      parentFid: file.parentFid,
+      thumbnail: thumbnail,
+    );
+  }
+
+  /// 个人网盘取直链。
+  Future<DownloadLink> getCloudDownloadLink({
+    required String fid,
+    required String cookie,
+  }) async {
+    final response = await _dio.postUri(
+      Uri.parse(QuarkConstants.downloadUrl),
+      data: {
+        'fids': [fid],
+      },
+      options: Options(headers: _jsonHeaders(cookie)),
+    );
+    final json = _decode(response);
+    final code = (json['code'] as num?)?.toInt() ?? 0;
+    final status = (json['status'] as num?)?.toInt() ?? 0;
+    if (status != 200 && code != 0) {
+      final message = '${json['message'] ?? ''}'.trim();
+      throw QuarkApiException(
+        message.isEmpty ? '获取下载直链失败' : message,
+        code,
+      );
+    }
+    return _linkFromDownloadJson(json, fid);
+  }
+
+  /// 创建目录，返回新目录 fid。
+  Future<String> createFolder({
+    required String name,
+    required String parentFid,
+    required String cookie,
+  }) async {
+    final data = await _postJson(
+      QuarkConstants.fileUrl,
+      {
+        'pdir_fid': parentFid,
+        'file_name': name,
+        'dir_path': '',
+        'dir_init_lock': false,
+      },
+      cookie: cookie,
+    );
+    final fid = '${data['fid'] ?? ''}';
+    if (fid.isEmpty) throw const QuarkApiException('创建文件夹失败');
+    return fid;
+  }
+
+  /// 重命名文件。
+  Future<void> renameFile({
+    required String fid,
+    required String newName,
+    required String cookie,
+  }) async {
+    final response = await _dio.postUri(
+      Uri.parse(QuarkConstants.renameUrl),
+      data: {'fid': fid, 'file_name': newName},
+      options: Options(headers: _jsonHeaders(cookie)),
+    );
+    final json = _decode(response);
+    if (((json['status'] as num?)?.toInt() ?? 0) != 200) {
+      throw QuarkApiException(
+        '${json['message'] ?? '重命名失败'}',
+        (json['code'] as num?)?.toInt(),
+      );
+    }
+  }
+
+  /// 移动文件到目录，返回 task_id。
+  Future<String> moveFiles({
+    required List<String> fids,
+    required String toPdirFid,
+    required String cookie,
+  }) async {
+    final data = await _postJson(
+      QuarkConstants.moveUrl,
+      {
+        'action_type': 1,
+        'to_pdir_fid': toPdirFid,
+        'filelist': fids,
+        'exclude_fids': <String>[],
+      },
+      cookie: cookie,
+    );
+    final taskId = '${data['task_id'] ?? ''}';
+    if (taskId.isEmpty) throw const QuarkApiException('移动失败');
+    return taskId;
+  }
+
+  /// 删除文件，返回 task_id。
+  Future<String> deleteFiles({
+    required List<String> fids,
+    required String cookie,
+  }) async {
+    final data = await _postJson(
+      QuarkConstants.deleteUrl,
+      {
+        'action_type': 2,
+        'filelist': fids,
+        'exclude_fids': <String>[],
+      },
+      cookie: cookie,
+    );
+    final taskId = '${data['task_id'] ?? ''}';
+    if (taskId.isEmpty) throw const QuarkApiException('删除失败');
+    return taskId;
+  }
+
+  /// 转存分享文件到个人网盘，返回异步 task_id。
+  Future<String> saveShareFile({
+    required String shareId,
+    required String stoken,
+    required String pdirFid,
+    required String fid,
+    required String fidToken,
+    required String toPdirFid,
+    required String cookie,
+  }) async {
+    final data = await _postJson(
+      QuarkConstants.shareSaveUrl,
+      {
+        'pwd_id': shareId,
+        'stoken': stoken,
+        'pdir_fid': pdirFid,
+        'to_pdir_fid': toPdirFid,
+        'fid_list': [fid],
+        'fid_token_list': [fidToken],
+        'scene': 'link',
+      },
+      cookie: cookie,
+    );
+    final taskId = '${data['task_id'] ?? ''}';
+    if (taskId.isEmpty) throw const QuarkApiException('转存失败');
+    return taskId;
+  }
+
+  /// 轮询转存任务，返回转存后的新 fid。
+  Future<String> pollTask({
+    required String taskId,
+    required String cookie,
+  }) async {
+    final uri = Uri.parse(
+      '${QuarkConstants.taskUrl}&task_id=${Uri.encodeQueryComponent(taskId)}&retry_index=0',
+    );
+    for (var i = 0; i < 10; i++) {
+      try {
+        final response = await _dio.getUri(
+          uri,
+          options: Options(headers: _shareHeaders(cookie)),
+        );
+        final json = _decode(response);
+        if (((json['status'] as num?)?.toInt() ?? 0) == 200) {
+          final data = json['data'];
+          if (data is Map<String, dynamic>) {
+            final finished = ((data['finished_at'] as num?)?.toInt() ?? 0) > 0 ||
+                ((data['status'] as num?)?.toInt() ?? 0) == 2 ||
+                ((data['task_status'] as num?)?.toInt() ?? 0) == 2;
+            if (finished) {
+              final saveAs = data['save_as'];
+              if (saveAs is Map<String, dynamic>) {
+                final ids = saveAs['save_as_top_fids'];
+                if (ids is List && ids.isNotEmpty) {
+                  final fid = '${ids.first}';
+                  if (fid.isNotEmpty) return fid;
+                }
+              }
+            }
+          }
+        }
+      } catch (_) {
+        // 轮询期间网络抖动按未完成处理
+      }
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+    throw const QuarkApiException('转存超时，请稍后重试');
+  }
+
+  /// 创建分享，返回 share_id。
+  Future<String> createShare({
+    required List<String> fids,
+    required String title,
+    required int urlType,
+    required String passcode,
+    required int expiredType,
+    required String cookie,
+  }) async {
+    final data = await _postJson(
+      QuarkConstants.shareCreateUrl,
+      {
+        'fid_list': fids,
+        'title': title.isEmpty ? '分享文件' : title,
+        'url_type': urlType,
+        if (passcode.isNotEmpty) 'passcode': passcode,
+        'expired_type': expiredType,
+        'support_error_code': ['41060'],
+      },
+      cookie: cookie,
+    );
+    final taskId = '${data['task_id'] ?? ''}';
+    if (taskId.isEmpty) throw const QuarkApiException('创建分享失败');
+    return _pollShareTask(taskId, cookie);
+  }
+
+  Future<String> _pollShareTask(String taskId, String cookie) async {
+    final uri = Uri.parse(
+      '${QuarkConstants.taskUrl}&task_id=${Uri.encodeQueryComponent(taskId)}&retry_index=0',
+    );
+    for (var i = 0; i < 15; i++) {
+      try {
+        final response = await _dio.getUri(
+          uri,
+          options: Options(headers: _shareHeaders(cookie)),
+        );
+        final json = _decode(response);
+        if (((json['status'] as num?)?.toInt() ?? 0) == 200) {
+          final data = json['data'];
+          if (data is Map<String, dynamic>) {
+            final finished = ((data['finished_at'] as num?)?.toInt() ?? 0) > 0 ||
+                ((data['status'] as num?)?.toInt() ?? 0) == 2;
+            if (finished) {
+              final shareId = '${data['share_id'] ?? ''}';
+              if (shareId.isNotEmpty) return shareId;
+            }
+          }
+        }
+      } catch (_) {
+        // 继续轮询
+      }
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+    throw const QuarkApiException('创建分享超时，请稍后重试');
+  }
+
+  /// 查询分享链接/提取码。
+  Future<ShareInfo> getShareInfo({
+    required String shareId,
+    required String cookie,
+  }) async {
+    final data = await _postJson(
+      QuarkConstants.sharePasswordUrl,
+      {'share_id': shareId},
+      cookie: cookie,
+    );
+    return ShareInfo(
+      shareUrl: '${data['share_url'] ?? ''}',
+      passcode: '${data['passcode'] ?? ''}',
+      pwdId: '${data['pwd_id'] ?? ''}',
+      title: '${data['title'] ?? ''}',
+      expiredType: (data['expired_type'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  /// 空间详情。
+  Future<QuotaInfo> getQuota({required String cookie}) async {
+    final response = await _dio.getUri(
+      Uri.parse(QuarkConstants.memberUrl),
+      options: Options(headers: _shareHeaders(cookie)),
+    );
+    final data = _unwrap(_decode(response));
+    return QuotaInfo(
+      used: (data['use_capacity'] as num?)?.toInt() ?? 0,
+      total: (data['total_capacity'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  /// 取「YunX临时转存」根目录 fid，没有就创建。
+  Future<String> ensureTempDir({required String cookie}) async {
+    final root = await listCloudFiles(
+      cookie: cookie,
+      pdirFid: QuarkConstants.defaultPdirFid,
+    );
+    for (final file in root) {
+      if (file.isDir && file.name == QuarkConstants.tempDirName) {
+        return file.fid;
+      }
+    }
+    return createFolder(
+      name: QuarkConstants.tempDirName,
+      parentFid: QuarkConstants.defaultPdirFid,
+      cookie: cookie,
     );
   }
 
@@ -164,10 +538,24 @@ class QuarkApi {
 
   // ---------- 内部 ----------
 
+  Map<String, String> _shareHeaders(String cookie) => {
+        'User-Agent': QuarkConstants.apiUserAgent,
+        'Origin': 'https://pan.quark.cn',
+        'Referer': 'https://pan.quark.cn/',
+        if (cookie.isNotEmpty) 'Cookie': cookie,
+      };
+
+  Map<String, String> _jsonHeaders(String cookie) => {
+        'Content-Type': 'application/json',
+        'User-Agent': QuarkConstants.apiUserAgent,
+        if (cookie.isNotEmpty) 'Cookie': cookie,
+      };
+
   Future<Map<String, dynamic>> _postJson(
     String url,
     Map<String, dynamic> body, {
-    bool withGuestCookie = false,
+    String cookie = '',
+    bool guest = false,
   }) async {
     final response = await _dio.postUri(
       Uri.parse(url),
@@ -175,7 +563,11 @@ class QuarkApi {
       options: Options(
         headers: {
           'Content-Type': 'application/json',
-          if (withGuestCookie && _guestCookie.isNotEmpty) 'Cookie': _guestCookie,
+          'User-Agent': QuarkConstants.apiUserAgent,
+          if (cookie.isNotEmpty)
+            'Cookie': cookie
+          else if (guest && _guestCookie.isNotEmpty)
+            'Cookie': _guestCookie,
         },
       ),
     );
@@ -203,7 +595,7 @@ class QuarkApi {
   Map<String, dynamic> _unwrap(Map<String, dynamic> json) {
     final status = (json['status'] as num?)?.toInt() ?? 0;
     if (status != 200) {
-      final message = (json['message'] as String?)?.trim() ?? '';
+      final message = '${json['message'] ?? ''}'.trim();
       throw QuarkApiException(
         message.isEmpty ? '请求失败（$status）' : message,
         (json['code'] as num?)?.toInt(),
@@ -216,9 +608,29 @@ class QuarkApi {
     return data;
   }
 
+  DownloadLink _linkFromDownloadJson(Map<String, dynamic> json, String fid) {
+    final data = json['data'];
+    if (data is! List || data.isEmpty) {
+      throw const QuarkApiException('未取到下载直链');
+    }
+    final item = data.first;
+    if (item is! Map<String, dynamic>) {
+      throw const QuarkApiException('未取到下载直链');
+    }
+    final url = '${item['download_url'] ?? ''}';
+    if (url.isEmpty) throw const QuarkApiException('未取到下载直链');
+    return DownloadLink(
+      fid: '${item['fid'] ?? fid}',
+      fileName: '${item['file_name'] ?? item['filename'] ?? ''}',
+      url: url,
+      size: (item['size'] as num?)?.toInt() ?? 0,
+      cookie: '',
+    );
+  }
+
   String _guestErrorMessage(Map<String, dynamic> json) {
     final code = (json['code'] as num?)?.toInt();
-    final message = (json['message'] as String?)?.trim() ?? '';
+    final message = '${json['message'] ?? ''}'.trim();
     return switch (code) {
       QuarkConstants.codeGuestSizeLimit => '文件超出游客下载大小上限，登录后可下载更大的文件',
       QuarkConstants.codeLoginRequired => '该分享需要登录后才能下载',
