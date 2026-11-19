@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import 'aes_ecb.dart';
+import 'quark_models.dart';
 import 'http_client.dart';
 
 /// 蓝奏云优享版接口异常（文案与 Android 版 `strings_err_api2.xml` 一致）。
@@ -58,6 +59,21 @@ class ILanzouApi {
   static const String getUuidPath = '$apiBase/unproved/getUuid';
   static const String loginPath = '$apiBase/unproved/login';
   static const String accountMapPath = '$apiBase/proved/user/account/map';
+  static const String fileListPath = '$apiBase/proved/record/file/list';
+  static const String folderSavePath = '$apiBase/proved/file/folder/save';
+  static const String folderEditPath = '$apiBase/proved/file/folder/edit';
+  static const String fileEditPath = '$apiBase/proved/file/edit';
+  static const String folderMovePath = '$apiBase/proved/file/folder/move';
+  static const String fileDeletePath = '$apiBase/proved/file/delete';
+  static const String fileRedirectPath = '$apiBase/unproved/file/redirect';
+  static const String shareApiBase = 'https://apix.ilanzou.com';
+  static const String shareListPath = '$shareApiBase/unproved/share/list';
+  static const String shareRedirectPath = '$shareApiBase/unproved/file/redirect';
+  static const String fileTransferPath = '$apiBase/proved/file/transfer';
+  static const String fileTransferNumPath = '$apiBase/proved/file/transfer/num';
+  static const String rootFolderId = '0';
+  static const String folderPrefix = 'd:';
+  static const String filePrefix = 'f:';
 
   static final RegExp _uuidPattern = RegExp(r'^[A-Za-z0-9_-]{8,128}$');
   static final RegExp _tokenPattern =
@@ -91,6 +107,7 @@ class ILanzouApi {
     String? appToken,
     bool extra = true,
     List<(String, String)> params = const [],
+    String? timestamp,
   }) {
     final parts = <(String, String)>[
       ('uuid', uuid),
@@ -99,7 +116,7 @@ class ILanzouApi {
       ('devModel', devModel),
       ('devVersion', devVersion),
       ('appVersion', ''),
-      ('timestamp', _timestamp()),
+      ('timestamp', timestamp ?? _timestamp()),
       if (appToken != null && appToken.isNotEmpty) ('appToken', appToken),
       if (extra) ('extra', '2'),
       ...params,
@@ -183,6 +200,502 @@ class ILanzouApi {
       return null;
     }
   }
+
+
+  // ---------------------------------------------------------------- 分享与个人盘
+
+  String _shareUrl({
+    required String path,
+    required String uuid,
+    required String shareId,
+    required List<(String, String)> params,
+  }) {
+    final parts = <(String, String)>[
+      ('uuid', uuid),
+      ('devType', devType),
+      ('devCode', uuid),
+      ('devModel', 'Chrome'),
+      ('devVersion', devVersion),
+      ('appVersion', ''),
+      ('timestamp', _timestamp()),
+      ('extra', '2'),
+      ('shareId', shareId),
+      ...params,
+    ];
+    final query = parts
+        .map((entry) => '${entry.$1}=${_encodeToken(entry.$2)}')
+        .join('&');
+    return '$path?$query';
+  }
+
+  Future<Map<String, dynamic>> _execPost(
+    String url,
+    Map<String, dynamic> body,
+  ) async {
+    final response = await _request(
+      () => _dio.postUri<dynamic>(
+        Uri.parse(url),
+        data: jsonEncode(body),
+        options: Options(
+          headers: _commonHeaders(json: true),
+          validateStatus: (_) => true,
+          responseType: ResponseType.plain,
+        ),
+      ),
+    );
+    final status = response.statusCode ?? 0;
+    final contentType = response.headers.value('content-type') ?? '';
+    final json = _tryJson(_text(response.data));
+    if (status < 200 || status >= 300) {
+      if (status == 401 || status == 403) {
+        throw const ILanzouException('蓝奏优享登录已过期，请重新登录');
+      }
+      if (status == 409 && contentType.contains('text/html')) {
+        throw const ILanzouException('蓝奏优享的访问验证未通过，请稍后重试或使用网页登录');
+      }
+      throw ILanzouException('蓝奏优享请求失败（$status）');
+    }
+    if (json == null) {
+      if (contentType.contains('text/html')) {
+        throw const ILanzouException('蓝奏优享的访问验证未通过，请稍后重试或使用网页登录');
+      }
+      throw ILanzouException('蓝奏优享请求失败（$status）');
+    }
+    final code = _int(json['code']);
+    if (code != 200) {
+      if (code == -1 || code == -2) {
+        throw const ILanzouException('蓝奏优享登录已过期，请重新登录');
+      }
+      final message = _str(json['msg']);
+      throw ILanzouException(
+        message.isEmpty ? '蓝奏优享请求失败（${json['code']}）' : message,
+      );
+    }
+    return json;
+  }
+
+  Future<Map<String, dynamic>> _execShare(String url) async {
+    final response = await _request(
+      () => _dio.getUri<dynamic>(
+        Uri.parse(url),
+        options: Options(
+          headers: _commonHeaders(),
+          validateStatus: (_) => true,
+          responseType: ResponseType.plain,
+        ),
+      ),
+    );
+    final status = response.statusCode ?? 0;
+    final json = _tryJson(_text(response.data));
+    if (json == null) {
+      throw ILanzouException('蓝奏优享分享请求失败（$status）');
+    }
+    if (_int(json['code']) != 200) {
+      final message = _str(json['msg']);
+      throw ILanzouException(
+        message.isEmpty ? '蓝奏优享分享请求失败（${json['code']}）' : message,
+      );
+    }
+    return json;
+  }
+
+  Future<DownloadLink> _redirectLink(String url, String apiOrigin) async {
+    final response = await _request(
+      () => _dio.getUri<dynamic>(
+        Uri.parse(url),
+        options: Options(
+          headers: _commonHeaders(),
+          validateStatus: (_) => true,
+          responseType: ResponseType.plain,
+          followRedirects: false,
+        ),
+      ),
+    );
+    final status = response.statusCode ?? 0;
+    final location = response.headers.value('location');
+    if (status >= 300 && status < 400 && location != null && location.isNotEmpty) {
+      final resolved = Uri.tryParse(location)?.hasScheme == true
+          ? location
+          : Uri.parse(apiOrigin).resolve(location).toString();
+      return DownloadLink(
+        fid: '',
+        fileName: '',
+        url: resolved,
+        size: 0,
+        cookie: '',
+      );
+    }
+    final json = _tryJson(_text(response.data));
+    if (json == null) {
+      throw const ILanzouException('蓝奏优享未返回下载地址');
+    }
+    final link = _firstNonBlank([
+      _str(json['url']),
+      _str((json['data'] is Map ? (json['data'] as Map)['url'] : '')),
+    ]);
+    if (link.isEmpty) {
+      final message = _str(json['msg']);
+      throw ILanzouException(
+        message.isEmpty ? '蓝奏优享未返回下载地址或没有下载权限' : message,
+      );
+    }
+    return DownloadLink(
+      fid: '',
+      fileName: '',
+      url: link,
+      size: 0,
+      cookie: '',
+    );
+  }
+
+  /// 个人盘文件列表（自动翻页）。
+  Future<List<ShareFile>> listFiles({
+    required String appToken,
+    required String uuid,
+    required String folderId,
+  }) async {
+    final all = <ShareFile>[];
+    final seen = <String>{};
+    var page = 1;
+    while (page <= 1000) {
+      final url = _buildUrl(
+        path: fileListPath,
+        uuid: uuid,
+        appToken: appToken,
+        extra: true,
+        params: [
+          ('offset', '$page'),
+          ('limit', '60'),
+          ('folderId', folderId),
+          ('type', '0'),
+        ],
+      );
+      final json = await _exec(url);
+      final list = json['list'];
+      if (list is! List || list.isEmpty) break;
+      var added = 0;
+      for (final item in list) {
+        if (item is! Map<String, dynamic>) continue;
+        final file = _parseItem(item);
+        if (file != null && seen.add(file.fid)) {
+          all.add(file);
+          added++;
+        }
+      }
+      if (added == 0) throw const ILanzouException('蓝奏优享文件分页异常');
+      final totalPage = _int(json['totalPage']);
+      if (totalPage > 0 && page >= totalPage) break;
+      if (totalPage <= 0 && list.length < 60) break;
+      page++;
+    }
+    return all;
+  }
+
+  ShareFile? _parseItem(Map<String, dynamic> item) {
+    if (_int(item['fileType']) == 2) {
+      final id = _firstNonBlank([
+        _str(item['folderId']),
+        '${_int(item['folderId'])}',
+      ]);
+      if (id.isEmpty || id == '0') return null;
+      return ShareFile(
+        fid: '$folderPrefix$id',
+        name: _str(item['folderName']),
+        size: 0,
+        isDir: true,
+        fidToken: '',
+        updatedAt: _firstNonBlank([
+          _str(item['updTime']),
+          _str(item['addTime']),
+        ]),
+        parentFid: '$folderPrefix${_str(item['folderId'])}',
+      );
+    }
+    final id = _firstNonBlank([
+      _str(item['fileId']),
+      '${_int(item['fileId'])}',
+    ]);
+    if (id.isEmpty || id == '0') return null;
+    return ShareFile(
+      fid: '$filePrefix$id',
+      name: _str(item['fileName']),
+      size: _int(item['fileSize']) * 1024,
+      isDir: false,
+      fidToken: '',
+      updatedAt: _firstNonBlank([
+        _str(item['updTime']),
+        _str(item['addTime']),
+      ]),
+      parentFid: '$folderPrefix${_str(item['folderId'])}',
+    );
+  }
+
+  Future<QuotaInfo> getQuota({
+    required String appToken,
+    required String uuid,
+  }) async {
+    final url = _buildUrl(
+      path: accountMapPath,
+      uuid: uuid,
+      appToken: appToken,
+      extra: true,
+    );
+    final json = await _exec(url);
+    final map = json['map'];
+    if (map is! Map) throw const ILanzouException('蓝奏优享未返回容量信息');
+    final used = _int(map['usedSize']) * 1024;
+    final total = (_int(map['totalSize']) +
+            _int(map['vipSize']) +
+            _int(map['rewardSize'])) *
+        1024;
+    return QuotaInfo(used: used, total: total);
+  }
+
+  Future<String> createDir({
+    required String appToken,
+    required String uuid,
+    required String parentId,
+    required String name,
+  }) async {
+    final url = _buildUrl(
+      path: folderSavePath,
+      uuid: uuid,
+      appToken: appToken,
+      extra: true,
+    );
+    final json = await _execPost(url, {
+      'folderDesc': '',
+      'folderId': parentId.isEmpty ? rootFolderId : parentId,
+      'folderName': name,
+    });
+    final list = json['list'];
+    final first = list is List && list.isNotEmpty ? list.first : null;
+    final id = first is Map
+        ? _firstNonBlank([
+            _str(first['id']),
+            '${_int(first['id'])}',
+          ])
+        : '';
+    if (id.isEmpty || id == '0') {
+      throw const ILanzouException('蓝奏优享未返回新文件夹信息');
+    }
+    return id;
+  }
+
+  Future<void> renameFolder({
+    required String appToken,
+    required String uuid,
+    required String folderId,
+    required String newName,
+  }) async {
+    final url = _buildUrl(
+      path: folderEditPath,
+      uuid: uuid,
+      appToken: appToken,
+      extra: true,
+    );
+    await _execPost(url, {
+      'folderDesc': '',
+      'folderId': folderId,
+      'folderName': newName,
+    });
+  }
+
+  Future<void> renameFile({
+    required String appToken,
+    required String uuid,
+    required String fileId,
+    required String newName,
+  }) async {
+    final url = _buildUrl(
+      path: fileEditPath,
+      uuid: uuid,
+      appToken: appToken,
+      extra: true,
+    );
+    await _execPost(url, {
+      'fileDesc': '',
+      'fileId': fileId,
+      'fileName': newName,
+    });
+  }
+
+  Future<void> moveEntries({
+    required String appToken,
+    required String uuid,
+    required List<String> folderIds,
+    required List<String> fileIds,
+    required String targetId,
+  }) async {
+    final url = _buildUrl(
+      path: folderMovePath,
+      uuid: uuid,
+      appToken: appToken,
+      extra: true,
+    );
+    await _execPost(url, {
+      'folderIds': folderIds.join(','),
+      'fileIds': fileIds.join(','),
+      'targetId': targetId.isEmpty ? rootFolderId : targetId,
+    });
+  }
+
+  Future<void> deleteEntries({
+    required String appToken,
+    required String uuid,
+    required List<String> folderIds,
+    required List<String> fileIds,
+  }) async {
+    final url = _buildUrl(
+      path: fileDeletePath,
+      uuid: uuid,
+      appToken: appToken,
+      extra: true,
+    );
+    await _execPost(url, {
+      'folderIds': folderIds.join(','),
+      'fileIds': fileIds.join(','),
+      'status': 0,
+    });
+  }
+
+  Future<DownloadLink> getDownloadLink({
+    required String appToken,
+    required String uuid,
+    required String fileId,
+    required String userId,
+  }) async {
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final encTs = AesEcb.encryptHex('$ts', aesKey);
+    final url = _buildUrl(
+      path: fileRedirectPath,
+      uuid: uuid,
+      appToken: appToken,
+      extra: false,
+      timestamp: encTs,
+      params: [
+        ('enable', '1'),
+        ('downloadId', AesEcb.encryptHex('$fileId|$userId', aesKey)),
+        ('auth', AesEcb.encryptHex('$fileId|$ts', aesKey)),
+        ('timestamp', encTs),
+      ],
+    );
+    return _redirectLink(url, apiBase);
+  }
+
+  /// 分享列表（匿名可用）。
+  Future<List<ShareFile>> shareList({
+    required String shareId,
+    required String? folderId,
+    required String uuid,
+  }) async {
+    final all = <ShareFile>[];
+    final seen = <String>{};
+    var page = 1;
+    while (page <= 1000) {
+      final params = <(String, String)>[
+        if (folderId != null && folderId.isNotEmpty)
+          ('folderId', folderId),
+        ('offset', '$page'),
+        ('limit', '60'),
+      ];
+      final url = _shareUrl(
+        path: shareListPath,
+        uuid: uuid,
+        shareId: shareId,
+        params: params,
+      );
+      final json = await _execShare(url);
+      final list = json['list'];
+      if (list is! List || list.isEmpty) break;
+      var added = 0;
+      for (final item in list) {
+        if (item is! Map<String, dynamic>) continue;
+        final file = _parseItem(item);
+        if (file != null && seen.add(file.fid)) {
+          all.add(file);
+          added++;
+        }
+      }
+      if (added == 0) break;
+      final totalPage = _int(json['totalPage']);
+      if (totalPage > 0 && page >= totalPage) break;
+      if (totalPage <= 0 && list.length < 60) break;
+      page++;
+    }
+    return all;
+  }
+
+  Future<DownloadLink> shareDownload({
+    required String shareId,
+    required String fileId,
+    required String userId,
+    required String uuid,
+  }) async {
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final params = <(String, String)>[
+      ('downloadId', AesEcb.encryptHex('$fileId|$userId', aesKey)),
+      ('enable', '1'),
+      ('devType', devType),
+      ('uuid', uuid),
+      ('timestamp', AesEcb.encryptHex('$ts', aesKey)),
+      ('auth', AesEcb.encryptHex('$fileId|$ts', aesKey)),
+      ('shareId', shareId),
+    ];
+    final query = params
+        .map((entry) => '${entry.$1}=${_encodeToken(entry.$2)}')
+        .join('&');
+    return _redirectLink('$shareRedirectPath?$query', shareApiBase);
+  }
+
+  Future<String> transferShare({
+    required String appToken,
+    required String uuid,
+    required String shareId,
+    required List<String> fileIds,
+    required List<String> folderIds,
+    required String targetFolderId,
+  }) async {
+    final url = _buildUrl(
+      path: fileTransferPath,
+      uuid: uuid,
+      appToken: appToken,
+      extra: true,
+    );
+    final json = await _execPost(url, {
+      'targetFileId': fileIds.join(','),
+      'targetFolderId': folderIds.join(','),
+      'folderId': targetFolderId.isEmpty ? rootFolderId : targetFolderId,
+      'shareId': shareId,
+    });
+    final data = json['data'];
+    final map = json['map'];
+    return _firstNonBlank([
+      data is Map ? _str(data['transferKey']) : '',
+      map is Map ? _str(map['transferKey']) : '',
+      _str(json['transferKey']),
+      _str(json['data']),
+    ]);
+  }
+
+  Future<int> transferCount({
+    required String appToken,
+    required String uuid,
+    required String transferKey,
+  }) async {
+    final url = _buildUrl(
+      path: fileTransferNumPath,
+      uuid: uuid,
+      appToken: appToken,
+      extra: true,
+      params: [('transferKey', transferKey)],
+    );
+    final json = await _exec(url);
+    final map = json['map'];
+    return map is Map ? _int(map['num']) : 0;
+  }
+
+  void dispose() => _dio.close(force: true);
 
   /// 执行请求并校验业务码；409 + text/html 访问验证自动重试一次。
   Future<Map<String, dynamic>> _exec(String url) async {

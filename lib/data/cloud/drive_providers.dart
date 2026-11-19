@@ -10,6 +10,7 @@ import '../auth/account_repository.dart';
 import '../network/share_platform.dart';
 import 'drive_provider.dart';
 import 'guangya_drive_provider.dart';
+import 'ilanzou_drive_provider.dart';
 import 'quark_drive_provider.dart';
 import 'uc_drive_provider.dart';
 
@@ -22,6 +23,7 @@ DriveProvider? createDriveProvider(
     SharePlatform.quark => QuarkDriveProvider(repository: repository),
     SharePlatform.uc => UCDriveProvider(repository: repository),
     SharePlatform.guangya => GuangYaDriveProvider(),
+    SharePlatform.ilanzou => ILanzouDriveProvider(),
     _ => null,
   };
 }
