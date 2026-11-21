@@ -84,7 +84,10 @@ class _ResolvePageState extends State<ResolvePage> with WidgetsBindingObserver {
       final data = await Clipboard.getData(Clipboard.kTextPlain);
       final text = data?.text?.trim() ?? '';
       if (!mounted) return;
-      if (text.isEmpty) return;
+      if (text.isEmpty) {
+        if (_suggestionText != null) setState(() => _suggestionText = null);
+        return;
+      }
       if (text == _clipboardText) return;
       _clipboardText = text;
       final parsed = ShareLinkParser.parse(text);

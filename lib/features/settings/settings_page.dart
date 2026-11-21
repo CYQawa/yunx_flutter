@@ -62,7 +62,7 @@ class _SettingsPageState extends State<SettingsPage> {
           onTap: () => Navigator.of(context)
               .push(MaterialPageRoute<void>(builder: (_) => const ThemePage())),
         ),
-        _Item(icon: Icons.translate, title: '语言', value: '简体中文'),
+        _Item(icon: Icons.translate, title: '语言', subtitle: '界面语言：简体中文'),
       ]),
       _Group('通用', [
         _Item(
