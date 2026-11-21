@@ -1,9 +1,13 @@
 package com.yunx.app
 
+import android.content.ComponentName
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.MediaStore
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Base64
@@ -11,6 +15,7 @@ import android.webkit.CookieManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
@@ -19,6 +24,7 @@ import javax.crypto.spec.GCMParameterSpec
 class MainActivity : FlutterActivity() {
 
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private var pendingBackupFileResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -121,9 +127,107 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, AUTH_BACKUP_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "encrypt" -> {
+                        val password = call.argument<String>("password")
+                        val content = call.argument<String>("content")
+                        if (password == null || content == null) {
+                            result.error("bad_args", "password/content required", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread {
+                            try {
+                                val encrypted = AuthBackupCrypto.encrypt(
+                                    password,
+                                    content.toByteArray(Charsets.UTF_8),
+                                )
+                                runOnUiThread { result.success(encrypted) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("encrypt_failed", e.message, null) }
+                            }
+                        }.start()
+                    }
+                    "decrypt" -> {
+                        val password = call.argument<String>("password")
+                        val content = call.argument<String>("content")
+                        if (password == null || content == null) {
+                            result.error("bad_args", "password/content required", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread {
+                            try {
+                                val plain = String(
+                                    AuthBackupCrypto.decrypt(password, content),
+                                    Charsets.UTF_8,
+                                )
+                                runOnUiThread { result.success(plain) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("decrypt_failed", e.message, null) }
+                            }
+                        }.start()
+                    }
+                    "saveToDownloads" -> {
+                        val name = call.argument<String>("name")
+                        val content = call.argument<String>("content")
+                        if (name == null || content == null) {
+                            result.error("bad_args", "name/content required", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread {
+                            try {
+                                saveToDownloads(name, content)
+                                runOnUiThread { result.success(name) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("save_failed", e.message, null) }
+                            }
+                        }.start()
+                    }
+                    "pickBackupFile" -> {
+                        if (pendingBackupFileResult != null) {
+                            result.error("busy", "file picker already running", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            pendingBackupFileResult = result
+                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = "*/*"
+                                putExtra(
+                                    Intent.EXTRA_MIME_TYPES,
+                                    arrayOf("application/json", "application/octet-stream", "text/plain", "*/*"),
+                                )
+                            }
+                            startActivityForResult(intent, REQUEST_BACKUP_FILE)
+                        } catch (e: Exception) {
+                            pendingBackupFileResult = null
+                            result.error("pick_failed", e.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SYSTEM_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "setAppIconVariant" -> {
+                        val variant = call.argument<Int>("variant") ?: 0
+                        setAppIconVariant(if (variant == 1) 1 else 0)
+                        result.success(null)
+                    }
+                    "systemAccentColor" -> {
+                        val id = resources.getIdentifier(
+                            "system_accent1_500", "color", "android"
+                        )
+                        val color = if (id != 0) {
+                            resources.getColor(id, theme)
+                        } else {
+                            0xFF415F91.toInt()
+                        }
+                        result.success(color)
+                    }
                     "openUrl" -> {
                         val url = call.argument<String>("url")
                         if (url == null) {
@@ -143,6 +247,71 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_BACKUP_FILE) return
+        val pending = pendingBackupFileResult
+        pendingBackupFileResult = null
+        if (resultCode != RESULT_OK || data?.data == null) {
+            pending?.success(null)
+            return
+        }
+        try {
+            val uri = data.data!!
+            val name = contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+            } ?: "auth_backup.json"
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: throw IllegalStateException("无法读取文件")
+            if (bytes.size > 20 * 1024 * 1024) {
+                throw IllegalStateException("备份文件过大")
+            }
+            pending?.success(mapOf("name" to name, "content" to String(bytes, Charsets.UTF_8)))
+        } catch (e: Exception) {
+            pending?.error("read_failed", e.message, null)
+        }
+    }
+
+    private fun saveToDownloads(name: String, content: String) {
+        val bytes = content.toByteArray(Charsets.UTF_8)
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            }
+            val uri = contentResolver.insert(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                values,
+            ) ?: throw IllegalStateException("无法创建下载文件")
+            contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                ?: throw IllegalStateException("无法写入下载文件")
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (!dir.exists() && !dir.mkdirs()) throw IllegalStateException("无法创建下载目录")
+            File(dir, name).writeBytes(bytes)
+        }
+    }
+
+    private fun setAppIconVariant(variant: Int) {
+        val classic = ComponentName(packageName, "$packageName.MainActivity")
+        val alternate = ComponentName(packageName, "$packageName.MainActivityIcon2")
+        val enabled = if (variant == 1) alternate else classic
+        val disabled = if (variant == 1) classic else alternate
+        packageManager.setComponentEnabledSetting(
+            disabled,
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.DONT_KILL_APP,
+        )
+        packageManager.setComponentEnabledSetting(
+            enabled,
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            PackageManager.DONT_KILL_APP,
+        )
     }
 
     override fun onRequestPermissionsResult(
@@ -261,8 +430,10 @@ class MainActivity : FlutterActivity() {
         private const val COOKIE_CHANNEL = "yunx/webview_cookie"
         private const val SYSTEM_CHANNEL = "yunx/system"
         private const val PERMISSION_CHANNEL = "yunx/permissions"
+        private const val AUTH_BACKUP_CHANNEL = "yunx/auth_backup"
         private const val REQUEST_NOTIFICATIONS = 4101
         private const val REQUEST_STORAGE = 4102
+        private const val REQUEST_BACKUP_FILE = 4201
         private const val PREFIX = "yunx:v1"
         private const val KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "yunx.account.credentials.v1"

@@ -12,6 +12,7 @@ import '../../app/theme/app_shapes.dart';
 import '../../data/settings/app_settings.dart';
 import '../../data/network/quark_models.dart';
 import '../../features/preview/preview_kind.dart';
+import '../file_name_text.dart';
 import '../format.dart';
 
 /// 列表行行首：有缩略图就画小图，否则画文件夹/文件图标（对应原版 FileLeadingIcon）。
@@ -144,10 +145,8 @@ class CloudFileRow extends StatelessWidget {
           title: Row(
             children: [
               Flexible(
-                child: Text(
+                child: FileNameText(
                   file.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyLarge,
                 ),
               ),

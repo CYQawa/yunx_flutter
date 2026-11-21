@@ -6,6 +6,10 @@
  * 详见项目根目录 LICENSE。
  */
 
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../db/app_database.dart';
@@ -19,15 +23,37 @@ class AppSettings extends ChangeNotifier {
 
   static const cloudThumbnailsKey = 'cloud_thumbnails';
   static const onboardingShownKey = 'onboarding_shown';
+  static const darkModeKey = 'dark_mode';
+  static const themeColorModeKey = 'theme_color_mode';
+  static const themeSeedColorKey = 'theme_seed_color';
+  static const fileNameMultiLineKey = 'file_name_multi_line';
+  static const appIconVariantKey = 'app_icon_variant';
+  static const clipboardSuggestEnabledKey = 'clipboard_suggest_enabled';
 
   final AppDatabase _db;
 
   bool _cloudThumbnails = true;
   bool _onboardingShown = false;
+  int _darkMode = 0;
+  int _themeColorMode = 0;
+  int _themeSeedColor = 0xFF415F91;
+  bool _fileNameMultiLine = false;
+  int _appIconVariant = 0;
+  bool _clipboardSuggestEnabled = true;
+  int _systemSeedColor = 0;
   bool _loaded = false;
 
   bool get cloudThumbnails => _cloudThumbnails;
   bool get onboardingShown => _onboardingShown;
+  int get darkMode => _darkMode;
+  int get themeColorMode => _themeColorMode;
+  int get themeSeedColor => _themeSeedColor;
+  bool get fileNameMultiLine => _fileNameMultiLine;
+  int get appIconVariant => _appIconVariant;
+  bool get clipboardSuggestEnabled => _clipboardSuggestEnabled;
+
+  /// Android 12+ 系统壁纸取色；0 表示不可用。
+  int get systemSeedColor => _systemSeedColor;
   bool get loaded => _loaded;
 
   Future<void> load() async {
@@ -38,11 +64,36 @@ class AppSettings extends ChangeNotifier {
       };
       _cloudThumbnails = values[cloudThumbnailsKey] != 'false';
       _onboardingShown = values[onboardingShownKey] == 'true';
+      _darkMode = int.tryParse(values[darkModeKey] ?? '') ?? 0;
+      _themeColorMode = int.tryParse(values[themeColorModeKey] ?? '') ?? 0;
+      _themeSeedColor =
+          int.tryParse(values[themeSeedColorKey] ?? '') ?? 0xFF415F91;
+      _fileNameMultiLine = values[fileNameMultiLineKey] == 'true';
+      _appIconVariant = int.tryParse(values[appIconVariantKey] ?? '') ?? 0;
+      _clipboardSuggestEnabled = values[clipboardSuggestEnabledKey] != 'false';
+      if (_darkMode < 0 || _darkMode > 2) _darkMode = 0;
+      if (_themeColorMode < 0 || _themeColorMode > 2) _themeColorMode = 0;
+      if (_appIconVariant != 0 && _appIconVariant != 1) _appIconVariant = 0;
     } catch (_) {
       // 设置读失败时保持默认值，不阻断启动
     }
     _loaded = true;
     notifyListeners();
+    unawaited(_loadSystemAccent());
+  }
+
+  Future<void> _loadSystemAccent() async {
+    if (Platform.environment['FLUTTER_TEST'] == 'true') return;
+    try {
+      final accent = await const MethodChannel('yunx/system')
+          .invokeMethod<int>('systemAccentColor');
+      if (accent != null && accent != _systemSeedColor) {
+        _systemSeedColor = accent;
+        notifyListeners();
+      }
+    } catch (_) {
+      _systemSeedColor = 0;
+    }
   }
 
   Future<void> setCloudThumbnails(bool value) async {
@@ -57,6 +108,53 @@ class AppSettings extends ChangeNotifier {
     _onboardingShown = value;
     notifyListeners();
     await _write(onboardingShownKey, value ? 'true' : 'false');
+  }
+
+  Future<void> setDarkMode(int value) async {
+    final next = value.clamp(0, 2).toInt();
+    if (_darkMode == next) return;
+    _darkMode = next;
+    notifyListeners();
+    await _write(darkModeKey, '$next');
+  }
+
+  Future<void> setThemeColorMode(int value) async {
+    final next = value.clamp(0, 2).toInt();
+    if (_themeColorMode == next) return;
+    _themeColorMode = next;
+    notifyListeners();
+    await _write(themeColorModeKey, '$next');
+  }
+
+  Future<void> setThemeSeedColor(int value) async {
+    if (_themeSeedColor == value) return;
+    _themeSeedColor = value;
+    _themeColorMode = 2;
+    notifyListeners();
+    await _write(themeSeedColorKey, '$value');
+    await _write(themeColorModeKey, '2');
+  }
+
+  Future<void> setFileNameMultiLine(bool value) async {
+    if (_fileNameMultiLine == value) return;
+    _fileNameMultiLine = value;
+    notifyListeners();
+    await _write(fileNameMultiLineKey, value ? 'true' : 'false');
+  }
+
+  Future<void> setAppIconVariant(int value) async {
+    final next = value == 1 ? 1 : 0;
+    if (_appIconVariant == next) return;
+    _appIconVariant = next;
+    notifyListeners();
+    await _write(appIconVariantKey, '$next');
+  }
+
+  Future<void> setClipboardSuggestEnabled(bool value) async {
+    if (_clipboardSuggestEnabled == value) return;
+    _clipboardSuggestEnabled = value;
+    notifyListeners();
+    await _write(clipboardSuggestEnabledKey, value ? 'true' : 'false');
   }
 
   Future<void> _write(String key, String value) async {

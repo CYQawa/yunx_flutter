@@ -14,20 +14,27 @@ import '../../app/navigation/app_top_bar.dart';
 import '../../app/navigation/main_tab.dart';
 import '../../app/theme/app_shapes.dart';
 import '../../core/constants.dart';
+import '../../data/auth/account_repository.dart';
+import '../../data/backup/auth_backup_service.dart';
+import '../../data/system/open_url.dart';
 import '../../data/settings/app_settings.dart';
 import '../../ui/coming_soon.dart';
 import '../../ui/section_label.dart';
+import '../../ui/snackbar.dart';
+import 'about_page.dart';
+import 'auth_backup_dialogs.dart';
+import 'theme_page.dart';
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key});
+  const SettingsPage({super.key, this.repository});
+
+  final AccountRepository? repository;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  bool _clipboardDetect = true;
-
   @override
   Widget build(BuildContext context) {
     final settings = AppSettingsScope.maybeOf(context);
@@ -48,7 +55,13 @@ class _SettingsPageState extends State<SettingsPage> {
         _Item(icon: Icons.tune, title: '下载设置'),
       ]),
       _Group('外观', [
-        _Item(icon: Icons.brightness_6_outlined, title: '主题', value: '跟随系统'),
+        _Item(
+          icon: Icons.palette_outlined,
+          title: '主题与外观',
+          subtitle: '主题色、动态色彩与深色模式',
+          onTap: () => Navigator.of(context)
+              .push(MaterialPageRoute<void>(builder: (_) => const ThemePage())),
+        ),
         _Item(icon: Icons.translate, title: '语言', value: '简体中文'),
       ]),
       _Group('通用', [
@@ -66,35 +79,48 @@ class _SettingsPageState extends State<SettingsPage> {
         _Item(
           icon: Icons.content_paste_outlined,
           title: '自动识别剪贴板',
-          subtitle: '复制链接后回到应用自动提示解析',
-          switchValue: _clipboardDetect,
-          onSwitch: (v) => setState(() => _clipboardDetect = v),
+          subtitle: (settings?.clipboardSuggestEnabled ?? true)
+              ? '复制分享链接后自动提示解析'
+              : '已关闭，应用不再读取剪贴板',
+          switchValue: settings?.clipboardSuggestEnabled ?? true,
+          onSwitch: settings == null
+              ? null
+              : (v) => unawaited(settings.setClipboardSuggestEnabled(v)),
         ),
         _Item(icon: Icons.system_update_alt, title: '检查更新'),
         _Item(icon: Icons.wifi_outlined, title: '网络与更新'),
         _Item(icon: Icons.article_outlined, title: '导出日志'),
       ]),
       _Group('认证备份', [
-        _Item(icon: Icons.upload_file_outlined, title: '导出授权'),
-        _Item(icon: Icons.download_outlined, title: '导入授权'),
+        _Item(
+          icon: Icons.upload_file_outlined,
+          title: '导出认证信息',
+          subtitle: '使用至少 8 位口令加密网盘与视频平台的 Cookie/JWT 后导出',
+          onTap: _exportAuth,
+        ),
+        _Item(
+          icon: Icons.download_outlined,
+          title: '导入认证信息',
+          subtitle: '选择加密或明文的认证备份文件，恢复网盘与视频平台登录',
+          onTap: _importAuth,
+        ),
       ]),
       _Group('链接唤起', [_Item(icon: Icons.link_outlined, title: '链接打开')]),
       _Group('关于', [
         _Item(
           icon: Icons.info_outline,
           title: '关于云析',
-          value: '${AppInfo.version} (${AppInfo.buildNumber})',
-        ),
-        _Item(
-          icon: Icons.slideshow_outlined,
-          title: '重新预览欢迎界面',
-          onTap: settings == null
-              ? null
-              : () => unawaited(settings.setOnboardingShown(false)),
+          subtitle: '版本信息、支持平台与技术说明',
+          onTap: () => Navigator.of(context)
+              .push(MaterialPageRoute<void>(builder: (_) => const AboutPage())),
         ),
         _Item(icon: Icons.favorite_border, title: '支持开发者'),
-        _Item(icon: Icons.forum_outlined, title: 'QQ 群', value: '635207650'),
-        _Item(icon: Icons.code, title: 'GitHub 仓库'),
+        _Item(icon: Icons.forum_outlined, title: 'QQ 交流群', value: '635207650'),
+        _Item(
+          icon: Icons.code,
+          title: 'GitHub 仓库',
+          onTap: () => openExternalUrl('https://github.com/CYQawa/YunX'),
+        ),
       ]),
     ];
 
@@ -123,6 +149,54 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ],
     );
+  }
+
+  AuthBackupService? get _backup {
+    final repository = widget.repository;
+    return repository == null ? null : AuthBackupService(repository);
+  }
+
+  Future<void> _exportAuth() async {
+    final service = _backup;
+    if (service == null) {
+      showComingSoon(context, '导出认证信息');
+      return;
+    }
+    final result = await showExportAuthDialog(context, service);
+    if (!mounted || result == null) return;
+    showYunxSnackBar(context, result.error ?? '已加密导出到下载目录');
+  }
+
+  Future<void> _importAuth() async {
+    final service = _backup;
+    if (service == null) {
+      showComingSoon(context, '导入认证信息');
+      return;
+    }
+    try {
+      final file = await service.pickFile();
+      if (!mounted || file == null) return;
+      String? password;
+      if (AuthBackupService.isEncrypted(file.content)) {
+        password = await showImportPasswordDialog(context);
+        if (!mounted || password == null) return;
+      }
+      final count = await service.restore(
+        content: file.content,
+        password: password,
+      );
+      if (!mounted) return;
+      showYunxSnackBar(context, '已恢复 $count 个平台的认证信息');
+    } on AuthBackupException catch (e) {
+      if (!mounted) return;
+      showYunxSnackBar(
+        context,
+        e.message == '密码错误，解密失败' ? e.message : '导入失败：${e.message}',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      showYunxSnackBar(context, '导入失败：$e');
+    }
   }
 }
 

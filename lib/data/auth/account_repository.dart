@@ -175,6 +175,7 @@ class AccountRepository {
     required String nickname,
     required CredentialKind kind,
     required Map<String, String> credential,
+    int? updatedAt,
   }) async {
     await _db.transaction(() async {
       final existing = await (_db.select(_db.accounts)
@@ -193,7 +194,7 @@ class AccountRepository {
               credentialKind: kind.name,
               credential: jsonEncode(credential),
               status: const Value('active'),
-              updatedAt: DateTime.now().millisecondsSinceEpoch,
+              updatedAt: updatedAt ?? DateTime.now().millisecondsSinceEpoch,
             ),
           );
     });

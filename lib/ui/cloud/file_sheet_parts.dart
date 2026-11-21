@@ -9,6 +9,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/network/quark_models.dart';
+import '../file_name_text.dart';
 import 'cloud_widgets.dart';
 
 /// 文件操作弹窗顶部：文件图标、名称、类型（对齐 Kotlin `FileSheetHeader`）。
@@ -28,10 +29,8 @@ class CloudFileSheetHeader extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              FileNameText(
                 file.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w500,
                 ),

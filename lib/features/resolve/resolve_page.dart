@@ -6,12 +6,14 @@
  * 详见项目根目录 LICENSE。
  */
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/navigation/app_top_bar.dart';
 import '../../app/navigation/main_tab.dart';
 import '../../app/theme/app_shapes.dart';
 import '../../data/auth/account_repository.dart';
+import '../../data/settings/app_settings.dart';
 import '../../data/auth/bookmark_repository.dart';
 import '../bookmarks/bookmarks_page.dart';
 import '../../data/cloud/drive_providers.dart';
@@ -20,7 +22,11 @@ import 'share_detail_page.dart';
 import '../../ui/section_label.dart';
 
 class ResolvePage extends StatefulWidget {
-  const ResolvePage({super.key, required this.repository, required this.bookmarks});
+  const ResolvePage({
+    super.key,
+    required this.repository,
+    required this.bookmarks,
+  });
 
   final AccountRepository repository;
   final BookmarkRepository bookmarks;
@@ -29,14 +35,88 @@ class ResolvePage extends StatefulWidget {
   State<ResolvePage> createState() => _ResolvePageState();
 }
 
-class _ResolvePageState extends State<ResolvePage> {
+class _ResolvePageState extends State<ResolvePage> with WidgetsBindingObserver {
   final _linkController = TextEditingController();
   final _pwdController = TextEditingController();
   ParsedShare? _parsed;
   late Future<List<Bookmark>> _homeFuture = widget.bookmarks.homePinned();
+  String? _clipboardText;
+  String? _suggestionText;
+  String? _ignoredText;
+  bool _clipboardScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _checkClipboard();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled =
+        AppSettingsScope.maybeOf(context)?.clipboardSuggestEnabled ?? true;
+    if (!enabled) {
+      _suggestionText = null;
+      _clipboardText = null;
+      _clipboardScheduled = false;
+    } else if (!_clipboardScheduled) {
+      _clipboardScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _checkClipboard();
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkClipboard();
+  }
+
+  Future<void> _checkClipboard() async {
+    if (!mounted) return;
+    final settings = AppSettingsScope.maybeOf(context);
+    if (settings != null && !settings.clipboardSuggestEnabled) return;
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = data?.text?.trim() ?? '';
+      if (!mounted) return;
+      if (text.isEmpty) return;
+      if (text == _clipboardText) return;
+      _clipboardText = text;
+      final parsed = ShareLinkParser.parse(text);
+      if (parsed == null) {
+        if (_suggestionText != null) setState(() => _suggestionText = null);
+        return;
+      }
+      if (text == _ignoredText || text == _linkController.text.trim()) return;
+      setState(() => _suggestionText = text);
+    } catch (_) {
+      // 剪贴板被系统限制时静默失败，不影响手动输入。
+    }
+  }
+
+  void _applyClipboardSuggestion() {
+    final text = _suggestionText;
+    if (text == null) return;
+    _linkController.text = text;
+    _pwdController.clear();
+    _onLinkChanged(text);
+    setState(() => _suggestionText = null);
+    _onResolve();
+  }
+
+  void _ignoreClipboardSuggestion() {
+    _ignoredText = _suggestionText;
+    setState(() => _suggestionText = null);
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _linkController.dispose();
     _pwdController.dispose();
     super.dispose();
@@ -130,6 +210,24 @@ class _ResolvePageState extends State<ResolvePage> {
             ),
           ],
         ),
+        SliverToBoxAdapter(
+          child: AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeInOutCubic,
+            child: _suggestionText == null
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: _ClipboardSuggestionCard(
+                      platform: ShareLinkParser.parse(_suggestionText!)!
+                          .platform
+                          .displayName,
+                      onIgnore: _ignoreClipboardSuggestion,
+                      onPaste: _applyClipboardSuggestion,
+                    ),
+                  ),
+          ),
+        ),
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
           sliver: SliverList.list(
@@ -207,9 +305,7 @@ class _ResolvePageState extends State<ResolvePage> {
                     return Card(
                       elevation: 0,
                       color: theme.colorScheme.surfaceContainerLow,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: shapes.large,
-                      ),
+                      shape: RoundedRectangleBorder(borderRadius: shapes.large),
                       child: Padding(
                         padding: const EdgeInsets.all(20),
                         child: Column(
@@ -220,10 +316,7 @@ class _ResolvePageState extends State<ResolvePage> {
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
                             const SizedBox(height: 8),
-                            Text(
-                              '还没有快捷方式',
-                              style: theme.textTheme.titleSmall,
-                            ),
+                            Text('还没有快捷方式', style: theme.textTheme.titleSmall),
                             const SizedBox(height: 4),
                             Text(
                               '把常看的分享链接添加到主页，下次一键直达',
@@ -260,8 +353,7 @@ class _ResolvePageState extends State<ResolvePage> {
                               child: Padding(
                                 padding: const EdgeInsets.all(10),
                                 child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.start,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Icon(
                                       Icons.bookmark,
@@ -295,6 +387,69 @@ class _ResolvePageState extends State<ResolvePage> {
 }
 
 /// 输入框下方的识别结果提示。
+class _ClipboardSuggestionCard extends StatelessWidget {
+  const _ClipboardSuggestionCard({
+    required this.platform,
+    required this.onIgnore,
+    required this.onPaste,
+  });
+
+  final String platform;
+  final VoidCallback onIgnore;
+  final VoidCallback onPaste;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: scheme.primaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.content_paste_go, color: scheme.onPrimaryContainer),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '检测到 $platform 分享链接',
+                    style: Theme.of(context).textTheme.titleSmall
+                        ?.copyWith(color: scheme.onPrimaryContainer),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '是否粘贴到解析框并开始解析？',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: scheme.onPrimaryContainer.withValues(alpha: 0.8),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(onPressed: onIgnore, child: const Text('忽略')),
+                      const SizedBox(width: 4),
+                      FilledButton.tonal(
+                        onPressed: onPaste,
+                        child: const Text('粘贴并解析'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _ParsedHint extends StatelessWidget {
   const _ParsedHint({required this.parsed});
 

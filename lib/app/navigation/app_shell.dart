@@ -45,7 +45,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     ResolvePage(repository: widget.repository, bookmarks: _bookmarks),
     DrivePage(repository: widget.repository),
     const DownloadPage(),
-    const SettingsPage(),
+    SettingsPage(repository: widget.repository),
   ];
 
   late final XunleiTokenService _xunleiTokens = XunleiTokenService(

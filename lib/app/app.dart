@@ -39,28 +39,51 @@ class _YunXAppState extends State<YunXApp> {
     unawaited(_settings.load());
   }
 
+  ThemeMode get _themeMode => switch (_settings.darkMode) {
+    1 => ThemeMode.light,
+    2 => ThemeMode.dark,
+    _ => ThemeMode.system,
+  };
+
+  Color? get _seedColor {
+    if (_settings.themeColorMode == 2) return Color(_settings.themeSeedColor);
+    if (_settings.themeColorMode == 0 && _settings.systemSeedColor != 0) {
+      return Color(_settings.systemSeedColor);
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     return AppSettingsScope(
       settings: _settings,
-      child: MaterialApp(
-        title: AppInfo.displayName,
-        debugShowCheckedModeBanner: false,
-        theme: buildTheme(brightness: Brightness.light),
-        darkTheme: buildTheme(brightness: Brightness.dark),
-        themeMode: ThemeMode.system,
-        builder: (context, child) {
-          if (!MediaQuery.highContrastOf(context)) return child!;
-          // 系统开启高对比度时切到高对比方案
-          return Theme(
-            data: buildTheme(
-              brightness: Theme.of(context).brightness,
-              contrast: AppContrast.high,
+      child: AnimatedBuilder(
+        animation: _settings,
+        builder: (context, _) {
+          return MaterialApp(
+            title: AppInfo.displayName,
+            debugShowCheckedModeBanner: false,
+            theme: buildTheme(brightness: Brightness.light, seed: _seedColor),
+            darkTheme: buildTheme(
+              brightness: Brightness.dark,
+              seed: _seedColor,
             ),
-            child: child!,
+            themeMode: _themeMode,
+            builder: (context, child) {
+              if (!MediaQuery.highContrastOf(context)) return child!;
+              // 系统开启高对比度时切到高对比方案
+              return Theme(
+                data: buildTheme(
+                  brightness: Theme.of(context).brightness,
+                  contrast: AppContrast.high,
+                  seed: _seedColor,
+                ),
+                child: child!,
+              );
+            },
+            home: _RootGate(repository: widget.repository, settings: _settings),
           );
         },
-        home: _RootGate(repository: widget.repository, settings: _settings),
       ),
     );
   }
