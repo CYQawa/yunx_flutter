@@ -61,6 +61,21 @@ android {
         abortOnError = false
     }
 
+    // 测试构建只出 arm64：部分插件（如 jni/sqlite3）会自带 armeabi-v7a/x86_64，
+    // Flutter 的 target-platform 只能裁掉引擎侧产物，这里再把插件 so 一并排除。
+    // 只在 CI 传入 -PyunxArm64Only=true 时生效，正常发布包仍保留多 ABI。
+    packaging {
+        jniLibs {
+            if (project.hasProperty("yunxArm64Only")) {
+                excludes += setOf(
+                    "lib/armeabi-v7a/**",
+                    "lib/x86/**",
+                    "lib/x86_64/**",
+                )
+            }
+        }
+    }
+
     buildTypes {
         debug {
             // 迁移期与原版共存
