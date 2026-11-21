@@ -219,4 +219,36 @@ void main() {
     expect(find.text('分享已创建'), findsOneWidget);
     expect(find.textContaining('https://example.com/s/1'), findsOneWidget);
   });
+  testWidgets('横屏矮屏移动：底部确认按钮始终可见可点', (tester) async {
+    tester.view.physicalSize = const Size(640, 360);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final provider = _FakeProvider();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CloudDrivePage(
+          provider: provider,
+          account: _account(),
+          platform: SharePlatform.quark,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await _openActions(tester);
+    await tester.ensureVisible(find.text('移动到'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('移动到'));
+    await tester.pumpAndSettle();
+
+    final confirm = find.widgetWithText(FilledButton, '移动到此处');
+    expect(confirm, findsOneWidget);
+    expect(tester.getBottomRight(confirm).dy, lessThanOrEqualTo(360));
+
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(provider.movedTo, '0');
+    expect(find.byType(BottomSheet), findsNothing);
+  });
 }

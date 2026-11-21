@@ -202,6 +202,16 @@ class CloudSheetStepBody extends StatelessWidget {
   }
 }
 
+/// 底部操作弹窗的最大高度（保留原有 82% 屏幕高度）。
+double cloudSheetMaxHeight(BuildContext context) =>
+    MediaQuery.sizeOf(context).height * 0.82;
+
+/// 文件夹选择步骤的固定高度：矮屏跟随弹窗上限，高屏最多 600dp。
+double cloudSheetPickerHeight(BuildContext context) {
+  final maxHeight = cloudSheetMaxHeight(context);
+  return maxHeight > 600 ? 600 : maxHeight;
+}
+
 /// 弹窗内联错误条。
 class CloudSheetInlineError extends StatelessWidget {
   const CloudSheetInlineError({super.key, required this.message});
@@ -219,9 +229,8 @@ class CloudSheetInlineError extends StatelessWidget {
       ),
       child: Text(
         message,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-          color: scheme.onErrorContainer,
-        ),
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: scheme.onErrorContainer),
       ),
     );
   }

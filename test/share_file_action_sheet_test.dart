@@ -18,6 +18,10 @@ import 'package:yunx/features/resolve/share_detail_page.dart';
 import 'package:yunx/ui/cloud/share_file_action_sheet.dart';
 
 class _FakeProvider extends DriveProvider {
+  _FakeProvider({this.cloudFiles});
+
+  final List<ShareFile>? cloudFiles;
+
   @override
   SharePlatform get platform => SharePlatform.quark;
 
@@ -74,6 +78,8 @@ class _FakeProvider extends DriveProvider {
     String dirFid = '0',
   }) async {
     if (dirFid != '0') return const [];
+    final files = cloudFiles;
+    if (files != null) return files;
     return const [
       ShareFile(
         fid: 'd1',
@@ -117,9 +123,15 @@ const _file = ShareFile(
 );
 
 class _Host extends StatefulWidget {
-  const _Host({required this.account, this.onSave, this.onLoginRequired});
+  const _Host({
+    required this.account,
+    this.provider,
+    this.onSave,
+    this.onLoginRequired,
+  });
 
   final Account? account;
+  final DriveProvider? provider;
   final Future<void> Function(String toDirFid)? onSave;
   final VoidCallback? onLoginRequired;
 
@@ -140,7 +152,7 @@ class _HostState extends State<_Host> {
               onPressed: () => showShareFileActionSheet(
                 context,
                 file: _file,
-                provider: _FakeProvider(),
+                provider: widget.provider ?? _FakeProvider(),
                 account: widget.account,
                 onDownload: () => setState(() => downloaded = true),
                 onDownloadFolder: () {},
@@ -161,10 +173,7 @@ void main() {
   testWidgets('分享弹窗只有下载/预览/转存，转存目录选择在原弹窗内', (tester) async {
     String? savedTo;
     await tester.pumpWidget(
-      _Host(
-        account: _account(),
-        onSave: (target) async => savedTo = target,
-      ),
+      _Host(account: _account(), onSave: (target) async => savedTo = target),
     );
 
     await tester.tap(find.text('打开'));
@@ -242,5 +251,55 @@ void main() {
     expect(find.text('转存'), findsOneWidget);
     expect(find.text('收藏分享'), findsNothing);
     expect(find.text('关闭'), findsNothing);
+  });
+  testWidgets('横屏矮屏转存：底栏固定可见，文件夹列表独立滚动', (tester) async {
+    tester.view.physicalSize = const Size(640, 360);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    String? savedTo;
+    final provider = _FakeProvider(
+      cloudFiles: [
+        for (var i = 1; i <= 12; i++)
+          ShareFile(
+            fid: 'd$i',
+            name: '目录 ${i.toString().padLeft(2, '0')}',
+            size: 0,
+            isDir: true,
+            fidToken: '',
+            updatedAt: '',
+          ),
+      ],
+    );
+    await tester.pumpWidget(
+      _Host(
+        account: _account(),
+        provider: provider,
+        onSave: (target) async => savedTo = target,
+      ),
+    );
+
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('转存'));
+    await tester.pumpAndSettle();
+
+    final confirm = find.widgetWithText(FilledButton, '转存到此目录（根目录）');
+    expect(confirm, findsOneWidget);
+    expect(tester.getBottomRight(confirm).dy, lessThanOrEqualTo(360));
+
+    await tester.scrollUntilVisible(
+      find.text('目录 12'),
+      120,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('目录 12'), findsOneWidget);
+    expect(confirm, findsOneWidget);
+
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(savedTo, '0');
+    expect(find.byType(BottomSheet), findsNothing);
   });
 }

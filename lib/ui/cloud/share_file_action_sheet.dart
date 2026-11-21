@@ -122,57 +122,66 @@ class _ShareFileActionSheetState extends State<_ShareFileActionSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final maxHeight = MediaQuery.sizeOf(context).height * 0.82;
+    final maxHeight = cloudSheetMaxHeight(context);
+    final pickerHeight = cloudSheetPickerHeight(context);
+    final isMenu = _step == _ShareActionStep.menu;
+    final Widget step;
+    if (isMenu) {
+      step = _MenuStep(
+        file: widget.file,
+        canSave: _canSave,
+        onDownload: widget.file.isDir
+            ? () => _act(widget.onDownloadFolder)
+            : () => _act(widget.onDownload),
+        onPreview: widget.onPreview == null
+            ? null
+            : () => _act(widget.onPreview!),
+        onSave: _openSave,
+      );
+    } else {
+      step = _SaveStep(
+        file: widget.file,
+        provider: widget.provider,
+        account: widget.account!,
+        busy: _busy,
+        error: _error,
+        onBack: () {
+          if (_busy) return;
+          setState(() {
+            _step = _ShareActionStep.menu;
+            _error = null;
+          });
+        },
+        onConfirm: _save,
+      );
+    }
+
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: maxHeight),
-      child: SingleChildScrollView(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: AnimatedSize(
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.topCenter,
+        child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 220),
-            switchInCurve: Curves.easeOut,
-            switchOutCurve: Curves.easeIn,
-            transitionBuilder: (child, animation) =>
-                FadeTransition(opacity: animation, child: child),
-            layoutBuilder: (current, previous) => Stack(
-              alignment: Alignment.topCenter,
-              children: [...previous, ?current],
-            ),
-            child: KeyedSubtree(
-              key: ValueKey(_step),
-              child: _step == _ShareActionStep.menu
-                  ? _MenuStep(
-                      file: widget.file,
-                      canSave: _canSave,
-                      onDownload: widget.file.isDir
-                          ? () => _act(widget.onDownloadFolder)
-                          : () => _act(widget.onDownload),
-                      onPreview: widget.onPreview == null
-                          ? null
-                          : () => _act(widget.onPreview!),
-                      onSave: _openSave,
-                    )
-                  : _SaveStep(
-                      file: widget.file,
-                      provider: widget.provider,
-                      account: widget.account!,
-                      busy: _busy,
-                      error: _error,
-                      onBack: () {
-                        if (_busy) return;
-                        setState(() {
-                          _step = _ShareActionStep.menu;
-                          _error = null;
-                        });
-                      },
-                      onConfirm: _save,
+          switchInCurve: Curves.easeOut,
+          switchOutCurve: Curves.easeIn,
+          transitionBuilder: (child, animation) =>
+              FadeTransition(opacity: animation, child: child),
+          layoutBuilder: (current, previous) => Stack(
+            alignment: Alignment.topCenter,
+            children: [...previous, ?current],
+          ),
+          child: KeyedSubtree(
+            key: ValueKey(_step),
+            child: isMenu
+                ? SingleChildScrollView(
+                    padding: EdgeInsets.only(
+                      bottom: MediaQuery.viewInsetsOf(context).bottom,
                     ),
-            ),
+                    child: step,
+                  )
+                : SizedBox(height: pickerHeight, child: step),
           ),
         ),
       ),
@@ -216,9 +225,7 @@ class _MenuStep extends StatelessWidget {
                 ? Icons.download_for_offline_outlined
                 : Icons.download_outlined,
             title: file.isDir ? '下载文件夹' : '下载',
-            subtitle: file.isDir
-                ? '递归下载整个文件夹，保持目录结构'
-                : '获取下载链接并保存到本机',
+            subtitle: file.isDir ? '递归下载整个文件夹，保持目录结构' : '获取下载链接并保存到本机',
             onTap: onDownload,
           ),
           if (onPreview != null)
@@ -331,7 +338,6 @@ class _SaveStepState extends State<_SaveStep> {
     final theme = Theme.of(context);
     final shapes = AppShapes.of(context);
     return Column(
-      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         CloudSheetStepHeader(
@@ -350,31 +356,28 @@ class _SaveStepState extends State<_SaveStep> {
           ),
         ),
         const SizedBox(height: 8),
-        SizedBox(
-          height: 280,
+        Expanded(
           child: _loading
               ? const Center(child: CircularProgressIndicator())
               : _loadError != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _loadError!,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.error,
-                          ),
+              ? SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _loadError!,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.error,
                         ),
-                        const SizedBox(height: 8),
-                        TextButton(
-                          onPressed: () => _load(_currentFid, _path),
-                          child: const Text('重试'),
-                        ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: () => _load(_currentFid, _path),
+                        child: const Text('重试'),
+                      ),
+                    ],
                   ),
                 )
               : ListView(
@@ -440,7 +443,7 @@ class _SaveStepState extends State<_SaveStep> {
                   ),
           ),
         ),
-        const SizedBox(height: 32),
+        const SizedBox(height: 16),
       ],
     );
   }
