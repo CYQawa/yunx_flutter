@@ -17,11 +17,10 @@ import '../../data/network/quark_models.dart';
 import '../../data/network/share_platform.dart';
 import '../../ui/cloud/cloud_widgets.dart';
 import '../../ui/cloud/download_link_views.dart';
-import '../../ui/format.dart';
+import '../../ui/cloud/share_file_action_sheet.dart';
 import '../../ui/snackbar.dart';
 import '../preview/preview_kind.dart';
 import '../preview/preview_page.dart';
-import '../../ui/cloud/cloud_folder_picker.dart';
 
 /// 分享详情页（所有网盘共用）：列文件、进文件夹、取直链。
 ///
@@ -417,41 +416,36 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
     }
   }
 
-  Future<void> _saveToCloud(ShareFile file) async {
+  Future<void> _openActions(ShareFile file) async {
     final provider = _provider;
     final session = _session;
     final account = widget.account;
-    if (provider == null ||
-        session == null ||
-        account == null ||
-        !provider.supportsShareSave) {
-      return;
-    }
-    final target = await Navigator.of(context).push<String>(
-      MaterialPageRoute(
-        builder: (_) => CloudFolderPickerPage(
-          provider: provider,
-          account: account,
-          title: '保存到网盘',
-        ),
+    if (provider == null || session == null) return;
+    final saved = await showShareFileActionSheet(
+      context,
+      file: file,
+      provider: provider,
+      account: account,
+      onDownload: () => _fetchLink(file),
+      onDownloadFolder: () => _fetchFolderLinks(file),
+      onPreview: !file.isDir && PreviewRules.canPreview(file.name)
+          ? () => _preview(file)
+          : null,
+      onSave: account == null
+          ? null
+          : (target) => provider.saveShareFile(
+                account: account,
+                session: session,
+                file: file,
+                toDirFid: target,
+              ),
+      onLoginRequired: () => showYunxSnackBar(
+        context,
+        '转存需要先登录${widget.platform.displayName}（未登录仅能浏览文件列表）',
       ),
     );
-    if (target == null) return;
-    setState(() => _batchProgress = '正在保存到网盘…');
-    try {
-      await provider.saveShareFile(
-        account: account,
-        session: session,
-        file: file,
-        toDirFid: target,
-      );
-      if (!mounted) return;
-      setState(() => _batchProgress = null);
+    if (saved == true && mounted) {
       showYunxSnackBar(context, '已保存到网盘');
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _batchProgress = null);
-      showYunxSnackBar(context, e.toString());
     }
   }
 
@@ -527,98 +521,6 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
     showYunxSnackBar(context, '已收藏到「$category」');
   }
 
-  Future<void> _openActions(ShareFile file) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: CloudFileLeading(file: file, size: 48),
-                title: Text(
-                  file.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  file.isDir ? '文件夹' : formatBytes(file.size),
-                ),
-              ),
-              const Divider(),
-              if (widget.bookmarks != null)
-                ListTile(
-                  leading: const Icon(Icons.bookmark_add_outlined),
-                  title: const Text('收藏分享'),
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    _addBookmark();
-                  },
-                ),
-              if (!file.isDir && PreviewRules.canPreview(file.name))
-                ListTile(
-                  leading: const Icon(Icons.visibility_outlined),
-                  title: const Text('在线预览'),
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    _preview(file);
-                  },
-                ),
-              if (widget.account != null)
-                if (_provider?.supportsShareSave ?? false)
-                  ListTile(
-                    leading: const Icon(Icons.save_alt),
-                    title: const Text('保存到网盘'),
-                    onTap: () {
-                      Navigator.of(sheetContext).pop();
-                      _saveToCloud(file);
-                    },
-                  )
-                else if (_provider?.shareSaveUnsupportedReason != null)
-                  ListTile(
-                    enabled: false,
-                    leading: const Icon(Icons.block),
-                    title: const Text('暂不支持转存'),
-                    subtitle: Text(_provider!.shareSaveUnsupportedReason!),
-                  ),
-              if (widget.account != null || (_provider?.supportsGuestDownload ?? false))
-                ListTile(
-                  leading: const Icon(Icons.link),
-                  title: const Text('获取下载直链'),
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    if (file.isDir) {
-                      _fetchFolderLinks(file);
-                    } else {
-                      _fetchLink(file);
-                    }
-                  },
-                )
-              else
-                ListTile(
-                  leading: Icon(
-                    Icons.lock_outline,
-                    color: Theme.of(sheetContext).colorScheme.onSurfaceVariant,
-                  ),
-                  title: const Text('登录后可下载 / 转存'),
-                  subtitle: const Text('请先在网盘页登录该账号'),
-                  onTap: () => Navigator.of(sheetContext).pop(),
-                ),
-              ListTile(
-                leading: const Icon(Icons.close),
-                title: const Text('关闭'),
-                onTap: () => Navigator.of(sheetContext).pop(),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -655,6 +557,12 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
                   ),
                 ]
               : [
+                  if (widget.bookmarks != null)
+                    IconButton(
+                      tooltip: '收藏',
+                      onPressed: _session == null ? null : _addBookmark,
+                      icon: const Icon(Icons.bookmark_add_outlined),
+                    ),
                   IconButton(
                     tooltip: _searchOpen ? '关闭搜索' : '搜索文件',
                     onPressed: () => setState(() => _searchOpen = !_searchOpen),
@@ -662,11 +570,6 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
                       Icons.search,
                       color: _searchOpen ? theme.colorScheme.primary : null,
                     ),
-                  ),
-                  IconButton(
-                    tooltip: '刷新',
-                    onPressed: _loading ? null : () => _loadRoot(refresh: true),
-                    icon: const Icon(Icons.refresh),
                   ),
                 ],
         ),
@@ -680,8 +583,7 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
                 bottom: 0,
                 child: _ShareSelectionBar(
                   count: _selected.length,
-                  canDownload: widget.account != null ||
-                      (_provider?.supportsGuestDownload ?? false),
+                  canDownload: true,
                   onDownload: _downloadSelected,
                 ),
               ),

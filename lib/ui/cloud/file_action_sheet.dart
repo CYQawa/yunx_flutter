@@ -16,6 +16,7 @@ import '../../data/auth/account_repository.dart';
 import '../../data/cloud/drive_provider.dart';
 import '../../data/network/quark_models.dart';
 import 'cloud_widgets.dart';
+import 'file_sheet_parts.dart';
 
 /// 网盘页文件操作底部弹窗：主菜单与移动/分享/重命名/删除二级页在同一个
 /// `ModalBottomSheet` 内切换，过渡与原版 Kotlin `FileActionSheet` 对齐。
@@ -348,14 +349,14 @@ class _MenuStep extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _FileSheetHeader(file: file),
+          CloudFileSheetHeader(file: file),
           const SizedBox(height: 16),
           Divider(
             height: 1,
             color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
           ),
           const SizedBox(height: 8),
-          _ActionItem(
+          CloudSheetActionItem(
             icon: file.isDir
                 ? Icons.download_for_offline_outlined
                 : Icons.download_outlined,
@@ -364,221 +365,40 @@ class _MenuStep extends StatelessWidget {
             onTap: onDownload,
           ),
           if (onPreview != null)
-            _ActionItem(
+            CloudSheetActionItem(
               icon: Icons.visibility_outlined,
               title: '在线预览',
               subtitle: '不下载，直接在应用内查看',
               onTap: onPreview!,
             ),
           if (onShare != null)
-            _ActionItem(
+            CloudSheetActionItem(
               icon: Icons.share_outlined,
               title: '分享',
               subtitle: '生成分享链接（可设提取码/有效期）',
               onTap: onShare!,
             ),
-          _ActionItem(
+          CloudSheetActionItem(
             icon: Icons.drive_file_move_outlined,
             title: '移动到',
             subtitle: '移动到网盘的其他目录',
             onTap: onMove,
           ),
-          _ActionItem(
+          CloudSheetActionItem(
             icon: Icons.edit_outlined,
             title: '重命名',
             subtitle: '修改文件名',
             onTap: onRename,
           ),
-          _ActionItem(
+          CloudSheetActionItem(
             icon: Icons.delete_outline,
             title: '删除',
             subtitle: '删除网盘文件',
-            tone: _ActionTone.error,
+            tone: CloudSheetActionTone.error,
             onTap: onDelete,
           ),
         ],
       ),
-    );
-  }
-}
-
-class _FileSheetHeader extends StatelessWidget {
-  const _FileSheetHeader({required this.file});
-
-  final ShareFile file;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Row(
-      children: [
-        CloudFileLeading(file: file, size: 40),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                file.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                file.isDir ? '文件夹' : '文件',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-enum _ActionTone { primary, error }
-
-class _ActionItem extends StatelessWidget {
-  const _ActionItem({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-    this.tone = _ActionTone.primary,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-  final _ActionTone tone;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final color = tone == _ActionTone.error
-        ? theme.colorScheme.error
-        : theme.colorScheme.primary;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-        child: Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, size: 20, color: color),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      fontWeight: FontWeight.w500,
-                      color: tone == _ActionTone.error ? color : null,
-                    ),
-                  ),
-                  const SizedBox(height: 1),
-                  Text(
-                    subtitle,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StepHeader extends StatelessWidget {
-  const _StepHeader({
-    required this.title,
-    required this.subtitle,
-    required this.onBack,
-    this.backEnabled = true,
-  });
-
-  final String title;
-  final String subtitle;
-  final VoidCallback onBack;
-  final bool backEnabled;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 24, 0),
-      child: Row(
-        children: [
-          IconButton(
-            onPressed: backEnabled ? onBack : null,
-            icon: const Icon(Icons.arrow_back),
-          ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StepBody extends StatelessWidget {
-  const _StepBody({required this.header, required this.children});
-
-  final Widget header;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        header,
-        SizedBox(height: 16),
-        ...children,
-        const SizedBox(height: 32),
-      ],
     );
   }
 }
@@ -691,7 +511,7 @@ class _MoveStepState extends State<_MoveStep> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _StepHeader(
+        CloudSheetStepHeader(
           title: '移动到',
           subtitle: widget.provider.platform.displayName,
           onBack: widget.onBack,
@@ -807,8 +627,8 @@ class _ShareStep extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final mode = provider.sharePasscodeMode;
-    return _StepBody(
-      header: _StepHeader(
+    return CloudSheetStepBody(
+      header: CloudSheetStepHeader(
         title: '创建分享',
         subtitle: file.name,
         onBack: onBack,
@@ -912,7 +732,7 @@ class _ShareStep extends StatelessWidget {
               ),
               if (error != null) ...[
                 const SizedBox(height: 12),
-                _InlineError(message: error!),
+                CloudSheetInlineError(message: error!),
               ],
               const SizedBox(height: 20),
               FilledButton(
@@ -1000,8 +820,8 @@ class _RenameStep extends StatelessWidget {
     final name = controller.text.trim();
     final nameError = _cloudNameError(name);
     final enabled = !busy && nameError == null && name != file.name;
-    return _StepBody(
-      header: _StepHeader(
+    return CloudSheetStepBody(
+      header: CloudSheetStepHeader(
         title: '重命名',
         subtitle: file.name,
         onBack: onBack,
@@ -1025,7 +845,7 @@ class _RenameStep extends StatelessWidget {
               ),
               if (error != null) ...[
                 const SizedBox(height: 12),
-                _InlineError(message: error!),
+                CloudSheetInlineError(message: error!),
               ],
               const SizedBox(height: 20),
               FilledButton(
@@ -1061,8 +881,8 @@ class _DeleteStep extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return _StepBody(
-      header: _StepHeader(
+    return CloudSheetStepBody(
+      header: CloudSheetStepHeader(
         title: '删除文件',
         subtitle: file.name,
         onBack: onBack,
@@ -1081,7 +901,7 @@ class _DeleteStep extends StatelessWidget {
               ),
               if (error != null) ...[
                 const SizedBox(height: 12),
-                _InlineError(message: error!),
+                CloudSheetInlineError(message: error!),
               ],
               const SizedBox(height: 20),
               FilledButton(
@@ -1105,29 +925,6 @@ class _DeleteStep extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _InlineError extends StatelessWidget {
-  const _InlineError({required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: scheme.errorContainer,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Text(
-        message,
-        style: Theme.of(context).textTheme.bodySmall
-            ?.copyWith(color: scheme.onErrorContainer),
-      ),
     );
   }
 }
