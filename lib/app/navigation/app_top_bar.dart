@@ -8,6 +8,8 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/announcements/announcement_controller.dart';
+import '../../features/announcements/announcement_list_page.dart';
 import '../../ui/coming_soon.dart';
 import 'main_tab.dart';
 
@@ -24,22 +26,38 @@ SliverAppBar buildTopBar({
     title: Text(tab.label),
     centerTitle: false,
     actions: [
-      _announcementButton(unreadAnnouncements),
+      Builder(
+        builder: (context) => _announcementButton(context, unreadAnnouncements),
+      ),
       ...actions,
     ],
   );
 }
 
-Widget _announcementButton(int unread) {
-  final button = Builder(
-    builder: (context) => IconButton(
+Widget _announcementButton(BuildContext context, int fallbackUnread) {
+  final controller = AnnouncementScope.maybeOf(context);
+  if (controller == null) {
+    final button = IconButton(
       icon: const Icon(Icons.campaign_outlined),
       tooltip: '公告',
       onPressed: () => showComingSoon(context, '公告'),
-    ),
+    );
+    return fallbackUnread <= 0
+        ? button
+        : Badge.count(count: fallbackUnread, child: button);
+  }
+
+  return AnimatedBuilder(
+    animation: controller,
+    builder: (context, _) {
+      final unread = controller.unreadCount;
+      final button = IconButton(
+        icon: const Icon(Icons.campaign_outlined),
+        tooltip: '公告',
+        onPressed: () =>
+            Navigator.of(context).push(AnnouncementListPage.route(controller)),
+      );
+      return unread <= 0 ? button : Badge.count(count: unread, child: button);
+    },
   );
-
-  if (unread <= 0) return button;
-
-  return Badge.count(count: unread, child: button);
 }

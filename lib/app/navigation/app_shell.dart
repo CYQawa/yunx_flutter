@@ -13,6 +13,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/auth/account_repository.dart';
 import '../../data/auth/bookmark_repository.dart';
 import '../../data/auth/xunlei_token_service.dart';
+import '../../features/announcements/announcement_controller.dart';
+import '../../features/announcements/announcement_detail_page.dart';
+import '../../features/announcements/announcement_popup.dart';
 import '../../features/download/download_page.dart';
 import '../../features/drive/drive_page.dart';
 import '../../features/resolve/resolve_page.dart';
@@ -34,8 +37,9 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
-  late final BookmarkRepository _bookmarks =
-      BookmarkRepository(widget.repository.database);
+  late final BookmarkRepository _bookmarks = BookmarkRepository(
+    widget.repository.database,
+  );
 
   late final List<Widget> _pages = [
     ResolvePage(repository: widget.repository, bookmarks: _bookmarks),
@@ -44,8 +48,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     const SettingsPage(),
   ];
 
-  late final XunleiTokenService _xunleiTokens =
-      XunleiTokenService(widget.repository);
+  late final XunleiTokenService _xunleiTokens = XunleiTokenService(
+    widget.repository,
+  );
+
+  late final AnnouncementController _announcements = AnnouncementController(
+    database: widget.repository.database,
+  );
+
+  bool _popupShowing = false;
 
   int _index = 0;
 
@@ -53,12 +64,37 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _announcements.addListener(_onAnnouncementsChanged);
+    unawaited(_announcements.start());
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _announcements.removeListener(_onAnnouncementsChanged);
+    _announcements.dispose();
     super.dispose();
+  }
+
+  /// 启动检查完成后，如果选中了未读公告，就弹一次启动弹窗。
+  /// 弹窗和详情都算已读；弹窗必须等当前帧结束再显示，避免在 build 期间弹路由。
+  void _onAnnouncementsChanged() {
+    final popup = _announcements.popup;
+    if (popup == null || _popupShowing || !mounted) return;
+    _popupShowing = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        _popupShowing = false;
+        return;
+      }
+      final openDetail = await showAnnouncementPopup(context, popup);
+      await _announcements.consumePopup();
+      if (openDetail && mounted) {
+        await Navigator.of(context)
+            .push(AnnouncementDetailPage.route(_announcements, popup));
+      }
+      _popupShowing = false;
+    });
   }
 
   @override
@@ -79,49 +115,52 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final useRail = _useRail(MediaQuery.sizeOf(context));
     final content = AppTabSwitcher(index: _index, children: _pages);
 
-    return Scaffold(
-      body: useRail
-          ? Row(
-              children: [
-                NavigationRail(
-                  selectedIndex: _index,
-                  onDestinationSelected: (i) => setState(() => _index = i),
-                  labelType: NavigationRailLabelType.selected,
-                  destinations: [
-                    for (final tab in MainTab.values)
-                      NavigationRailDestination(
-                        icon: Icon(tab.icon),
-                        selectedIcon: Icon(tab.selectedIcon),
-                        label: Text(tab.label),
-                      ),
-                  ],
-                ),
-                const VerticalDivider(width: 1),
-                Expanded(child: content),
-              ],
-            )
-          : content,
-      floatingActionButton: _index == MainTab.download.index
-          ? FloatingActionButton(
-              tooltip: '添加下载任务',
-              onPressed: () => showComingSoon(context, '添加下载任务'),
-              child: const Icon(Icons.add),
-            )
-          : null,
-      bottomNavigationBar: useRail
-          ? null
-          : NavigationBar(
-              selectedIndex: _index,
-              onDestinationSelected: (i) => setState(() => _index = i),
-              destinations: [
-                for (final tab in MainTab.values)
-                  NavigationDestination(
-                    icon: Icon(tab.icon),
-                    selectedIcon: Icon(tab.selectedIcon),
-                    label: tab.label,
+    return AnnouncementScope(
+      controller: _announcements,
+      child: Scaffold(
+        body: useRail
+            ? Row(
+                children: [
+                  NavigationRail(
+                    selectedIndex: _index,
+                    onDestinationSelected: (i) => setState(() => _index = i),
+                    labelType: NavigationRailLabelType.selected,
+                    destinations: [
+                      for (final tab in MainTab.values)
+                        NavigationRailDestination(
+                          icon: Icon(tab.icon),
+                          selectedIcon: Icon(tab.selectedIcon),
+                          label: Text(tab.label),
+                        ),
+                    ],
                   ),
-              ],
-            ),
+                  const VerticalDivider(width: 1),
+                  Expanded(child: content),
+                ],
+              )
+            : content,
+        floatingActionButton: _index == MainTab.download.index
+            ? FloatingActionButton(
+                tooltip: '添加下载任务',
+                onPressed: () => showComingSoon(context, '添加下载任务'),
+                child: const Icon(Icons.add),
+              )
+            : null,
+        bottomNavigationBar: useRail
+            ? null
+            : NavigationBar(
+                selectedIndex: _index,
+                onDestinationSelected: (i) => setState(() => _index = i),
+                destinations: [
+                  for (final tab in MainTab.values)
+                    NavigationDestination(
+                      icon: Icon(tab.icon),
+                      selectedIcon: Icon(tab.selectedIcon),
+                      label: tab.label,
+                    ),
+                ],
+              ),
+      ),
     );
   }
 }

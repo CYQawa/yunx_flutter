@@ -85,6 +85,13 @@ class _SettingsPageState extends State<SettingsPage> {
           title: '关于云析',
           value: '${AppInfo.version} (${AppInfo.buildNumber})',
         ),
+        _Item(
+          icon: Icons.slideshow_outlined,
+          title: '重新预览欢迎界面',
+          onTap: settings == null
+              ? null
+              : () => unawaited(settings.setOnboardingShown(false)),
+        ),
         _Item(icon: Icons.favorite_border, title: '支持开发者'),
         _Item(icon: Icons.forum_outlined, title: 'QQ 群', value: '635207650'),
         _Item(icon: Icons.code, title: 'GitHub 仓库'),
@@ -134,6 +141,7 @@ class _Item {
     this.value,
     this.switchValue,
     this.onSwitch,
+    this.onTap,
   });
 
   final IconData icon;
@@ -142,6 +150,7 @@ class _Item {
   final String? value;
   final bool? switchValue;
   final ValueChanged<bool>? onSwitch;
+  final VoidCallback? onTap;
 }
 
 class _GroupCard extends StatelessWidget {
@@ -189,9 +198,11 @@ class _ItemTile extends StatelessWidget {
     final toggle = item.switchValue;
 
     return InkWell(
-      onTap: toggle == null
-          ? () => showComingSoon(context, item.title)
-          : () => item.onSwitch?.call(!toggle),
+      onTap:
+          item.onTap ??
+          (toggle == null
+              ? () => showComingSoon(context, item.title)
+              : () => item.onSwitch?.call(!toggle)),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(

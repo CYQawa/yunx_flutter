@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/constants.dart';
 import '../data/auth/account_repository.dart';
 import '../data/settings/app_settings.dart';
+import '../features/onboarding/onboarding_page.dart';
 import 'navigation/app_shell.dart';
 import 'theme/app_theme.dart';
 
@@ -59,8 +60,43 @@ class _YunXAppState extends State<YunXApp> {
             child: child!,
           );
         },
-        home: AppShell(repository: widget.repository),
+        home: _RootGate(repository: widget.repository, settings: _settings),
       ),
+    );
+  }
+}
+
+/// 首启欢迎页与主界面之间的闸门。
+///
+/// 设置读取完成前不闪主界面；DB 中 onboarding_shown=true 后直接进 AppShell。
+/// 设置页“重新预览欢迎界面”把该值写回 false，这里会立即切回欢迎页。
+class _RootGate extends StatelessWidget {
+  const _RootGate({required this.repository, required this.settings});
+
+  final AccountRepository repository;
+  final AppSettings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: settings,
+      builder: (context, _) {
+        if (!settings.loaded) {
+          return ColoredBox(
+            color: Theme.of(context).colorScheme.surface,
+            child: const Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (!settings.onboardingShown) {
+          return OnboardingPage(
+            key: const ValueKey('onboarding'),
+            onFinish: () async {
+              await settings.setOnboardingShown(true);
+            },
+          );
+        }
+        return AppShell(repository: repository);
+      },
     );
   }
 }

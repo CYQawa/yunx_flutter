@@ -18,23 +18,26 @@ class AppSettings extends ChangeNotifier {
   AppSettings(this._db);
 
   static const cloudThumbnailsKey = 'cloud_thumbnails';
+  static const onboardingShownKey = 'onboarding_shown';
 
   final AppDatabase _db;
 
   bool _cloudThumbnails = true;
+  bool _onboardingShown = false;
   bool _loaded = false;
 
   bool get cloudThumbnails => _cloudThumbnails;
+  bool get onboardingShown => _onboardingShown;
   bool get loaded => _loaded;
 
   Future<void> load() async {
     try {
-      final row = await (_db.select(
-        _db.settings,
-      )..where((t) => t.key.equals(cloudThumbnailsKey))).getSingleOrNull();
-      if (row != null) {
-        _cloudThumbnails = row.value != 'false';
-      }
+      final rows = await _db.select(_db.settings).get();
+      final values = <String, String>{
+        for (final row in rows) row.key: row.value,
+      };
+      _cloudThumbnails = values[cloudThumbnailsKey] != 'false';
+      _onboardingShown = values[onboardingShownKey] == 'true';
     } catch (_) {
       // 设置读失败时保持默认值，不阻断启动
     }
@@ -46,14 +49,22 @@ class AppSettings extends ChangeNotifier {
     if (_cloudThumbnails == value) return;
     _cloudThumbnails = value;
     notifyListeners();
+    await _write(cloudThumbnailsKey, value ? 'true' : 'false');
+  }
+
+  Future<void> setOnboardingShown(bool value) async {
+    if (_onboardingShown == value) return;
+    _onboardingShown = value;
+    notifyListeners();
+    await _write(onboardingShownKey, value ? 'true' : 'false');
+  }
+
+  Future<void> _write(String key, String value) async {
     try {
       await _db
           .into(_db.settings)
           .insertOnConflictUpdate(
-            SettingsCompanion.insert(
-              key: cloudThumbnailsKey,
-              value: value ? 'true' : 'false',
-            ),
+            SettingsCompanion.insert(key: key, value: value),
           );
     } catch (_) {
       // 持久化失败时保持本次运行态设置，下次启动回落到旧值

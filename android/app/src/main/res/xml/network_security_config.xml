@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- 公告服务当前仍是 HTTP，仅放行这一个域；后端切 HTTPS 后删除本段。 -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">yunx.cyqawa.os.kg</domain>
+    </domain-config>
+</network-security-config>

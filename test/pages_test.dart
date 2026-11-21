@@ -12,6 +12,7 @@ import 'package:yunx/app/app.dart';
 import 'package:yunx/data/auth/account_repository.dart';
 import 'package:yunx/data/auth/bookmark_repository.dart';
 import 'package:yunx/data/db/app_database.dart';
+import 'package:yunx/data/settings/app_settings.dart';
 import 'package:yunx/app/navigation/app_shell.dart';
 import 'package:yunx/core/constants.dart';
 import 'package:yunx/features/download/download_page.dart';
@@ -28,14 +29,22 @@ final _repository = AccountRepository(_db);
 final _bookmarks = BookmarkRepository(_db);
 AccountRepository _repo() => _repository;
 
-void main() {
+Future<Widget> _app() async {
+  final settings = AppSettings(_repository.database);
+  await settings.load();
+  await settings.setOnboardingShown(true);
+  return YunXApp(repository: _repository, settings: settings);
+}
 
+void main() {
   testWidgets('解析页版式', (tester) async {
     tester.view.physicalSize = const Size(400, 1400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(_wrap(ResolvePage(repository: _repo(), bookmarks: _bookmarks)));
+    await tester.pumpWidget(
+      _wrap(ResolvePage(repository: _repo(), bookmarks: _bookmarks)),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('粘贴分享链接或口令，一键解析分享内容'), findsOneWidget);
@@ -50,7 +59,9 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(_wrap(ResolvePage(repository: _repo(), bookmarks: _bookmarks)));
+    await tester.pumpWidget(
+      _wrap(ResolvePage(repository: _repo(), bookmarks: _bookmarks)),
+    );
     await tester.pumpAndSettle();
 
     await tester.enterText(
@@ -124,7 +135,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(YunXApp(repository: _repo()));
+    await tester.pumpWidget(await _app());
     await tester.pumpAndSettle();
     expect(find.byType(FloatingActionButton), findsNothing);
 
