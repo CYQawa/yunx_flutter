@@ -14,9 +14,9 @@ import '../../app/theme/app_shapes.dart';
 import '../../data/announcement/announcement_models.dart';
 import '../../data/announcement/announcement_time.dart';
 import '../../ui/remote_image.dart';
+import '../../ui/transitions/yunx_open_container.dart';
 import 'announcement_controller.dart';
 import 'announcement_detail_page.dart';
-import 'announcement_transitions.dart';
 
 class AnnouncementListPage extends StatefulWidget {
   const AnnouncementListPage({super.key, required this.controller});
@@ -83,13 +83,6 @@ class _AnnouncementListPageState extends State<AnnouncementListPage> {
         .showSnackBar(SnackBar(content: Text('已将 $count 条公告标为已读')));
   }
 
-  void _open(Announcement item) {
-    unawaited(
-      Navigator.of(context)
-          .push(AnnouncementDetailPage.route(widget.controller, item)),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
@@ -134,15 +127,27 @@ class _AnnouncementListPageState extends State<AnnouncementListPage> {
                 if (index == items.length) {
                   return _buildFooter(context, controller);
                 }
+                final item = items[index];
+                final shape = AppShapes.of(context)
+                    .listGroup(index, items.length);
                 return Padding(
                   padding: EdgeInsets.only(
                     bottom: index == items.length - 1 ? 0 : 2,
                   ),
-                  child: _AnnouncementRow(
-                    item: items[index],
-                    unread: !controller.isRead(items[index].id),
-                    shape: AppShapes.of(context).listGroup(index, items.length),
-                    onTap: () => _open(items[index]),
+                  child: YunXOpenContainer<void>(
+                    closedColor: Colors.transparent,
+                    openColor: Theme.of(context).colorScheme.surface,
+                    closedShape: RoundedRectangleBorder(borderRadius: shape),
+                    closedBuilder: (context, open) => _AnnouncementRow(
+                      item: item,
+                      unread: !controller.isRead(item.id),
+                      shape: shape,
+                      onTap: open,
+                    ),
+                    openBuilder: (context, action) => AnnouncementDetailPage(
+                      controller: controller,
+                      summary: item,
+                    ),
                   ),
                 );
               },
@@ -264,85 +269,80 @@ class _AnnouncementRow extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final cover = item.coverImage;
-    return Hero(
-      tag: announcementHeroTag(item.id),
-      child: Card(
-        margin: EdgeInsets.zero,
-        elevation: 0,
-        color: scheme.surfaceContainerLow,
-        shape: RoundedRectangleBorder(borderRadius: shape),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (item.isPinned || unread)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          child: Row(
-                            children: [
-                              if (item.isPinned) const _PinnedChip(),
-                              if (item.isPinned && unread)
-                                const SizedBox(width: 8),
-                              if (unread)
-                                Container(
-                                  width: 7,
-                                  height: 7,
-                                  decoration: BoxDecoration(
-                                    color: scheme.error,
-                                    shape: BoxShape.circle,
-                                  ),
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      color: scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(borderRadius: shape),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (item.isPinned || unread)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          children: [
+                            if (item.isPinned) const _PinnedChip(),
+                            if (item.isPinned && unread)
+                              const SizedBox(width: 8),
+                            if (unread)
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  color: scheme.error,
+                                  shape: BoxShape.circle,
                                 ),
-                            ],
-                          ),
-                        ),
-                      Text(
-                        item.title.isEmpty ? '无标题公告' : item.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: unread
-                              ? FontWeight.w600
-                              : FontWeight.w400,
+                              ),
+                          ],
                         ),
                       ),
-                      if (item.summary.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          item.summary,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                            height: 1.45,
-                          ),
+                    Text(
+                      item.title.isEmpty ? '无标题公告' : item.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: unread ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                    if (item.summary.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        item.summary,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          height: 1.45,
                         ),
-                      ],
-                      const SizedBox(height: 8),
-                      _Metadata(item: item),
+                      ),
                     ],
+                    const SizedBox(height: 8),
+                    _Metadata(item: item),
+                  ],
+                ),
+              ),
+              if (cover != null && cover.isNotEmpty) ...[
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: 72,
+                  height: 72,
+                  child: RemoteImage(
+                    url: cover,
+                    borderRadius: BorderRadius.circular(10),
                   ),
                 ),
-                if (cover != null && cover.isNotEmpty) ...[
-                  const SizedBox(width: 12),
-                  SizedBox(
-                    width: 72,
-                    height: 72,
-                    child: RemoteImage(
-                      url: cover,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                ],
               ],
-            ),
+            ],
           ),
         ),
       ),

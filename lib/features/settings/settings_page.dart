@@ -21,6 +21,7 @@ import '../../data/settings/app_settings.dart';
 import '../../ui/coming_soon.dart';
 import '../../ui/section_label.dart';
 import '../../ui/snackbar.dart';
+import '../../ui/transitions/yunx_open_container.dart';
 import 'about_page.dart';
 import 'auth_backup_dialogs.dart';
 import 'theme_page.dart';
@@ -59,8 +60,7 @@ class _SettingsPageState extends State<SettingsPage> {
           icon: Icons.palette_outlined,
           title: '主题与外观',
           subtitle: '主题色、动态色彩与深色模式',
-          onTap: () => Navigator.of(context)
-              .push(MaterialPageRoute<void>(builder: (_) => const ThemePage())),
+          openPage: (context, close) => ThemePage(onClose: close),
         ),
         _Item(icon: Icons.translate, title: '语言', subtitle: '界面语言：简体中文'),
       ]),
@@ -111,8 +111,13 @@ class _SettingsPageState extends State<SettingsPage> {
           icon: Icons.info_outline,
           title: '关于云析',
           subtitle: '版本信息、支持平台与技术说明',
-          onTap: () => Navigator.of(context)
-              .push(MaterialPageRoute<void>(builder: (_) => const AboutPage())),
+          openPage: (context, close) => AboutPage(
+            onClose: close,
+            onPreviewOnboarding: () {
+              close();
+              unawaited(settings?.setOnboardingShown(false));
+            },
+          ),
         ),
         _Item(icon: Icons.favorite_border, title: '支持开发者'),
         _Item(icon: Icons.forum_outlined, title: 'QQ 交流群', value: '635207650'),
@@ -216,6 +221,7 @@ class _Item {
     this.switchValue,
     this.onSwitch,
     this.onTap,
+    this.openPage,
   });
 
   final IconData icon;
@@ -225,6 +231,7 @@ class _Item {
   final bool? switchValue;
   final ValueChanged<bool>? onSwitch;
   final VoidCallback? onTap;
+  final Widget Function(BuildContext context, VoidCallback close)? openPage;
 }
 
 class _GroupCard extends StatelessWidget {
@@ -246,7 +253,20 @@ class _GroupCard extends StatelessWidget {
       child: Column(
         children: [
           for (var i = 0; i < group.items.length; i++) ...[
-            _ItemTile(item: group.items[i]),
+            if (group.items[i].openPage != null)
+              YunXOpenContainer<void>(
+                closedColor: theme.colorScheme.surfaceContainerLow,
+                openColor: theme.colorScheme.surface,
+                closedShape: const RoundedRectangleBorder(),
+                closedBuilder: (context, open) => Material(
+                  type: MaterialType.transparency,
+                  child: _ItemTile(item: group.items[i], onTap: open),
+                ),
+                openBuilder: (context, action) =>
+                    group.items[i].openPage!(context, () => action()),
+              )
+            else
+              _ItemTile(item: group.items[i]),
             if (i != group.items.length - 1)
               Divider(
                 height: 1,
@@ -261,9 +281,10 @@ class _GroupCard extends StatelessWidget {
 }
 
 class _ItemTile extends StatelessWidget {
-  const _ItemTile({required this.item});
+  const _ItemTile({required this.item, this.onTap});
 
   final _Item item;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -273,6 +294,7 @@ class _ItemTile extends StatelessWidget {
 
     return InkWell(
       onTap:
+          onTap ??
           item.onTap ??
           (toggle == null
               ? () => showComingSoon(context, item.title)

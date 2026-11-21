@@ -18,8 +18,8 @@ import '../../data/announcement/announcement_models.dart';
 import '../../data/announcement/announcement_time.dart';
 import '../../data/system/open_url.dart';
 import '../../ui/remote_image.dart';
+import '../../ui/transitions/yunx_open_container.dart';
 import 'announcement_controller.dart';
-import 'announcement_transitions.dart';
 
 class AnnouncementDetailPage extends StatefulWidget {
   const AnnouncementDetailPage({
@@ -89,27 +89,6 @@ class _AnnouncementDetailPageState extends State<AnnouncementDetailPage> {
     }
   }
 
-  void _openImages(List<_GalleryImage> images, int index) {
-    unawaited(
-      Navigator.of(context).push(
-        PageRouteBuilder<void>(
-          opaque: false,
-          barrierColor: Colors.black,
-          transitionDuration: const Duration(milliseconds: 300),
-          reverseTransitionDuration: const Duration(milliseconds: 240),
-          pageBuilder: (context, animation, secondaryAnimation) =>
-              _AnnouncementImageViewer(
-                id: widget.summary.id,
-                images: images,
-                initialIndex: index,
-              ),
-          transitionsBuilder: (context, animation, secondaryAnimation, child) =>
-              FadeTransition(opacity: animation, child: child),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final item = _detail ?? widget.summary;
@@ -127,17 +106,9 @@ class _AnnouncementDetailPageState extends State<AnnouncementDetailPage> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
-          Hero(
-            tag: announcementHeroTag(item.id),
-            child: Material(
-              color: Theme.of(context).colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(16),
-              clipBehavior: Clip.antiAlias,
-              child: _DetailHeader(item: item),
-            ),
-          ),
+          _DetailHeader(item: item),
           const SizedBox(height: 18),
           if (_loading)
             const Padding(
@@ -194,11 +165,7 @@ class _AnnouncementDetailPageState extends State<AnnouncementDetailPage> {
               ),
             if (gallery.isNotEmpty) ...[
               const SizedBox(height: 18),
-              _Gallery(
-                id: item.id,
-                images: gallery,
-                onTap: (index) => _openImages(gallery, index),
-              ),
+              _Gallery(images: gallery),
             ],
             const SizedBox(height: 22),
             Divider(color: Theme.of(context).colorScheme.outlineVariant),
@@ -288,7 +255,7 @@ class _DetailHeader extends StatelessWidget {
     final scheme = theme.colorScheme;
     final effective = item.effectiveTime;
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -456,20 +423,25 @@ List<_GalleryImage> _galleryOf(Announcement item) {
 }
 
 class _Gallery extends StatelessWidget {
-  const _Gallery({required this.id, required this.images, required this.onTap});
+  const _Gallery({required this.images});
 
-  final String id;
   final List<_GalleryImage> images;
-  final ValueChanged<int> onTap;
+
+  Widget _viewer(int index) =>
+      _AnnouncementImageViewer(images: images, initialIndex: index);
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     if (images.length == 1) {
-      return GestureDetector(
-        onTap: () => onTap(0),
-        child: Hero(
-          tag: announcementImageTag(id, 0),
+      return YunXOpenContainer<void>(
+        closedColor: Colors.transparent,
+        openColor: Colors.black,
+        closedShape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
+        closedBuilder: (context, open) => GestureDetector(
+          onTap: open,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(14),
             child: RemoteImage(
@@ -479,6 +451,7 @@ class _Gallery extends StatelessWidget {
             ),
           ),
         ),
+        openBuilder: (context, action) => _viewer(0),
       );
     }
     return Column(
@@ -505,13 +478,17 @@ class _Gallery extends StatelessWidget {
             separatorBuilder: (context, index) => const SizedBox(width: 8),
             itemBuilder: (context, index) {
               final image = images[index];
-              return GestureDetector(
-                onTap: () => onTap(index),
-                child: Stack(
-                  children: [
-                    Hero(
-                      tag: announcementImageTag(id, index),
-                      child: SizedBox(
+              return YunXOpenContainer<void>(
+                closedColor: Colors.transparent,
+                openColor: Colors.black,
+                closedShape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                closedBuilder: (context, open) => GestureDetector(
+                  onTap: open,
+                  child: Stack(
+                    children: [
+                      SizedBox(
                         width: 132,
                         height: 132,
                         child: RemoteImage(
@@ -519,30 +496,31 @@ class _Gallery extends StatelessWidget {
                           borderRadius: BorderRadius.circular(12),
                         ),
                       ),
-                    ),
-                    if (image.isCover)
-                      Positioned(
-                        left: 6,
-                        top: 6,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.primary,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            '封面',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.onPrimary,
+                      if (image.isCover)
+                        Positioned(
+                          left: 6,
+                          top: 6,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.primary,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              '封面',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.onPrimary,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
+                openBuilder: (context, action) => _viewer(index),
               );
             },
           ),
@@ -554,12 +532,10 @@ class _Gallery extends StatelessWidget {
 
 class _AnnouncementImageViewer extends StatefulWidget {
   const _AnnouncementImageViewer({
-    required this.id,
     required this.images,
     required this.initialIndex,
   });
 
-  final String id;
   final List<_GalleryImage> images;
   final int initialIndex;
 
@@ -593,14 +569,11 @@ class _AnnouncementImageViewerState extends State<_AnnouncementImageViewer> {
             onPageChanged: (value) => setState(() => _index = value),
             itemBuilder: (context, index) {
               final image = widget.images[index];
-              return Hero(
-                tag: announcementImageTag(widget.id, index),
-                child: InteractiveViewer(
-                  minScale: 1,
-                  maxScale: 6,
-                  child: Center(
-                    child: RemoteImage(url: image.url, fit: BoxFit.contain),
-                  ),
+              return InteractiveViewer(
+                minScale: 1,
+                maxScale: 6,
+                child: Center(
+                  child: RemoteImage(url: image.url, fit: BoxFit.contain),
                 ),
               );
             },

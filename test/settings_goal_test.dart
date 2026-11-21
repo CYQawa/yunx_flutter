@@ -18,6 +18,7 @@ import 'package:yunx/data/db/app_database.dart';
 import 'package:yunx/data/settings/app_settings.dart';
 import 'package:yunx/features/resolve/resolve_page.dart';
 import 'package:yunx/features/settings/about_page.dart';
+import 'package:yunx/features/settings/settings_page.dart';
 import 'package:yunx/features/settings/theme_page.dart';
 import 'package:yunx/ui/file_name_text.dart';
 
@@ -49,6 +50,10 @@ void main() {
     await settings.setThemeSeedColor(0xFF123456);
     expect(settings.themeColorMode, 2);
 
+    await settings.setThemeColorMode(1);
+    await settings.setThemeSeedColor(0xFF123456);
+    expect(settings.themeColorMode, 2);
+
     final reloaded = AppSettings(db);
     await reloaded.load();
     expect(reloaded.darkMode, 2);
@@ -67,6 +72,9 @@ void main() {
     await tester.pumpWidget(_scope(settings, const ThemePage()));
     await tester.pumpAndSettle();
 
+    expect(find.text('默认蓝色'), findsNothing);
+    await tester.tap(find.text('主题色'));
+    await tester.pumpAndSettle();
     expect(find.text('默认蓝色'), findsOneWidget);
     await tester.tap(find.text('深色'));
     await tester.pump();
@@ -89,10 +97,52 @@ void main() {
 
     expect(find.text('关于云析'), findsOneWidget);
     expect(find.textContaining('YunX · v1.3.1 (15)'), findsOneWidget);
-    expect(find.text('网盘 (10)'), findsOneWidget);
-    expect(find.text('视频解析 (7)'), findsOneWidget);
+    expect(find.text('网盘'), findsOneWidget);
+    expect(find.text('视频解析'), findsOneWidget);
     await tester.scrollUntilVisible(find.textContaining('GNU AGPL-3.0'), 300);
     expect(find.textContaining('GNU AGPL-3.0'), findsOneWidget);
+  });
+
+  testWidgets('设置入口通过容器变换打开主题与关于页面', (tester) async {
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    final settings = AppSettings(db);
+    await settings.load();
+
+    await tester.pumpWidget(
+      _scope(settings, const MaterialApp(home: SettingsPage())),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('主题与外观'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('主题与外观'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(ThemePage), findsOneWidget);
+    expect(find.text('外观模式'), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(ThemePage), findsNothing);
+
+    await tester.scrollUntilVisible(
+      find.text('关于云析'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('关于云析'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(AboutPage), findsOneWidget);
+    expect(find.textContaining('YunX · v1.3.1 (15)'), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(AboutPage), findsNothing);
   });
 
   testWidgets('多行文件名设置会改变列表标题行数', (tester) async {

@@ -127,7 +127,7 @@ class AppSettings extends ChangeNotifier {
   }
 
   Future<void> setThemeSeedColor(int value) async {
-    if (_themeSeedColor == value) return;
+    if (_themeSeedColor == value && _themeColorMode == 2) return;
     _themeSeedColor = value;
     _themeColorMode = 2;
     notifyListeners();

@@ -1,5 +1,6 @@
 /*
  * YunX (云析) - A network drive share-link parser and high-speed downloader.
+ * Copyright (C) 2026 CYQawa
  *
  * 本文件以 GNU Affero General Public License v3.0 或更新版本授权。
  * 详见项目根目录 LICENSE。
@@ -10,6 +11,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/theme/app_shapes.dart';
 import '../../data/settings/app_settings.dart';
 import '../../data/system/permissions_client.dart';
 
@@ -28,7 +30,9 @@ const _presetColors = <(String, int)>[
 
 /// 主题与外观页，对应 Kotlin `ThemeScreen`。
 class ThemePage extends StatefulWidget {
-  const ThemePage({super.key});
+  const ThemePage({super.key, this.onClose});
+
+  final VoidCallback? onClose;
 
   @override
   State<ThemePage> createState() => _ThemePageState();
@@ -73,12 +77,19 @@ class _ThemePageState extends State<ThemePage> {
         : settings.themeColorMode;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('主题与外观')),
+      appBar: AppBar(
+        title: const Text('主题与外观'),
+        leading: widget.onClose == null
+            ? null
+            : BackButton(onPressed: widget.onClose),
+        backgroundColor: scheme.surface,
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
           const _SectionLabel('外观模式'),
           _ThemeCard(
+            color: scheme.surfaceContainer,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -109,6 +120,7 @@ class _ThemePageState extends State<ThemePage> {
           const SizedBox(height: 16),
           const _SectionLabel('文件名显示'),
           _ThemeCard(
+            color: scheme.surfaceContainer,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -144,42 +156,49 @@ class _ThemePageState extends State<ThemePage> {
             ),
           ),
           const SizedBox(height: 16),
-          const _SectionLabel('主题色'),
           _ThemeCard(
+            color: scheme.surfaceContainer,
             padding: EdgeInsets.zero,
             child: Column(
               children: [
                 InkWell(
-                  borderRadius: BorderRadius.circular(20),
                   onTap: () => setState(() => _colorExpanded = !_colorExpanded),
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Row(
                       children: [
                         Icon(Icons.palette_outlined, color: scheme.primary),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 16),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('主题色', style: theme.textTheme.titleMedium),
-                              const SizedBox(height: 2),
                               Text(
-                                switch (effectiveColorMode) {
-                                  0 => '动态色彩（跟随壁纸）',
-                                  2 => '自定义颜色',
-                                  _ => '默认蓝色',
-                                },
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: scheme.onSurfaceVariant,
+                                '主题色',
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.bold,
                                 ),
                               ),
+                              if (!_colorExpanded) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  switch (effectiveColorMode) {
+                                    0 => '动态色彩（跟随壁纸）',
+                                    2 => '自定义颜色',
+                                    _ => '默认蓝色',
+                                  },
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),
                         AnimatedRotation(
                           turns: _colorExpanded ? 0.5 : 0,
-                          duration: const Duration(milliseconds: 200),
+                          duration: const Duration(milliseconds: 300),
+                          curve: Curves.easeOutCubic,
                           child: Icon(
                             Icons.expand_more,
                             color: scheme.onSurfaceVariant,
@@ -189,101 +208,112 @@ class _ThemePageState extends State<ThemePage> {
                     ),
                   ),
                 ),
-                AnimatedCrossFade(
-                  firstChild: const SizedBox(width: double.infinity),
-                  secondChild: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Divider(
-                          color: scheme.outlineVariant.withValues(alpha: 0.5),
-                        ),
-                        const SizedBox(height: 16),
-                        if (_dynamicSupported) ...[
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '动态色彩',
-                                      style: theme.textTheme.bodyMedium,
-                                    ),
-                                    Text(
-                                      '从系统壁纸自动取色',
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            color: scheme.onSurfaceVariant,
-                                          ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Switch(
-                                value: settings.themeColorMode == 0,
-                                onChanged: (on) => unawaited(
-                                  settings.setThemeColorMode(on ? 0 : 1),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                        ],
-                        if (effectiveColorMode != 0) ...[
-                          Text(
-                            '主题颜色',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: scheme.primary,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          SizedBox(
-                            height: 72,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              itemCount: _presetColors.length + 1,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(width: 12),
-                              itemBuilder: (context, index) {
-                                if (index == _presetColors.length) {
-                                  return _CustomColorButton(
-                                    selected:
-                                        effectiveColorMode == 2 &&
-                                        !_presetColors.any(
-                                          (e) =>
-                                              e.$2 == settings.themeSeedColor,
-                                        ),
-                                    onTap: () => _showColorPicker(settings),
-                                  );
-                                }
-                                final item = _presetColors[index];
-                                final selected =
-                                    (effectiveColorMode == 1 &&
-                                        item.$2 == 0xFF415F91) ||
-                                    (effectiveColorMode == 2 &&
-                                        settings.themeSeedColor == item.$2);
-                                return _ColorDot(
-                                  name: item.$1,
-                                  color: Color(item.$2),
-                                  selected: selected,
-                                  onTap: () => unawaited(
-                                    settings.setThemeSeedColor(item.$2),
+                ClipRect(
+                  child: AnimatedSize(
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.easeOutCubic,
+                    alignment: Alignment.topCenter,
+                    child: _colorExpanded
+                        ? Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Divider(
+                                  height: 1,
+                                  color: scheme.outlineVariant.withValues(
+                                    alpha: 0.5,
                                   ),
-                                );
-                              },
+                                ),
+                                const SizedBox(height: 14),
+                                if (_dynamicSupported) ...[
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              '动态色彩',
+                                              style: theme.textTheme.bodyMedium,
+                                            ),
+                                            Text(
+                                              '从系统壁纸自动取色',
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                    color:
+                                                        scheme.onSurfaceVariant,
+                                                  ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Switch(
+                                        value: settings.themeColorMode == 0,
+                                        onChanged: (on) => unawaited(
+                                          settings.setThemeColorMode(
+                                            on ? 0 : 1,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                ],
+                                if (effectiveColorMode != 0) ...[
+                                  Text(
+                                    '主题颜色',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: scheme.primary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  SizedBox(
+                                    height: 92,
+                                    child: ListView.separated(
+                                      scrollDirection: Axis.horizontal,
+                                      itemCount: _presetColors.length + 1,
+                                      separatorBuilder: (_, _) =>
+                                          const SizedBox(width: 12),
+                                      itemBuilder: (context, index) {
+                                        if (index == _presetColors.length) {
+                                          return _CustomColorButton(
+                                            selected:
+                                                effectiveColorMode == 2 &&
+                                                !_presetColors.any(
+                                                  (e) =>
+                                                      e.$2 ==
+                                                      settings.themeSeedColor,
+                                                ),
+                                            onTap: () =>
+                                                _showColorPicker(settings),
+                                          );
+                                        }
+                                        final item = _presetColors[index];
+                                        final selected =
+                                            (effectiveColorMode == 1 &&
+                                                item.$2 == 0xFF415F91) ||
+                                            (effectiveColorMode == 2 &&
+                                                settings.themeSeedColor ==
+                                                    item.$2);
+                                        return _ColorDot(
+                                          name: item.$1,
+                                          color: Color(item.$2),
+                                          selected: selected,
+                                          onTap: () => unawaited(
+                                            settings.setThemeSeedColor(item.$2),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
-                          ),
-                        ],
-                      ],
-                    ),
+                          )
+                        : const SizedBox(width: double.infinity),
                   ),
-                  crossFadeState: _colorExpanded
-                      ? CrossFadeState.showSecond
-                      : CrossFadeState.showFirst,
-                  duration: const Duration(milliseconds: 220),
-                  sizeCurve: Curves.easeInOutCubic,
                 ),
               ],
             ),
@@ -291,27 +321,30 @@ class _ThemePageState extends State<ThemePage> {
           const SizedBox(height: 16),
           const _SectionLabel('桌面图标'),
           _ThemeCard(
+            color: scheme.surfaceContainer,
             padding: EdgeInsets.zero,
             child: Column(
               children: [
                 InkWell(
-                  borderRadius: BorderRadius.circular(20),
                   onTap: () => setState(() => _iconExpanded = !_iconExpanded),
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Row(
                       children: [
-                        Icon(Icons.apps_outlined, color: scheme.primary),
-                        const SizedBox(width: 12),
+                        Icon(Icons.star_outline, color: scheme.primary),
+                        const SizedBox(width: 16),
                         Expanded(
                           child: Text(
                             '桌面图标',
-                            style: theme.textTheme.titleMedium,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                         AnimatedRotation(
                           turns: _iconExpanded ? 0.5 : 0,
-                          duration: const Duration(milliseconds: 200),
+                          duration: const Duration(milliseconds: 300),
+                          curve: Curves.easeOutCubic,
                           child: Icon(
                             Icons.expand_more,
                             color: scheme.onSurfaceVariant,
@@ -321,52 +354,52 @@ class _ThemePageState extends State<ThemePage> {
                     ),
                   ),
                 ),
-                AnimatedCrossFade(
-                  firstChild: const SizedBox(width: double.infinity),
-                  secondChild: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    child: Column(
-                      children: [
-                        Divider(
-                          color: scheme.outlineVariant.withValues(alpha: 0.5),
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _IconChoice(
-                                label: '经典图标',
-                                asset: 'assets/icon/app_icon.png',
-                                selected: settings.appIconVariant == 0,
-                                onTap: () => unawaited(_switchIcon(0)),
-                              ),
+                ClipRect(
+                  child: AnimatedSize(
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.easeOutCubic,
+                    alignment: Alignment.topCenter,
+                    child: _iconExpanded
+                        ? Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                            child: Column(
+                              children: [
+                                Divider(
+                                  height: 1,
+                                  color: scheme.outlineVariant.withValues(
+                                    alpha: 0.5,
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                                Row(
+                                  children: [
+                                    _IconChoice(
+                                      label: '经典图标',
+                                      asset: 'assets/icon/app_icon.png',
+                                      selected: settings.appIconVariant == 0,
+                                      onTap: () => unawaited(_switchIcon(0)),
+                                    ),
+                                    const SizedBox(width: 24),
+                                    _IconChoice(
+                                      label: '新图标',
+                                      asset: 'assets/icon/app_icon2.png',
+                                      selected: settings.appIconVariant == 1,
+                                      onTap: () => unawaited(_switchIcon(1)),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  'Android 12+ 立即生效；部分设备需回到桌面或重启启动器后查看。',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: _IconChoice(
-                                label: '新图标',
-                                asset: 'assets/icon/app_icon2.png',
-                                selected: settings.appIconVariant == 1,
-                                onTap: () => unawaited(_switchIcon(1)),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Android 12+ 立即生效；部分设备需回到桌面或重启启动器后查看。',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
+                          )
+                        : const SizedBox(width: double.infinity),
                   ),
-                  crossFadeState: _iconExpanded
-                      ? CrossFadeState.showSecond
-                      : CrossFadeState.showFirst,
-                  duration: const Duration(milliseconds: 220),
-                  sizeCurve: Curves.easeInOutCubic,
                 ),
               ],
             ),
@@ -397,7 +430,7 @@ class _SectionLabel extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
       child: Text(
         text,
-        style: Theme.of(context).textTheme.labelMedium
+        style: Theme.of(context).textTheme.labelLarge
             ?.copyWith(color: Theme.of(context).colorScheme.primary),
       ),
     );
@@ -407,10 +440,12 @@ class _SectionLabel extends StatelessWidget {
 class _ThemeCard extends StatelessWidget {
   const _ThemeCard({
     required this.child,
+    required this.color,
     this.padding = const EdgeInsets.all(16),
   });
 
   final Widget child;
+  final Color color;
   final EdgeInsets padding;
 
   @override
@@ -418,7 +453,8 @@ class _ThemeCard extends StatelessWidget {
     return Card(
       elevation: 0,
       margin: EdgeInsets.zero,
-      color: Theme.of(context).colorScheme.surfaceContainer,
+      color: color,
+      shape: RoundedRectangleBorder(borderRadius: AppShapes.of(context).medium),
       clipBehavior: Clip.antiAlias,
       child: Padding(padding: padding, child: child),
     );
@@ -440,9 +476,16 @@ class _ChoiceChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       height: 48,
-      child: selected
-          ? FilledButton.tonal(onPressed: onTap, child: Text(label))
-          : OutlinedButton(onPressed: onTap, child: Text(label)),
+      child: FilterChip(
+        selected: selected,
+        onSelected: (_) => onTap(),
+        label: SizedBox(
+          width: double.infinity,
+          child: Text(label, textAlign: TextAlign.center),
+        ),
+        labelStyle: Theme.of(context).textTheme.labelLarge,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+      ),
     );
   }
 }
@@ -462,9 +505,10 @@ class _ColorDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return SizedBox(
-      width: 54,
+      width: 64,
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
@@ -472,20 +516,20 @@ class _ColorDot extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 40,
-              height: 40,
+              width: 48,
+              height: 48,
               decoration: BoxDecoration(
                 color: color,
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: selected ? scheme.primary : Colors.transparent,
-                  width: 3,
+                  color: selected ? scheme.primary : scheme.outlineVariant,
+                  width: selected ? 3 : 1,
                 ),
               ),
               child: selected
                   ? Icon(
                       Icons.check,
-                      size: 20,
+                      size: 22,
                       color: color.computeLuminance() > 0.5
                           ? Colors.black
                           : Colors.white,
@@ -497,7 +541,9 @@ class _ColorDot extends StatelessWidget {
               name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: selected ? scheme.primary : scheme.onSurfaceVariant,
+              ),
             ),
           ],
         ),
@@ -514,9 +560,12 @@ class _CustomColorButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final settings = AppSettingsScope.of(context);
+    final seed = Color(settings.themeSeedColor);
     return SizedBox(
-      width: 54,
+      width: 64,
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
@@ -524,30 +573,35 @@ class _CustomColorButton extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 40,
-              height: 40,
+              width: 48,
+              height: 48,
               decoration: BoxDecoration(
+                color: selected ? seed : scheme.surfaceContainerHighest,
                 shape: BoxShape.circle,
                 border: Border.all(
                   color: selected ? scheme.primary : scheme.outlineVariant,
                   width: selected ? 3 : 1,
                 ),
-                gradient: const SweepGradient(
-                  colors: [
-                    Colors.red,
-                    Colors.yellow,
-                    Colors.green,
-                    Colors.cyan,
-                    Colors.blue,
-                    Colors.purple,
-                    Colors.red,
-                  ],
-                ),
               ),
-              child: const Icon(Icons.colorize, size: 18, color: Colors.white),
+              child: Icon(
+                Icons.palette_outlined,
+                size: 22,
+                color: selected
+                    ? (seed.computeLuminance() > 0.5
+                          ? Colors.black
+                          : Colors.white)
+                    : scheme.onSurfaceVariant,
+              ),
             ),
             const SizedBox(height: 4),
-            Text('自定义', style: Theme.of(context).textTheme.labelSmall),
+            Text(
+              '自定义',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: selected ? scheme.primary : scheme.onSurfaceVariant,
+              ),
+            ),
           ],
         ),
       ),
@@ -570,34 +624,57 @@ class _IconChoice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return InkWell(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(18),
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: selected ? scheme.primary : scheme.outlineVariant,
-            width: selected ? 2 : 1,
-          ),
-        ),
-        child: Column(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: Image.asset(
-                asset,
+      child: Column(
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Container(
                 width: 72,
                 height: 72,
-                fit: BoxFit.cover,
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: selected ? scheme.primary : scheme.outlineVariant,
+                    width: selected ? 3 : 1,
+                  ),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Image.asset(asset, fit: BoxFit.cover),
+                ),
               ),
+              if (selected)
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  child: Container(
+                    width: 20,
+                    height: 20,
+                    decoration: BoxDecoration(
+                      color: scheme.primary,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(Icons.check, size: 13, color: scheme.onPrimary),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: selected ? scheme.primary : scheme.onSurfaceVariant,
+              fontWeight: selected ? FontWeight.bold : FontWeight.normal,
             ),
-            const SizedBox(height: 8),
-            Text(label, style: Theme.of(context).textTheme.labelMedium),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -646,6 +723,8 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final color = _hsv.toColor();
     return AlertDialog(
       title: const Text('自定义颜色'),
@@ -690,18 +769,33 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
               ),
             ),
             const SizedBox(height: 12),
-            Text('色相 ${_hsv.hue.round()}°'),
+            Text(
+              '色相 ${_hsv.hue.round()}°',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
             Slider(
               value: _hsv.hue,
               max: 360,
               onChanged: (v) => _setHsv(_hsv.withHue(v)),
             ),
-            Text('饱和度 ${(_hsv.saturation * 100).round()}%'),
+            Text(
+              '饱和度 ${(_hsv.saturation * 100).round()}%',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
             Slider(
               value: _hsv.saturation,
               onChanged: (v) => _setHsv(_hsv.withSaturation(v)),
             ),
-            Text('明度 ${(_hsv.value * 100).round()}%'),
+            Text(
+              '明度 ${(_hsv.value * 100).round()}%',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
             Slider(
               value: _hsv.value,
               onChanged: (v) => _setHsv(_hsv.withValue(v)),

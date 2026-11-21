@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../features/announcements/announcement_controller.dart';
 import '../../features/announcements/announcement_list_page.dart';
 import '../../ui/coming_soon.dart';
+import '../../ui/transitions/yunx_open_container.dart';
 import 'main_tab.dart';
 
 /// 可折叠大标题顶栏。
@@ -51,13 +52,27 @@ Widget _announcementButton(BuildContext context, int fallbackUnread) {
     animation: controller,
     builder: (context, _) {
       final unread = controller.unreadCount;
-      final button = IconButton(
-        icon: const Icon(Icons.campaign_outlined),
-        tooltip: '公告',
-        onPressed: () =>
-            Navigator.of(context).push(AnnouncementListPage.route(controller)),
+      return YunXOpenContainer<void>(
+        closedColor: Colors.transparent,
+        openColor: Theme.of(context).colorScheme.surface,
+        closedShape: const CircleBorder(),
+        closedBuilder: (context, open) {
+          final button = IconButton(
+            icon: const Icon(Icons.campaign_outlined),
+            tooltip: '公告',
+            onPressed: open,
+          );
+          return SizedBox(
+            width: 48,
+            height: 48,
+            child: unread <= 0
+                ? button
+                : Badge.count(count: unread, child: button),
+          );
+        },
+        openBuilder: (context, action) =>
+            AnnouncementListPage(controller: controller),
       );
-      return unread <= 0 ? button : Badge.count(count: unread, child: button);
     },
   );
 }
