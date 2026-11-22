@@ -75,6 +75,11 @@ class _ThemePageState extends State<ThemePage> {
         settings.themeColorMode == 0 && !_dynamicSupported
         ? 1
         : settings.themeColorMode;
+    final colorSummary = switch (effectiveColorMode) {
+      0 => '动态色彩（跟随壁纸）',
+      2 => null,
+      _ => '默认蓝色',
+    };
 
     return Scaffold(
       appBar: AppBar(
@@ -179,14 +184,10 @@ class _ThemePageState extends State<ThemePage> {
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
-                              if (!_colorExpanded) ...[
+                              if (!_colorExpanded && colorSummary != null) ...[
                                 const SizedBox(height: 2),
                                 Text(
-                                  switch (effectiveColorMode) {
-                                    0 => '动态色彩（跟随壁纸）',
-                                    2 => '自定义颜色',
-                                    _ => '默认蓝色',
-                                  },
+                                  colorSummary,
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: scheme.onSurfaceVariant,
                                   ),
