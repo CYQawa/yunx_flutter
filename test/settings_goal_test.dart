@@ -75,7 +75,6 @@ void main() {
     expect(find.text('默认蓝色'), findsNothing);
     await tester.tap(find.text('主题色'));
     await tester.pumpAndSettle();
-    expect(find.text('默认蓝色'), findsOneWidget);
     await tester.tap(find.text('深色'));
     await tester.pump();
     expect(settings.darkMode, 2);

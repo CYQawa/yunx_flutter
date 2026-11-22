@@ -75,11 +75,6 @@ class _ThemePageState extends State<ThemePage> {
         settings.themeColorMode == 0 && !_dynamicSupported
         ? 1
         : settings.themeColorMode;
-    final colorSummary = switch (effectiveColorMode) {
-      0 => '动态色彩（跟随壁纸）',
-      2 => null,
-      _ => '默认蓝色',
-    };
 
     return Scaffold(
       appBar: AppBar(
@@ -175,25 +170,11 @@ class _ThemePageState extends State<ThemePage> {
                         Icon(Icons.palette_outlined, color: scheme.primary),
                         const SizedBox(width: 16),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '主题色',
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              if (!_colorExpanded && colorSummary != null) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  colorSummary,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: scheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ],
+                          child: Text(
+                            '主题色',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                         AnimatedRotation(
