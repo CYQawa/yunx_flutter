@@ -15,6 +15,7 @@ import 'package:yunx/data/auth/account_repository.dart';
 import 'package:yunx/data/auth/bookmark_repository.dart';
 import 'package:yunx/data/backup/auth_backup_service.dart';
 import 'package:yunx/data/db/app_database.dart';
+import 'package:yunx/data/network/share_platform.dart';
 import 'package:yunx/data/settings/app_settings.dart';
 import 'package:yunx/features/resolve/resolve_page.dart';
 import 'package:yunx/features/settings/about_page.dart';
@@ -31,6 +32,23 @@ Widget _scope(AppSettings settings, Widget child) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('下载线程按平台持久化，迅雷固定 8', () async {
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    final settings = AppSettings(db);
+    await settings.load();
+    expect(settings.downloadThreadsFor(SharePlatform.quark.name), 32);
+    expect(settings.downloadThreadsFor(SharePlatform.xunlei.name), 8);
+
+    await settings.setDownloadThreads(SharePlatform.quark.name, 16);
+    await settings.setDownloadThreads('', 4);
+    final reloaded = AppSettings(db);
+    await reloaded.load();
+    expect(reloaded.downloadThreadsFor(SharePlatform.quark.name), 16);
+    expect(reloaded.downloadThreadsFor(SharePlatform.baidu.name), 4);
+    expect(reloaded.downloadThreadsFor(SharePlatform.xunlei.name), 8);
+  });
 
   test('主题、文件名与剪贴板设置写入数据库并重新读取', () async {
     final db = AppDatabase.memory();

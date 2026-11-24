@@ -37,6 +37,7 @@ class _YunXAppState extends State<YunXApp> {
 
   late final DownloadController _downloads = DownloadController(
     repository: DownloadRepository(widget.repository.database),
+    settings: _settings,
   );
 
   @override

@@ -169,11 +169,12 @@ class _TaskCard extends StatelessWidget {
   final DownloadStats? stats;
 
   bool get _isRunning => task.status == DownloadStatus.downloading;
+  bool get _isPausing => controller.isPausing(task.id);
   bool get _isDone => task.status == DownloadStatus.completed;
   bool get _isFailed => task.status == DownloadStatus.failed;
   String get _statusTitle => switch (task.status) {
     DownloadStatus.queued => '等待中',
-    DownloadStatus.downloading => '下载中',
+    DownloadStatus.downloading => _isPausing ? '暂停中…' : '下载中',
     DownloadStatus.paused => '已暂停',
     DownloadStatus.completed => '已完成',
     DownloadStatus.failed => '下载失败',
@@ -208,7 +209,7 @@ class _TaskCard extends StatelessWidget {
   }
 
   String? get _liveStats {
-    if (!_isRunning) return null;
+    if (!_isRunning || _isPausing) return null;
     final speed = stats?.bytesPerSecond ?? 0;
     if (speed <= 0) return null;
     final remain = (stats?.totalBytes ?? 0) - (stats?.downloadedBytes ?? 0);
@@ -221,19 +222,24 @@ class _TaskCard extends StatelessWidget {
     return pieces.join(' · ');
   }
 
-  IconData get _actionIcon => _isRunning
+  IconData get _actionIcon => _isPausing
+      ? Icons.hourglass_top
+      : _isRunning
       ? Icons.pause
       : _isDone
       ? Icons.open_in_new
       : Icons.play_arrow;
 
-  String get _actionTooltip => _isRunning
+  String get _actionTooltip => _isPausing
+      ? '暂停中'
+      : _isRunning
       ? '暂停'
       : _isDone
       ? '打开'
       : '继续';
 
   void _onAction(BuildContext context) {
+    if (_isPausing) return;
     if (_isRunning) {
       unawaited(controller.pause(task.id));
     } else if (_isDone) {
@@ -319,6 +325,7 @@ class _TaskCard extends StatelessWidget {
                   live,
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: scheme.primary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
                 const SizedBox(height: 6),

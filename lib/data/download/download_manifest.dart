@@ -19,16 +19,23 @@ class DownloadSegment {
     this.received = 0,
     this.persistedReceived = 0,
     this.complete = false,
+    this.preemptCount = 0,
   });
 
   final int index;
   final int start;
-  final int end;
+
+  /// 慢分片被抢占时会缩短到已写入的末尾，剩余区间作为新分片追加。
+  int end;
   int received;
 
   /// 已经 flush 到文件、可以安全写入 manifest 的字节数。
   int persistedReceived;
   bool complete;
+  int preemptCount;
+
+  /// 运行期标记，不写入 manifest；防止队列游标重复领取已分配尾部。
+  bool assigned = false;
 
   int get length => end - start + 1;
 
@@ -38,6 +45,7 @@ class DownloadSegment {
     'end': end,
     'received': persistedReceived,
     'complete': complete,
+    'preemptCount': preemptCount,
   };
 
   factory DownloadSegment.fromJson(Map<String, Object?> json) {
@@ -53,6 +61,7 @@ class DownloadSegment {
           .clamp(0, (end - start + 1).clamp(0, 1 << 62))
           .toInt(),
       complete: json['complete'] == true,
+      preemptCount: (json['preemptCount'] as num?)?.toInt() ?? 0,
     );
   }
 }
@@ -64,26 +73,39 @@ class DownloadManifest {
     required this.etag,
     required this.lastModified,
     required this.segments,
-  });
+    int? allocatedEnd,
+  }) : allocatedEnd =
+           allocatedEnd ??
+           (segments.isEmpty
+               ? 0
+               : segments
+                     .map((segment) => segment.end + 1)
+                     .reduce((a, b) => a > b ? a : b));
 
   final int totalSize;
   final String etag;
   final String lastModified;
   final List<DownloadSegment> segments;
 
-  static const version = 1;
+  /// 已经规划到的绝对字节位置；之后属于尚未分配的弹性尾部。
+  int allocatedEnd;
+
+  static const version = 2;
 
   int get downloadedBytes =>
       segments.fold(0, (sum, segment) => sum + segment.received);
 
   bool get complete =>
-      segments.isNotEmpty && segments.every((segment) => segment.complete);
+      allocatedEnd >= totalSize &&
+      segments.isNotEmpty &&
+      segments.every((segment) => segment.complete);
 
   Map<String, Object?> toJson() => {
     'version': version,
     'totalSize': totalSize,
     'etag': etag,
     'lastModified': lastModified,
+    'allocatedEnd': allocatedEnd,
     'segments': segments.map((e) => e.toJson()).toList(),
   };
 
@@ -100,6 +122,7 @@ class DownloadManifest {
       etag: json['etag'] as String? ?? '',
       lastModified: json['lastModified'] as String? ?? '',
       segments: segments,
+      allocatedEnd: (json['allocatedEnd'] as num?)?.toInt(),
     );
   }
 
@@ -118,7 +141,7 @@ class DownloadManifest {
       }
       expected = segment.end + 1;
     }
-    return expected == totalSize;
+    return expected == totalSize || expected == allocatedEnd;
   }
 }
 

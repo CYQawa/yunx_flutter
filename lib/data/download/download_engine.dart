@@ -46,25 +46,59 @@ class _WriteGate {
   }
 }
 
+class _TakenSegment {
+  const _TakenSegment(this.segment, {required this.fromTail});
+
+  final DownloadSegment segment;
+  final bool fromTail;
+}
+
 class _SegmentQueue {
-  _SegmentQueue(this.manifest);
+  _SegmentQueue({required this.manifest, required this.allocator});
 
   final DownloadManifest manifest;
+  final DynamicChunkAllocator? allocator;
+  final List<DownloadSegment> _priority = [];
   int _cursor = 0;
 
-  bool get hasPending => _cursor < manifest.segments.length;
+  void addPriority(Iterable<DownloadSegment> segments) {
+    _priority.addAll(segments.where((segment) => !segment.complete));
+  }
 
-  DownloadSegment? take() {
+  _TakenSegment? take({
+    required double bytesPerSecond,
+    required int activeWorkers,
+  }) {
+    while (_priority.isNotEmpty) {
+      final segment = _priority.removeAt(0);
+      if (segment.complete || segment.assigned) continue;
+      segment.assigned = true;
+      return _TakenSegment(segment, fromTail: false);
+    }
     while (_cursor < manifest.segments.length) {
       final segment = manifest.segments[_cursor++];
-      if (!segment.complete) return segment;
+      if (segment.complete || segment.assigned) continue;
+      segment.assigned = true;
+      return _TakenSegment(segment, fromTail: false);
     }
-    return null;
+    final tail = allocator;
+    if (tail == null || !tail.hasRemaining) return null;
+    final segment = tail.take(
+      bytesPerSecond: bytesPerSecond,
+      activeWorkers: activeWorkers,
+    );
+    if (segment == null) return null;
+    manifest.segments.add(segment);
+    if (segment.end + 1 > manifest.allocatedEnd) {
+      manifest.allocatedEnd = segment.end + 1;
+    }
+    segment.assigned = true;
+    return _TakenSegment(segment, fromTail: true);
   }
 }
 
 class DownloadEngine {
-  DownloadEngine({DownloadHttpClient? http, this.maxConnections = 8})
+  DownloadEngine({DownloadHttpClient? http, this.maxConnections = 32})
     : http = http ?? DownloadHttpClient();
 
   final DownloadHttpClient http;
@@ -77,6 +111,7 @@ class DownloadEngine {
     required DownloadManifestStore store,
     required DownloadCancelToken cancelToken,
     required void Function(int downloaded, int connections) onProgress,
+    int? maxConnections,
   }) async {
     if (!probe.supportsRange || probe.totalSize <= 0) {
       return _downloadSingle(
@@ -95,6 +130,7 @@ class DownloadEngine {
         store: store,
         cancelToken: cancelToken,
         onProgress: onProgress,
+        maxConnections: maxConnections,
       );
     } on _RangeIgnored {
       return _downloadSingle(
@@ -115,19 +151,24 @@ class DownloadEngine {
     required DownloadManifestStore store,
     required DownloadCancelToken cancelToken,
     required void Function(int downloaded, int connections) onProgress,
+    int? maxConnections,
   }) async {
     await Directory(store.workDir).create(recursive: true);
+    final total = probe.totalSize;
+    final workers = (maxConnections ?? this.maxConnections)
+        .clamp(1, SegmentPlanner.maxConnections)
+        .clamp(1, math.max(1, (total / SegmentPlanner.elasticMin).ceil()))
+        .toInt();
     var manifest = await store.load();
     if (manifest == null ||
-        !manifest.validFor(probe.totalSize, probe.etag, probe.lastModified)) {
+        !manifest.validFor(total, probe.etag, probe.lastModified)) {
+      final plan = SegmentPlanner.planAdaptive(total, connections: workers);
       manifest = DownloadManifest(
-        totalSize: probe.totalSize,
+        totalSize: total,
         etag: probe.etag,
         lastModified: probe.lastModified,
-        segments: SegmentPlanner.plan(
-          probe.totalSize,
-          connections: maxConnections,
-        ),
+        segments: plan.segments,
+        allocatedEnd: plan.mainEnd,
       );
       if (await store.partFile.exists()) {
         await store.partFile.delete();
@@ -136,45 +177,71 @@ class DownloadEngine {
     }
 
     final raf = await store.partFile.open(mode: FileMode.append);
-    await raf.truncate(probe.totalSize);
+    await raf.truncate(total);
     final writeGate = _WriteGate();
-    final queue = _SegmentQueue(manifest);
+    final nextIndex = manifest.segments.isEmpty
+        ? 0
+        : manifest.segments.map((segment) => segment.index).reduce(math.max) +
+              1;
+    var nextId = nextIndex;
+    int nextIndexOf() => nextId++;
+    final allocator = manifest.allocatedEnd < total
+        ? DynamicChunkAllocator(
+            totalSize: total,
+            connections: workers,
+            startOffset: manifest.allocatedEnd,
+            startIndex: nextIndexOf(),
+          )
+        : null;
+    final queue = _SegmentQueue(manifest: manifest, allocator: allocator);
     var active = 0;
     var downloaded = manifest.segments.fold<int>(
       0,
       (sum, segment) => sum + segment.persistedReceived,
     );
+    final started = DateTime.now();
     Timer? manifestTimer;
-    var saving = false;
+    var saveTail = Future<void>.value();
 
-    Future<void> persist() async {
-      if (saving) return;
-      saving = true;
-      try {
-        await store.save(manifest!);
-      } finally {
-        saving = false;
-      }
+    Future<void> persist() {
+      final save = saveTail.then((_) => store.save(manifest!));
+      saveTail = save.catchError((_) {});
+      return save;
     }
 
     manifestTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       unawaited(persist());
     });
 
+    double averageSpeed() {
+      final elapsed = DateTime.now().difference(started).inMilliseconds / 1000;
+      if (elapsed <= 0) return 0;
+      return downloaded / elapsed;
+    }
+
     Object? failure;
     Future<void> worker() async {
       while (!cancelToken.isCancelled && failure == null) {
-        final segment = queue.take();
-        if (segment == null) break;
         active++;
         try {
-          await _fetchSegment(
+          final item = queue.take(
+            bytesPerSecond: averageSpeed(),
+            activeWorkers: active,
+          );
+          if (item == null) break;
+          final segment = item.segment;
+          if (item.fromTail) {
+            await persist();
+          }
+          final splits = await _fetchSegment(
             url: url,
             headers: headers,
             segment: segment,
             raf: raf,
             writeGate: writeGate,
             cancelToken: cancelToken,
+            nextIndex: nextIndexOf,
+            peerSpeed: averageSpeed,
             onBytes: (bytes) {
               downloaded += bytes;
               onProgress(downloaded, active);
@@ -184,6 +251,10 @@ class DownloadEngine {
               segment.received = persisted;
             },
           );
+          if (splits.isNotEmpty) {
+            manifest!.segments.addAll(splits);
+            queue.addPriority(splits);
+          }
           onProgress(downloaded, active);
           await persist();
         } catch (error) {
@@ -197,10 +268,7 @@ class DownloadEngine {
     }
 
     try {
-      final workers = math.min(
-        maxConnections,
-        math.max(1, SegmentPlanner.connectionsFor(probe.totalSize)),
-      );
+      onProgress(downloaded, 0);
       await Future.wait(List.generate(workers, (_) => worker()));
     } finally {
       manifestTimer.cancel();
@@ -217,13 +285,15 @@ class DownloadEngine {
     return DownloadEngineResult(filePath: store.partPath, rangeIgnored: false);
   }
 
-  Future<void> _fetchSegment({
+  Future<List<DownloadSegment>> _fetchSegment({
     required Uri url,
     required Map<String, String> headers,
     required DownloadSegment segment,
     required RandomAccessFile raf,
     required _WriteGate writeGate,
     required DownloadCancelToken cancelToken,
+    required int Function() nextIndex,
+    required double Function() peerSpeed,
     required void Function(int bytes) onBytes,
     required void Function(int persisted) onFlushed,
   }) async {
@@ -235,8 +305,13 @@ class DownloadEngine {
         segment.complete = true;
         break;
       }
+      DownloadHttpResponse? response;
+      Timer? watchdog;
+      var preempted = false;
+      final receivedAtStart = segment.received;
+      final attemptStarted = DateTime.now();
       try {
-        final response = await http.openRange(
+        response = await http.openRange(
           url,
           headers: headers,
           start: start,
@@ -244,14 +319,31 @@ class DownloadEngine {
           cancelToken: cancelToken,
         );
         if (response.statusCode == 200) {
-          unawaited(response.stream.drain<void>().catchError((_) {}));
+          response.abort?.call();
           throw const _RangeIgnored();
         }
         final range = response.contentRange;
         if (range == null || range.start != start) {
-          unawaited(response.stream.drain<void>().catchError((_) {}));
+          response.abort?.call();
           throw const DownloadException('服务器返回的 Range 区间不正确');
         }
+        final activeResponse = response;
+        watchdog = Timer.periodic(const Duration(seconds: 1), (_) {
+          if (preempted || segment.preemptCount >= 3) return;
+          final elapsed = DateTime.now().difference(attemptStarted).inSeconds;
+          final remaining =
+              segment.end - start + 1 - (segment.received - receivedAtStart);
+          final endgame = remaining <= 256 * 1024;
+          final minAge = endgame ? 3 : 5;
+          if (elapsed < minAge || remaining <= 128 * 1024) return;
+          final speed =
+              (segment.received - receivedAtStart) / math.max(elapsed, 1);
+          final threshold = math.max(12 * 1024, peerSpeed() / 2);
+          if (speed < threshold) {
+            preempted = true;
+            activeResponse.abort?.call();
+          }
+        });
         var offset = start;
         var fetched = 0;
         await for (final chunk in response.stream) {
@@ -282,13 +374,32 @@ class DownloadEngine {
         }
         await writeGate.run(raf.flush);
         onFlushed(segment.received);
+        if (preempted) {
+          final end = segment.end;
+          final consumed = start + (segment.received - receivedAtStart);
+          segment.end = consumed - 1;
+          segment.complete = true;
+          segment.persistedReceived = segment.received;
+          return _splitRemaining(segment, end, nextIndex);
+        }
         if (!segment.complete) {
           throw const DownloadException('连接提前结束');
         }
-        return;
+        return const [];
       } catch (error) {
         cancelToken.throwIfCancelled();
         if (error is _RangeIgnored) rethrow;
+        if (preempted) {
+          await writeGate.run(raf.flush);
+          final end = segment.end;
+          final consumed = start + (segment.received - receivedAtStart);
+          if (consumed > start) {
+            segment.end = consumed - 1;
+            segment.complete = true;
+            segment.persistedReceived = segment.received;
+            return _splitRemaining(segment, end, nextIndex);
+          }
+        }
         if (error is DownloadException &&
             (error.message.contains('过期') ||
                 error.message.contains('无权') ||
@@ -302,8 +413,36 @@ class DownloadEngine {
         await Future<void>.delayed(
           Duration(milliseconds: 500 * (1 << attempt)),
         );
+      } finally {
+        watchdog?.cancel();
+        response?.detach?.call();
       }
     }
+    return const [];
+  }
+
+  /// 将一个慢分片的剩余区间拆成小块；原分片已经缩短到已写入位置。
+  List<DownloadSegment> _splitRemaining(
+    DownloadSegment segment,
+    int oldEnd,
+    int Function() nextIndex,
+  ) {
+    const size = 512 * 1024;
+    final result = <DownloadSegment>[];
+    var start = segment.end + 1;
+    while (start <= oldEnd) {
+      final end = math.min(oldEnd, start + size - 1);
+      result.add(
+        DownloadSegment(
+          index: nextIndex(),
+          start: start,
+          end: end,
+          preemptCount: segment.preemptCount + 1,
+        ),
+      );
+      start = end + 1;
+    }
+    return result;
   }
 
   Future<DownloadEngineResult> _downloadSingle({
@@ -334,6 +473,7 @@ class DownloadEngine {
       }
       await raf.flush();
     } finally {
+      response.detach?.call();
       await raf.close();
     }
     if (downloaded == 0) {

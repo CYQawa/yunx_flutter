@@ -29,6 +29,11 @@ class AppSettings extends ChangeNotifier {
   static const fileNameMultiLineKey = 'file_name_multi_line';
   static const appIconVariantKey = 'app_icon_variant';
   static const clipboardSuggestEnabledKey = 'clipboard_suggest_enabled';
+  static const downloadThreadsKey = 'download_threads';
+  static const downloadThreadsPrefix = 'download_threads_';
+  static const defaultDownloadThreads = 32;
+  static const maxDownloadThreads = 32;
+  static const downloadThreadOptions = [1, 2, 4, 8, 16, 32];
 
   final AppDatabase _db;
 
@@ -40,6 +45,7 @@ class AppSettings extends ChangeNotifier {
   bool _fileNameMultiLine = false;
   int _appIconVariant = 0;
   bool _clipboardSuggestEnabled = true;
+  final Map<String, int> _downloadThreads = {};
   int _systemSeedColor = 0;
   bool _loaded = false;
 
@@ -51,6 +57,17 @@ class AppSettings extends ChangeNotifier {
   bool get fileNameMultiLine => _fileNameMultiLine;
   int get appIconVariant => _appIconVariant;
   bool get clipboardSuggestEnabled => _clipboardSuggestEnabled;
+
+  /// 按平台读取下载线程数；空平台代表手动添加任务。
+  int downloadThreadsFor(String platform) {
+    final key = platform.trim().toLowerCase();
+    if (key == 'xunlei') return 8;
+    return (_downloadThreads[key] ??
+            _downloadThreads[''] ??
+            defaultDownloadThreads)
+        .clamp(1, maxDownloadThreads)
+        .toInt();
+  }
 
   /// Android 12+ 系统壁纸取色；0 表示不可用。
   int get systemSeedColor => _systemSeedColor;
@@ -71,6 +88,20 @@ class AppSettings extends ChangeNotifier {
       _fileNameMultiLine = values[fileNameMultiLineKey] == 'true';
       _appIconVariant = int.tryParse(values[appIconVariantKey] ?? '') ?? 0;
       _clipboardSuggestEnabled = values[clipboardSuggestEnabledKey] != 'false';
+      _downloadThreads.clear();
+      for (final entry in values.entries) {
+        if (entry.key != downloadThreadsKey &&
+            !entry.key.startsWith(downloadThreadsPrefix)) {
+          continue;
+        }
+        final value = int.tryParse(entry.value);
+        if (value == null) continue;
+        final platform = entry.key == downloadThreadsKey
+            ? ''
+            : entry.key.substring(downloadThreadsPrefix.length);
+        if (platform == 'xunlei') continue;
+        _downloadThreads[platform] = value.clamp(1, maxDownloadThreads).toInt();
+      }
       if (_darkMode < 0 || _darkMode > 2) _darkMode = 0;
       if (_themeColorMode < 0 || _themeColorMode > 2) _themeColorMode = 0;
       if (_appIconVariant != 0 && _appIconVariant != 1) _appIconVariant = 0;
@@ -155,6 +186,19 @@ class AppSettings extends ChangeNotifier {
     _clipboardSuggestEnabled = value;
     notifyListeners();
     await _write(clipboardSuggestEnabledKey, value ? 'true' : 'false');
+  }
+
+  Future<void> setDownloadThreads(String platform, int value) async {
+    final key = platform.trim().toLowerCase();
+    if (key == 'xunlei') return;
+    final next = value.clamp(1, maxDownloadThreads).toInt();
+    if ((_downloadThreads[key] ?? defaultDownloadThreads) == next) return;
+    _downloadThreads[key] = next;
+    notifyListeners();
+    await _write(
+      key.isEmpty ? downloadThreadsKey : '$downloadThreadsPrefix$key',
+      '$next',
+    );
   }
 
   Future<void> _write(String key, String value) async {

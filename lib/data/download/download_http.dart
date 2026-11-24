@@ -23,6 +23,8 @@ class DownloadHttpResponse {
     required this.lastModified,
     required this.fileName,
     required this.stream,
+    this.abort,
+    this.detach,
   });
 
   final int statusCode;
@@ -34,6 +36,12 @@ class DownloadHttpResponse {
   final String lastModified;
   final String fileName;
   final Stream<List<int>> stream;
+
+  /// 取消 token 触发时直接 abort 底层请求，让 in-flight Range 立刻停止。
+  final void Function()? abort;
+
+  /// 响应流消费完毕后移除 cancelToken 监听，避免长任务累积监听器。
+  final void Function()? detach;
 }
 
 /// 直链下载的 HTTP 客户端。
@@ -70,6 +78,7 @@ class DownloadHttpClient {
     final contentType = range.contentType;
     if (contentType.toLowerCase().contains('text/html')) {
       _drain(range.stream);
+      range.detach?.call();
       throw const DownloadException('下载地址返回了网页而不是文件，链接可能已失效');
     }
     if (range.statusCode == 206 &&
@@ -78,6 +87,7 @@ class DownloadHttpClient {
         contentRange.end == 0 &&
         contentRange.total != null) {
       _drain(range.stream);
+      range.detach?.call();
       return DownloadProbe(
         finalUrl: range.finalUri.toString(),
         totalSize: contentRange.total!,
@@ -89,6 +99,7 @@ class DownloadHttpClient {
       );
     }
     _drain(range.stream);
+    range.detach?.call();
 
     // 服务器不接受 bytes=0-0：退化为普通 GET 读 Content-Length。
     final fallback = await _open(
@@ -99,9 +110,11 @@ class DownloadHttpClient {
     final total = fallback.contentLength ?? 0;
     if (fallback.contentType.toLowerCase().contains('text/html')) {
       _drain(fallback.stream);
+      fallback.detach?.call();
       throw const DownloadException('下载地址返回了网页而不是文件，链接可能已失效');
     }
     _drain(fallback.stream);
+    fallback.detach?.call();
     return DownloadProbe(
       finalUrl: fallback.finalUri.toString(),
       totalSize: total < 0 ? 0 : total,
@@ -147,6 +160,13 @@ class DownloadHttpClient {
       final request = await _client
           .getUrl(current)
           .timeout(const Duration(seconds: 15));
+      void abortRequest() {
+        try {
+          request.abort();
+        } catch (_) {}
+      }
+
+      cancelToken.addListener(abortRequest);
       request.followRedirects = false;
       request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
       for (final entry in currentHeaders.entries) {
@@ -156,6 +176,7 @@ class DownloadHttpClient {
         const Duration(seconds: 30),
       );
       if (response.isRedirect) {
+        cancelToken.removeListener(abortRequest);
         final location = response.headers.value(HttpHeaders.locationHeader);
         await response.drain<void>();
         if (location == null || location.isEmpty) {
@@ -199,6 +220,8 @@ class DownloadHttpClient {
           response.headers.value('content-disposition'),
         ),
         stream: response,
+        abort: abortRequest,
+        detach: () => cancelToken.removeListener(abortRequest),
       );
     }
     throw const DownloadException('下载地址重定向次数过多');

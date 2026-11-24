@@ -17,6 +17,7 @@ import '../../core/constants.dart';
 import '../../data/auth/account_repository.dart';
 import '../../data/backup/auth_backup_service.dart';
 import '../../data/system/open_url.dart';
+import '../../data/network/share_platform.dart';
 import '../../data/settings/app_settings.dart';
 import '../../ui/coming_soon.dart';
 import '../../ui/section_label.dart';
@@ -45,13 +46,21 @@ class _SettingsPageState extends State<SettingsPage> {
         _Item(
           icon: Icons.settings_suggest_outlined,
           title: '下载引擎',
-          value: 'Gopeed',
+          value: '内置',
         ),
-        _Item(icon: Icons.grain, title: '下载线程', value: '8'),
+        _Item(
+          icon: Icons.grain,
+          title: '下载线程',
+          subtitle: '按平台分别设置并发分片数（迅雷固定 8）',
+          value: '${settings?.downloadThreadsFor('') ?? AppSettings.defaultDownloadThreads}',
+          onTap: settings == null
+              ? null
+              : () => _showDownloadThreads(settings),
+        ),
         _Item(
           icon: Icons.folder_outlined,
           title: '下载目录',
-          value: 'Download/YunX',
+          value: 'Download',
         ),
         _Item(icon: Icons.tune, title: '下载设置'),
       ]),
@@ -161,6 +170,77 @@ class _SettingsPageState extends State<SettingsPage> {
     return repository == null ? null : AuthBackupService(repository);
   }
 
+  Future<void> _showDownloadThreads(AppSettings settings) async {
+    final platformKey = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('下载线程'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(dialogContext).pop(''),
+            child: _ThreadRow(
+              title: '通用 / 手动添加',
+              value: settings.downloadThreadsFor(''),
+            ),
+          ),
+          for (final platform in SharePlatform.values)
+            if (platform != SharePlatform.github)
+              SimpleDialogOption(
+                onPressed: () =>
+                    Navigator.of(dialogContext).pop(platform.name),
+                child: _ThreadRow(
+                  title: platform.displayName,
+                  value: settings.downloadThreadsFor(platform.name),
+                ),
+              ),
+        ],
+      ),
+    );
+    if (platformKey == null || !mounted) return;
+    final platform = platformKey.isEmpty
+        ? null
+        : SharePlatform.values
+              .where((item) => item.name == platformKey)
+              .firstOrNull;
+    final title = platform?.displayName ?? '通用 / 手动添加';
+    final current = settings.downloadThreadsFor(platformKey);
+    final options = platformKey == 'xunlei'
+        ? const [8]
+        : AppSettings.downloadThreadOptions;
+    final value = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: Text(title),
+        children: [
+          for (final option in options)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(dialogContext).pop(option),
+              child: Row(
+                children: [
+                  Expanded(child: Text('$option 线程')),
+                  if (option == current)
+                    Icon(
+                      Icons.check,
+                      size: 20,
+                      color: Theme.of(dialogContext).colorScheme.primary,
+                    ),
+                ],
+              ),
+            ),
+          if (platformKey == 'xunlei')
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 4, 24, 12),
+              child: Text('迅雷网盘固定 8 线程，避免服务端拒绝并发 Range 请求。'),
+            ),
+        ],
+      ),
+    );
+    if (value == null) return;
+    await settings.setDownloadThreads(platformKey, value);
+    if (!mounted) return;
+    showYunxSnackBar(context, '已设置为 $value 线程');
+  }
+
   Future<void> _exportAuth() async {
     final service = _backup;
     if (service == null) {
@@ -202,6 +282,28 @@ class _SettingsPageState extends State<SettingsPage> {
       if (!mounted) return;
       showYunxSnackBar(context, '导入失败：$e');
     }
+  }
+}
+
+class _ThreadRow extends StatelessWidget {
+  const _ThreadRow({required this.title, required this.value});
+
+  final String title;
+  final int value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(child: Text(title)),
+        Text(
+          '$value 线程',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
   }
 }
 
