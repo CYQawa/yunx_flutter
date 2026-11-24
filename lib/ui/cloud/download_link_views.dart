@@ -16,8 +16,9 @@ import '../snackbar.dart';
 /// 单文件直链弹窗（解析页 / 个人网盘页共用）。
 Future<void> showDownloadLinkDialog(
   BuildContext context,
-  DownloadLink link,
-) async {
+  DownloadLink link, {
+  Future<void> Function(DownloadLink link)? onDownload,
+}) async {
   if (!context.mounted) return;
   await showDialog<void>(
     context: context,
@@ -62,6 +63,16 @@ Future<void> showDownloadLinkDialog(
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('关闭'),
           ),
+          if (onDownload != null)
+            FilledButton.tonalIcon(
+              onPressed: () async {
+                Navigator.of(dialogContext).pop();
+                if (!context.mounted) return;
+                await onDownload(link);
+              },
+              icon: const Icon(Icons.download, size: 18),
+              label: const Text('下载'),
+            ),
           FilledButton.icon(
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: link.url));
@@ -82,8 +93,9 @@ Future<void> showDownloadLinkDialog(
 /// 文件夹 / 批量直链列表（只做取直链，不启动下载器）。
 Future<void> showFolderLinksSheet(
   BuildContext context,
-  List<DownloadLink> links,
-) async {
+  List<DownloadLink> links, {
+  Future<void> Function(DownloadLink link)? onDownload,
+}) async {
   if (!context.mounted) return;
   await showModalBottomSheet<void>(
     context: context,
@@ -144,16 +156,31 @@ Future<void> showFolderLinksSheet(
                         overflow: TextOverflow.ellipsis,
                       ),
                       subtitle: Text(formatBytes(link.size)),
-                      trailing: IconButton(
-                        tooltip: '复制直链',
-                        icon: const Icon(Icons.copy, size: 18),
-                        onPressed: () async {
-                          await Clipboard.setData(
-                            ClipboardData(text: link.url),
-                          );
-                          if (!context.mounted) return;
-                          showYunxSnackBar(context, '直链已复制');
-                        },
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (onDownload != null)
+                            IconButton(
+                              tooltip: '下载',
+                              icon: const Icon(Icons.download, size: 18),
+                              onPressed: () async {
+                                Navigator.of(sheetContext).pop();
+                                if (!context.mounted) return;
+                                await onDownload(link);
+                              },
+                            ),
+                          IconButton(
+                            tooltip: '复制直链',
+                            icon: const Icon(Icons.copy, size: 18),
+                            onPressed: () async {
+                              await Clipboard.setData(
+                                ClipboardData(text: link.url),
+                              );
+                              if (!context.mounted) return;
+                              showYunxSnackBar(context, '直链已复制');
+                            },
+                          ),
+                        ],
                       ),
                     ),
                   );

@@ -16,11 +16,11 @@ import '../../data/auth/xunlei_token_service.dart';
 import '../../features/announcements/announcement_controller.dart';
 import '../../features/announcements/announcement_detail_page.dart';
 import '../../features/announcements/announcement_popup.dart';
+import '../../features/download/download_controller.dart';
 import '../../features/download/download_page.dart';
 import '../../features/drive/drive_page.dart';
 import '../../features/resolve/resolve_page.dart';
 import '../../features/settings/settings_page.dart';
-import '../../ui/coming_soon.dart';
 import 'main_tab.dart';
 import 'tab_switcher.dart';
 
@@ -117,49 +117,52 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
     return AnnouncementScope(
       controller: _announcements,
-      child: Scaffold(
-        body: useRail
-            ? Row(
-                children: [
-                  NavigationRail(
-                    selectedIndex: _index,
-                    onDestinationSelected: (i) => setState(() => _index = i),
-                    labelType: NavigationRailLabelType.selected,
-                    destinations: [
-                      for (final tab in MainTab.values)
-                        NavigationRailDestination(
-                          icon: Icon(tab.icon),
-                          selectedIcon: Icon(tab.selectedIcon),
-                          label: Text(tab.label),
-                        ),
-                    ],
-                  ),
-                  const VerticalDivider(width: 1),
-                  Expanded(child: content),
-                ],
-              )
-            : content,
-        floatingActionButton: _index == MainTab.download.index
-            ? FloatingActionButton(
-                tooltip: '添加下载任务',
-                onPressed: () => showComingSoon(context, '添加下载任务'),
-                child: const Icon(Icons.add),
-              )
-            : null,
-        bottomNavigationBar: useRail
-            ? null
-            : NavigationBar(
-                selectedIndex: _index,
-                onDestinationSelected: (i) => setState(() => _index = i),
-                destinations: [
-                  for (final tab in MainTab.values)
-                    NavigationDestination(
-                      icon: Icon(tab.icon),
-                      selectedIcon: Icon(tab.selectedIcon),
-                      label: tab.label,
+      child: Builder(
+        builder: (context) => Scaffold(
+          body: useRail
+              ? Row(
+                  children: [
+                    NavigationRail(
+                      selectedIndex: _index,
+                      onDestinationSelected: (i) => setState(() => _index = i),
+                      labelType: NavigationRailLabelType.selected,
+                      destinations: [
+                        for (final tab in MainTab.values)
+                          NavigationRailDestination(
+                            icon: Icon(tab.icon),
+                            selectedIcon: Icon(tab.selectedIcon),
+                            label: Text(tab.label),
+                          ),
+                      ],
                     ),
-                ],
-              ),
+                    const VerticalDivider(width: 1),
+                    Expanded(child: content),
+                  ],
+                )
+              : content,
+          floatingActionButton: _index == MainTab.download.index
+              ? FloatingActionButton(
+                  tooltip: '添加下载任务',
+                  onPressed: () =>
+                      showAddDownloadDialog(context, DownloadScope.of(context)),
+                  child: const Icon(Icons.add),
+                )
+              : null,
+          bottomNavigationBar: useRail
+              ? null
+              : NavigationBar(
+                  selectedIndex: _index,
+                  onDestinationSelected: (i) => setState(() => _index = i),
+                  destinations: [
+                    for (final tab in MainTab.values)
+                      NavigationDestination(
+                        icon: Icon(tab.icon),
+                        selectedIcon: Icon(tab.selectedIcon),
+                        label: tab.label,
+                      ),
+                  ],
+                ),
+        ),
       ),
     );
   }

@@ -73,7 +73,37 @@ class MetaEntries extends Table {
   Set<Column> get primaryKey => {key};
 }
 
-@DriftDatabase(tables: [Accounts, Settings, MetaEntries, Bookmarks])
+/// 下载任务。
+@DataClassName('DownloadTaskRow')
+class DownloadTasks extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get url => text()();
+  TextColumn get finalUrl => text().withDefault(const Constant(''))();
+  TextColumn get fileName => text()();
+  TextColumn get mimeType => text().withDefault(const Constant(''))();
+  TextColumn get workDir => text().withDefault(const Constant(''))();
+  TextColumn get saveUri => text().withDefault(const Constant(''))();
+  IntColumn get totalSize => integer().withDefault(const Constant(0))();
+  IntColumn get downloadedSize => integer().withDefault(const Constant(0))();
+  IntColumn get status => integer().withDefault(const Constant(0))();
+  TextColumn get error => text().withDefault(const Constant(''))();
+  TextColumn get headersJson => text().withDefault(const Constant('{}'))();
+  TextColumn get platform => text().withDefault(const Constant(''))();
+  TextColumn get accountId => text().nullable()();
+  TextColumn get cleanupDirFid => text().nullable()();
+  IntColumn get chunkCount => integer().withDefault(const Constant(0))();
+  IntColumn get createTime => integer()();
+  IntColumn get completedAt => integer().withDefault(const Constant(0))();
+  IntColumn get avgSpeed => integer().withDefault(const Constant(0))();
+  TextColumn get etag => text().withDefault(const Constant(''))();
+  TextColumn get lastModified => text().withDefault(const Constant(''))();
+  TextColumn get engine => text().withDefault(const Constant('builtin'))();
+  TextColumn get engineTaskId => text().withDefault(const Constant(''))();
+}
+
+@DriftDatabase(
+  tables: [Accounts, Settings, MetaEntries, Bookmarks, DownloadTasks],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
@@ -83,17 +113,20 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.memory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-        onCreate: (m) => m.createAll(),
-        onUpgrade: (m, from, to) async {
-          if (from < 2) {
-            await m.createTable(bookmarks);
-          }
-        },
-      );
+    onCreate: (m) => m.createAll(),
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.createTable(bookmarks);
+      }
+      if (from < 3) {
+        await m.createTable(downloadTasks);
+      }
+    },
+  );
 
   static QueryExecutor _openConnection() {
     return LazyDatabase(() async {

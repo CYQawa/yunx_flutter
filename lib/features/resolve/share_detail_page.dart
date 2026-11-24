@@ -14,11 +14,13 @@ import '../../data/auth/bookmark_repository.dart';
 import '../../data/cloud/drive_provider.dart';
 import '../../data/cloud/drive_providers.dart';
 import '../../data/network/quark_models.dart';
+import '../../data/download/download_headers.dart';
 import '../../data/network/share_platform.dart';
 import '../../ui/cloud/cloud_widgets.dart';
 import '../../ui/cloud/download_link_views.dart';
 import '../../ui/cloud/share_file_action_sheet.dart';
 import '../../ui/snackbar.dart';
+import '../download/download_controller.dart';
 import '../preview/preview_kind.dart';
 import '../preview/preview_page.dart';
 
@@ -242,8 +244,10 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
     });
   }
 
-  List<ShareFile> get _selectedFiles =>
-      [for (final file in _files) if (_selected.contains(file.fid)) file];
+  List<ShareFile> get _selectedFiles => [
+    for (final file in _files)
+      if (_selected.contains(file.fid)) file,
+  ];
 
   Future<void> _downloadSelected() async {
     final provider = _provider;
@@ -297,7 +301,7 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
         return;
       }
       _exitSelection();
-      await showFolderLinksSheet(context, links);
+      await showFolderLinksSheet(context, links, onDownload: _enqueueDownload);
     } catch (e) {
       if (!mounted) return;
       setState(() => _batchProgress = null);
@@ -323,9 +327,7 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
           builder: (_) => PreviewPage(
             fileName: file.name,
             url: link.url,
-            headers: link.cookie.isEmpty
-                ? const {}
-                : {'Cookie': link.cookie},
+            headers: link.cookie.isEmpty ? const {} : {'Cookie': link.cookie},
           ),
         ),
       );
@@ -333,6 +335,26 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
       if (!mounted) return;
       setState(() => _fetchingFid = null);
       showYunxSnackBar(context, e.toString());
+    }
+  }
+
+  Future<void> _enqueueDownload(DownloadLink link) async {
+    final controller = DownloadScope.maybeOf(context);
+    if (controller == null) {
+      if (mounted) showYunxSnackBar(context, '下载器未初始化');
+      return;
+    }
+    try {
+      await controller.enqueue(
+        buildDownloadRequest(
+          platform: widget.platform,
+          account: widget.account,
+          link: link,
+        ),
+      );
+      if (mounted) showYunxSnackBar(context, '已加入下载队列');
+    } catch (e) {
+      if (mounted) showYunxSnackBar(context, e.toString());
     }
   }
 
@@ -351,7 +373,7 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
       setState(() {
         _fetchingFid = null;
       });
-      await showDownloadLinkDialog(context, link);
+      await showDownloadLinkDialog(context, link, onDownload: _enqueueDownload);
     } catch (e) {
       if (!mounted) return;
       setState(() => _fetchingFid = null);
@@ -408,7 +430,7 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
         showYunxSnackBar(context, '没有取到可用的下载直链');
         return;
       }
-      await showFolderLinksSheet(context, links);
+      await showFolderLinksSheet(context, links, onDownload: _enqueueDownload);
     } catch (e) {
       if (!mounted) return;
       setState(() => _batchProgress = null);
@@ -434,11 +456,11 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
       onSave: account == null
           ? null
           : (target) => provider.saveShareFile(
-                account: account,
-                session: session,
-                file: file,
-                toDirFid: target,
-              ),
+              account: account,
+              session: session,
+              file: file,
+              toDirFid: target,
+            ),
       onLoginRequired: () => showYunxSnackBar(
         context,
         '转存需要先登录${widget.platform.displayName}（未登录仅能浏览文件列表）',
@@ -526,8 +548,8 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
     final theme = Theme.of(context);
     final title = _path.isEmpty
         ? (_session?.title.isNotEmpty == true
-            ? _session!.title
-            : '${widget.platform.displayName}分享')
+              ? _session!.title
+              : '${widget.platform.displayName}分享')
         : _path.last.name;
 
     return PopScope(
@@ -550,12 +572,7 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
             overflow: TextOverflow.ellipsis,
           ),
           actions: _selectionMode
-              ? [
-                  TextButton(
-                    onPressed: _selectAll,
-                    child: const Text('全选'),
-                  ),
-                ]
+              ? [TextButton(onPressed: _selectAll, child: const Text('全选'))]
               : [
                   if (widget.bookmarks != null)
                     IconButton(
@@ -650,10 +667,7 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
                     child: const Text('返回'),
                   ),
                   const SizedBox(width: 12),
-                  FilledButton(
-                    onPressed: _loadRoot,
-                    child: const Text('重试'),
-                  ),
+                  FilledButton(onPressed: _loadRoot, child: const Text('重试')),
                 ],
               ),
             ],
@@ -712,7 +726,8 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
                             child: TextField(
                               controller: _searchController,
                               autofocus: true,
-                              onChanged: (value) => setState(() => _query = value),
+                              onChanged: (value) =>
+                                  setState(() => _query = value),
                               decoration: InputDecoration(
                                 hintText: '搜索当前目录文件',
                                 prefixIcon: const Icon(Icons.search),
@@ -753,8 +768,8 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
                               child: Text(
                                 (_provider?.supportsGuestDownload ?? false)
                                     ? (widget.platform == SharePlatform.quark
-                                        ? '游客可浏览并下载约 50MB 内的小文件；大文件请在网盘页登录后解析'
-                                        : '游客可浏览文件列表，部分分享可直接下载；受限分享请在网盘页登录')
+                                          ? '游客可浏览并下载约 50MB 内的小文件；大文件请在网盘页登录后解析'
+                                          : '游客可浏览文件列表，部分分享可直接下载；受限分享请在网盘页登录')
                                     : '游客可浏览文件列表；下载与转存请先在网盘页登录',
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: theme.colorScheme.onSecondaryContainer,
@@ -861,15 +876,20 @@ class _ShareSelectionBar extends StatelessWidget {
                             size: 22,
                             color: enabled
                                 ? scheme.primary
-                                : scheme.onSurfaceVariant.withValues(alpha: 0.38),
+                                : scheme.onSurfaceVariant.withValues(
+                                    alpha: 0.38,
+                                  ),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             canDownload ? '下载选中' : '登录后可下载',
-                            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
                                   color: enabled
                                       ? scheme.primary
-                                      : scheme.onSurfaceVariant.withValues(alpha: 0.38),
+                                      : scheme.onSurfaceVariant.withValues(
+                                          alpha: 0.38,
+                                        ),
                                 ),
                           ),
                         ],

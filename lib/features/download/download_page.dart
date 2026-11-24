@@ -6,39 +6,59 @@
  * 详见项目根目录 LICENSE。
  */
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/navigation/app_top_bar.dart';
 import '../../app/navigation/main_tab.dart';
 import '../../app/theme/app_shapes.dart';
-import '../../ui/coming_soon.dart';
+import '../../data/db/app_database.dart';
+import '../../data/download/download_models.dart';
 import '../../ui/format.dart';
-import '../../ui/mock_data.dart';
+import '../../ui/snackbar.dart';
 import '../../ui/wavy_progress.dart';
+import 'download_controller.dart';
 
 class DownloadPage extends StatelessWidget {
-  const DownloadPage({super.key, this.tasks = MockData.tasks});
-
-  final List<MockTask> tasks;
+  const DownloadPage({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final controller = DownloadScope.maybeOf(context);
+    if (controller == null) return const SizedBox.shrink();
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) => _DownloadView(controller: controller),
+    );
+  }
+}
+
+class _DownloadView extends StatelessWidget {
+  const _DownloadView({required this.controller});
+
+  final DownloadController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final tasks = controller.tasks;
     return CustomScrollView(
       slivers: [
         buildTopBar(tab: MainTab.download),
         if (tasks.isEmpty)
-          const SliverFillRemaining(
-            hasScrollBody: false,
-            child: _EmptyState(),
-          )
+          const SliverFillRemaining(hasScrollBody: false, child: _EmptyState())
         else ...[
-          SliverToBoxAdapter(child: _BatchBar(tasks: tasks)),
+          SliverToBoxAdapter(child: _BatchBar(controller: controller)),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
             sliver: SliverList.separated(
               itemCount: tasks.length,
               separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, i) => _TaskCard(task: tasks[i]),
+              itemBuilder: (context, i) => _TaskCard(
+                controller: controller,
+                task: tasks[i],
+                stats: controller.stats[tasks[i].id],
+              ),
             ),
           ),
         ],
@@ -47,35 +67,39 @@ class DownloadPage extends StatelessWidget {
   }
 }
 
-/// 批量操作栏：全部暂停 / 全部开始 / 删除全部。
 class _BatchBar extends StatelessWidget {
-  const _BatchBar({required this.tasks});
+  const _BatchBar({required this.controller});
 
-  final List<MockTask> tasks;
+  final DownloadController controller;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final hasActive = tasks.any((t) => t.status == TaskStatus.running);
-    final hasResumable = tasks.any((t) => t.status == TaskStatus.paused);
-
+    final hasActive = controller.tasks.any(
+      (t) => t.status == DownloadStatus.downloading,
+    );
+    final hasResumable = controller.tasks.any(
+      (t) =>
+          t.status == DownloadStatus.paused ||
+          t.status == DownloadStatus.failed,
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
       child: Row(
         children: [
           TextButton.icon(
-            onPressed: hasActive ? () => showComingSoon(context, '全部暂停') : null,
+            onPressed: hasActive ? controller.pauseAll : null,
             icon: const Icon(Icons.pause, size: 16),
             label: const Text('全部暂停'),
           ),
           TextButton.icon(
-            onPressed: hasResumable ? () => showComingSoon(context, '全部开始') : null,
+            onPressed: hasResumable ? controller.resumeAll : null,
             icon: const Icon(Icons.play_arrow, size: 16),
             label: const Text('全部开始'),
           ),
           const Spacer(),
           TextButton.icon(
-            onPressed: () => showComingSoon(context, '删除全部'),
+            onPressed: () => _confirmDeleteAll(context, controller),
             icon: Icon(Icons.delete_outline, size: 16, color: scheme.error),
             label: Text('删除全部', style: TextStyle(color: scheme.error)),
           ),
@@ -92,7 +116,6 @@ class _EmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -106,7 +129,11 @@ class _EmptyState extends StatelessWidget {
                 color: scheme.surfaceContainerHighest,
                 shape: BoxShape.circle,
               ),
-              child: Icon(Icons.download, size: 28, color: scheme.onSurfaceVariant),
+              child: Icon(
+                Icons.download,
+                size: 28,
+                color: scheme.onSurfaceVariant,
+              ),
             ),
             const SizedBox(height: 16),
             Text(
@@ -131,48 +158,89 @@ class _EmptyState extends StatelessWidget {
 }
 
 class _TaskCard extends StatelessWidget {
-  const _TaskCard({required this.task});
+  const _TaskCard({
+    required this.controller,
+    required this.task,
+    required this.stats,
+  });
 
-  final MockTask task;
+  final DownloadController controller;
+  final DownloadTaskRow task;
+  final DownloadStats? stats;
 
-  bool get _isRunning => task.status == TaskStatus.running;
-  bool get _isDone => task.status == TaskStatus.done;
-
+  bool get _isRunning => task.status == DownloadStatus.downloading;
+  bool get _isDone => task.status == DownloadStatus.completed;
+  bool get _isFailed => task.status == DownloadStatus.failed;
   String get _statusTitle => switch (task.status) {
-        TaskStatus.running => '下载中',
-        TaskStatus.paused => '已暂停',
-        TaskStatus.done => '已完成',
-      };
+    DownloadStatus.queued => '等待中',
+    DownloadStatus.downloading => '下载中',
+    DownloadStatus.paused => '已暂停',
+    DownloadStatus.completed => '已完成',
+    DownloadStatus.failed => '下载失败',
+    _ => '未知状态',
+  };
 
-  String get _statusLine =>
-      '$_statusTitle · ${formatBytes(task.receivedBytes)} / ${formatBytes(task.totalBytes)}';
+  double get _progress {
+    final total = stats?.totalBytes ?? task.totalSize;
+    final downloaded = stats?.downloadedBytes ?? task.downloadedSize;
+    if (total <= 0) return 0;
+    return (downloaded / total).clamp(0, 1);
+  }
 
-  String get _footerText {
-    if (_isDone) return formatBytes(task.totalBytes);
-    final percent = (task.progress * 100).clamp(0, 100).toStringAsFixed(0);
-    return '已下载 ${formatBytes(task.receivedBytes)} / ${formatBytes(task.totalBytes)} · $percent%';
+  String get _statusLine {
+    final total = stats?.totalBytes ?? task.totalSize;
+    final downloaded = stats?.downloadedBytes ?? task.downloadedSize;
+    final size = total > 0
+        ? '${formatBytes(downloaded)} / ${formatBytes(total)}'
+        : formatBytes(downloaded);
+    return '$_statusTitle · $size';
+  }
+
+  String get _footer {
+    if (_isDone) {
+      return '${formatBytes(task.downloadedSize)} · ${formatSpeed(task.avgSpeed)}';
+    }
+    final total = stats?.totalBytes ?? task.totalSize;
+    final downloaded = stats?.downloadedBytes ?? task.downloadedSize;
+    final percent = total > 0 ? (downloaded * 100 / total).round() : 0;
+    return '已下载 ${formatBytes(downloaded)}'
+        '${total > 0 ? ' / ${formatBytes(total)}' : ''} · $percent%';
   }
 
   String? get _liveStats {
-    if (!_isRunning || task.speedBytes <= 0) return null;
-    final remainMs =
-        (task.totalBytes - task.receivedBytes) ~/ task.speedBytes * 1000;
-    return '${formatSpeed(task.speedBytes)} · 剩余 ${formatRemain(remainMs)} · ${task.chunkCount} 线程';
+    if (!_isRunning) return null;
+    final speed = stats?.bytesPerSecond ?? 0;
+    if (speed <= 0) return null;
+    final remain = (stats?.totalBytes ?? 0) - (stats?.downloadedBytes ?? 0);
+    final eta = remain > 0 ? Duration(seconds: (remain / speed).round()) : null;
+    final pieces = [
+      formatSpeed(speed.round()),
+      if (eta != null) '剩余 ${formatRemain(eta.inMilliseconds)}',
+      '${stats?.connections ?? 0} 线程',
+    ];
+    return pieces.join(' · ');
   }
 
-  IconData get _actionIcon => switch (task.status) {
-        TaskStatus.running => Icons.pause,
-        TaskStatus.paused => Icons.play_arrow,
-        TaskStatus.done => Icons.open_in_new,
-      };
+  IconData get _actionIcon => _isRunning
+      ? Icons.pause
+      : _isDone
+      ? Icons.open_in_new
+      : Icons.play_arrow;
+
+  String get _actionTooltip => _isRunning
+      ? '暂停'
+      : _isDone
+      ? '打开'
+      : '继续';
 
   void _onAction(BuildContext context) {
-    final label = switch (task.status) {
-      TaskStatus.running => '暂停',
-      TaskStatus.paused => '继续',
-      TaskStatus.done => '打开文件',
-    };
-    showComingSoon(context, label);
+    if (_isRunning) {
+      unawaited(controller.pause(task.id));
+    } else if (_isDone) {
+      unawaited(controller.open(task.id));
+    } else {
+      unawaited(controller.resume(task.id));
+    }
   }
 
   @override
@@ -180,7 +248,8 @@ class _TaskCard extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final shapes = AppShapes.of(context);
-    final stats = _liveStats;
+    final live = _liveStats;
+    final failed = _isFailed && task.error.isNotEmpty;
 
     return Card(
       elevation: 0,
@@ -226,7 +295,9 @@ class _TaskCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodyMedium?.copyWith(
-                          color: scheme.onSurfaceVariant,
+                          color: failed
+                              ? scheme.error
+                              : scheme.onSurfaceVariant,
                         ),
                       ),
                     ],
@@ -234,20 +305,18 @@ class _TaskCard extends StatelessWidget {
                 ),
                 IconButton(
                   onPressed: () => _onAction(context),
-                  icon: Icon(_actionIcon, color: scheme.primary),
-                  tooltip: switch (task.status) {
-                    TaskStatus.running => '暂停',
-                    TaskStatus.paused => '继续',
-                    TaskStatus.done => '打开',
-                  },
+                  icon: Icon(
+                    _actionIcon,
+                    color: _isFailed ? scheme.error : scheme.primary,
+                  ),
+                  tooltip: _actionTooltip,
                 ),
               ],
             ),
-            const SizedBox(height: 12),
             if (!_isDone) ...[
-              if (stats != null) ...[
+              if (live != null) ...[
                 Text(
-                  stats,
+                  live,
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: scheme.primary,
                   ),
@@ -255,26 +324,41 @@ class _TaskCard extends StatelessWidget {
                 const SizedBox(height: 6),
               ],
               WavyProgress(
-                value: task.progress,
+                value: _progress,
                 color: scheme.primary,
                 trackColor: scheme.surfaceContainerHighest,
                 waving: _isRunning,
               ),
               const SizedBox(height: 8),
             ],
+            if (failed) ...[
+              Text(
+                task.error,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.error,
+                ),
+              ),
+              const SizedBox(height: 4),
+            ],
             Row(
               children: [
                 Expanded(
                   child: Text(
-                    _footerText,
+                    _footer,
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),
                   ),
                 ),
                 TextButton.icon(
-                  onPressed: () => showComingSoon(context, '删除任务'),
-                  icon: Icon(Icons.delete_outline, size: 14, color: scheme.error),
+                  onPressed: () => _confirmDelete(context),
+                  icon: Icon(
+                    Icons.delete_outline,
+                    size: 14,
+                    color: scheme.error,
+                  ),
                   label: Text('删除', style: TextStyle(color: scheme.error)),
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
@@ -286,6 +370,213 @@ class _TaskCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+
+  Future<void> _confirmDelete(BuildContext context) async {
+    final deleteLocal = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => _DeleteDialog(
+        title: '删除任务',
+        message: '确定删除「${task.fileName}」吗？',
+        allowDeleteLocal: _isDone,
+      ),
+    );
+    if (deleteLocal == null) return;
+    await controller.remove(task.id, deleteLocal: deleteLocal);
+  }
+}
+
+class _DeleteDialog extends StatefulWidget {
+  const _DeleteDialog({
+    required this.title,
+    required this.message,
+    required this.allowDeleteLocal,
+  });
+
+  final String title;
+  final String message;
+  final bool allowDeleteLocal;
+
+  @override
+  State<_DeleteDialog> createState() => _DeleteDialogState();
+}
+
+class _DeleteDialogState extends State<_DeleteDialog> {
+  bool _deleteLocal = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(widget.message),
+          if (widget.allowDeleteLocal) ...[
+            const SizedBox(height: 8),
+            CheckboxListTile(
+              value: _deleteLocal,
+              onChanged: (v) => setState(() => _deleteLocal = v ?? false),
+              title: const Text('同时删除本地文件'),
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_deleteLocal),
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+          child: Text(
+            widget.allowDeleteLocal ? '删除' : '删除任务',
+            style: TextStyle(color: Theme.of(context).colorScheme.onError),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+Future<void> _confirmDeleteAll(
+  BuildContext context,
+  DownloadController controller,
+) async {
+  final deleteLocal = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => const _DeleteDialog(
+      title: '删除全部任务',
+      message: '确定删除所有下载任务吗？删除后任务记录将被清除，且不可恢复。',
+      allowDeleteLocal: true,
+    ),
+  );
+  if (deleteLocal == null) return;
+  await controller.removeAll(deleteLocal: deleteLocal);
+}
+
+Future<void> showAddDownloadDialog(
+  BuildContext context,
+  DownloadController controller,
+) async {
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) => _AddDownloadDialog(controller: controller),
+  );
+}
+
+class _AddDownloadDialog extends StatefulWidget {
+  const _AddDownloadDialog({required this.controller});
+
+  final DownloadController controller;
+
+  @override
+  State<_AddDownloadDialog> createState() => _AddDownloadDialogState();
+}
+
+class _AddDownloadDialogState extends State<_AddDownloadDialog> {
+  final _url = TextEditingController();
+  final _name = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _url.dispose();
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final raw = _url.text.trim();
+    final uri = Uri.tryParse(raw);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      setState(
+        () => _error = raw.startsWith('magnet:')
+            ? '磁力链接需要 Gopeed 引擎：内核未导入或未切换时会直接提示，不会被当成普通链接去下载'
+            : '请输入有效的 http/https 下载链接',
+      );
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final name = _name.text.trim();
+    await widget.controller.enqueue(
+      DownloadRequest(
+        url: raw,
+        fileName: name.isEmpty
+            ? Uri.decodeComponent(uri.pathSegments.last)
+            : name,
+      ),
+    );
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    showYunxSnackBar(context, '已加入下载队列');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('添加下载任务'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '下载文件将保存到 Download 目录',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _url,
+              autofocus: true,
+              keyboardType: TextInputType.url,
+              decoration: InputDecoration(
+                labelText: '文件直链 URL',
+                hintText: '文件直链 URL 或磁力链接',
+                border: const OutlineInputBorder(),
+                errorText: _error,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _name,
+              decoration: const InputDecoration(
+                labelText: '保存文件名',
+                hintText: '留空则使用链接文件名',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : _submit,
+          child: _busy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('开始下载'),
+        ),
+      ],
     );
   }
 }
