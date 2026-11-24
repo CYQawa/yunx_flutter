@@ -12,7 +12,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/constants.dart';
 import '../data/auth/account_repository.dart';
+import '../data/download/download_repository.dart';
 import '../data/settings/app_settings.dart';
+import '../features/download/download_controller.dart';
 import '../features/onboarding/onboarding_page.dart';
 import 'navigation/app_shell.dart';
 import 'theme/app_theme.dart';
@@ -33,10 +35,21 @@ class _YunXAppState extends State<YunXApp> {
   late final AppSettings _settings =
       widget.settings ?? AppSettings(widget.repository.database);
 
+  late final DownloadController _downloads = DownloadController(
+    repository: DownloadRepository(widget.repository.database),
+  );
+
   @override
   void initState() {
     super.initState();
     unawaited(_settings.load());
+    unawaited(_downloads.start());
+  }
+
+  @override
+  void dispose() {
+    _downloads.dispose();
+    super.dispose();
   }
 
   ThemeMode get _themeMode => switch (_settings.darkMode) {
@@ -57,33 +70,39 @@ class _YunXAppState extends State<YunXApp> {
   Widget build(BuildContext context) {
     return AppSettingsScope(
       settings: _settings,
-      child: AnimatedBuilder(
-        animation: _settings,
-        builder: (context, _) {
-          return MaterialApp(
-            title: AppInfo.displayName,
-            debugShowCheckedModeBanner: false,
-            theme: buildTheme(brightness: Brightness.light, seed: _seedColor),
-            darkTheme: buildTheme(
-              brightness: Brightness.dark,
-              seed: _seedColor,
-            ),
-            themeMode: _themeMode,
-            builder: (context, child) {
-              if (!MediaQuery.highContrastOf(context)) return child!;
-              // 系统开启高对比度时切到高对比方案
-              return Theme(
-                data: buildTheme(
-                  brightness: Theme.of(context).brightness,
-                  contrast: AppContrast.high,
-                  seed: _seedColor,
-                ),
-                child: child!,
-              );
-            },
-            home: _RootGate(repository: widget.repository, settings: _settings),
-          );
-        },
+      child: DownloadScope(
+        controller: _downloads,
+        child: AnimatedBuilder(
+          animation: _settings,
+          builder: (context, _) {
+            return MaterialApp(
+              title: AppInfo.displayName,
+              debugShowCheckedModeBanner: false,
+              theme: buildTheme(brightness: Brightness.light, seed: _seedColor),
+              darkTheme: buildTheme(
+                brightness: Brightness.dark,
+                seed: _seedColor,
+              ),
+              themeMode: _themeMode,
+              builder: (context, child) {
+                if (!MediaQuery.highContrastOf(context)) return child!;
+                // 系统开启高对比度时切到高对比方案
+                return Theme(
+                  data: buildTheme(
+                    brightness: Theme.of(context).brightness,
+                    contrast: AppContrast.high,
+                    seed: _seedColor,
+                  ),
+                  child: child!,
+                );
+              },
+              home: _RootGate(
+                repository: widget.repository,
+                settings: _settings,
+              ),
+            );
+          },
+        ),
       ),
     );
   }

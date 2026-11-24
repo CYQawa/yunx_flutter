@@ -38,7 +38,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(_layerOpacity(tester, '开始解析'), 1);
-    expect(_layerOpacity(tester, '壁纸合集.zip'), 0);
+    expect(_layerOpacity(tester, '暂无下载任务'), 0);
   });
 
   testWidgets('点下载切到下载页', (tester) async {
@@ -59,7 +59,7 @@ void main() {
     // 下载页有循环波浪动画，等到切换动画结束即可
     await tester.pump(const Duration(milliseconds: 600));
 
-    expect(_layerOpacity(tester, '壁纸合集.zip'), 1);
+    expect(_layerOpacity(tester, '暂无下载任务'), 1);
     expect(_layerOpacity(tester, '开始解析'), 0);
   });
 
@@ -71,7 +71,7 @@ void main() {
     await tester.pumpWidget(await _app());
     await tester.pumpAndSettle();
 
-    double dx() => tester.getTopLeft(find.text('壁纸合集.zip')).dx;
+    double dx() => tester.getTopLeft(find.text('暂无下载任务')).dx;
     final before = dx();
 
     await tester.tap(

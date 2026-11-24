@@ -1519,6 +1519,1222 @@ class BookmarksCompanion extends UpdateCompanion<BookmarkRow> {
   }
 }
 
+class $DownloadTasksTable extends DownloadTasks
+    with TableInfo<$DownloadTasksTable, DownloadTaskRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DownloadTasksTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _urlMeta = const VerificationMeta('url');
+  @override
+  late final GeneratedColumn<String> url = GeneratedColumn<String>(
+    'url',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _finalUrlMeta = const VerificationMeta(
+    'finalUrl',
+  );
+  @override
+  late final GeneratedColumn<String> finalUrl = GeneratedColumn<String>(
+    'final_url',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _fileNameMeta = const VerificationMeta(
+    'fileName',
+  );
+  @override
+  late final GeneratedColumn<String> fileName = GeneratedColumn<String>(
+    'file_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _mimeTypeMeta = const VerificationMeta(
+    'mimeType',
+  );
+  @override
+  late final GeneratedColumn<String> mimeType = GeneratedColumn<String>(
+    'mime_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _workDirMeta = const VerificationMeta(
+    'workDir',
+  );
+  @override
+  late final GeneratedColumn<String> workDir = GeneratedColumn<String>(
+    'work_dir',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _saveUriMeta = const VerificationMeta(
+    'saveUri',
+  );
+  @override
+  late final GeneratedColumn<String> saveUri = GeneratedColumn<String>(
+    'save_uri',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _totalSizeMeta = const VerificationMeta(
+    'totalSize',
+  );
+  @override
+  late final GeneratedColumn<int> totalSize = GeneratedColumn<int>(
+    'total_size',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _downloadedSizeMeta = const VerificationMeta(
+    'downloadedSize',
+  );
+  @override
+  late final GeneratedColumn<int> downloadedSize = GeneratedColumn<int>(
+    'downloaded_size',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<int> status = GeneratedColumn<int>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _errorMeta = const VerificationMeta('error');
+  @override
+  late final GeneratedColumn<String> error = GeneratedColumn<String>(
+    'error',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _headersJsonMeta = const VerificationMeta(
+    'headersJson',
+  );
+  @override
+  late final GeneratedColumn<String> headersJson = GeneratedColumn<String>(
+    'headers_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _platformMeta = const VerificationMeta(
+    'platform',
+  );
+  @override
+  late final GeneratedColumn<String> platform = GeneratedColumn<String>(
+    'platform',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _accountIdMeta = const VerificationMeta(
+    'accountId',
+  );
+  @override
+  late final GeneratedColumn<String> accountId = GeneratedColumn<String>(
+    'account_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _cleanupDirFidMeta = const VerificationMeta(
+    'cleanupDirFid',
+  );
+  @override
+  late final GeneratedColumn<String> cleanupDirFid = GeneratedColumn<String>(
+    'cleanup_dir_fid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _chunkCountMeta = const VerificationMeta(
+    'chunkCount',
+  );
+  @override
+  late final GeneratedColumn<int> chunkCount = GeneratedColumn<int>(
+    'chunk_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _createTimeMeta = const VerificationMeta(
+    'createTime',
+  );
+  @override
+  late final GeneratedColumn<int> createTime = GeneratedColumn<int>(
+    'create_time',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _completedAtMeta = const VerificationMeta(
+    'completedAt',
+  );
+  @override
+  late final GeneratedColumn<int> completedAt = GeneratedColumn<int>(
+    'completed_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _avgSpeedMeta = const VerificationMeta(
+    'avgSpeed',
+  );
+  @override
+  late final GeneratedColumn<int> avgSpeed = GeneratedColumn<int>(
+    'avg_speed',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _etagMeta = const VerificationMeta('etag');
+  @override
+  late final GeneratedColumn<String> etag = GeneratedColumn<String>(
+    'etag',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _lastModifiedMeta = const VerificationMeta(
+    'lastModified',
+  );
+  @override
+  late final GeneratedColumn<String> lastModified = GeneratedColumn<String>(
+    'last_modified',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _engineMeta = const VerificationMeta('engine');
+  @override
+  late final GeneratedColumn<String> engine = GeneratedColumn<String>(
+    'engine',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('builtin'),
+  );
+  static const VerificationMeta _engineTaskIdMeta = const VerificationMeta(
+    'engineTaskId',
+  );
+  @override
+  late final GeneratedColumn<String> engineTaskId = GeneratedColumn<String>(
+    'engine_task_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    url,
+    finalUrl,
+    fileName,
+    mimeType,
+    workDir,
+    saveUri,
+    totalSize,
+    downloadedSize,
+    status,
+    error,
+    headersJson,
+    platform,
+    accountId,
+    cleanupDirFid,
+    chunkCount,
+    createTime,
+    completedAt,
+    avgSpeed,
+    etag,
+    lastModified,
+    engine,
+    engineTaskId,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'download_tasks';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DownloadTaskRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('url')) {
+      context.handle(
+        _urlMeta,
+        url.isAcceptableOrUnknown(data['url']!, _urlMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_urlMeta);
+    }
+    if (data.containsKey('final_url')) {
+      context.handle(
+        _finalUrlMeta,
+        finalUrl.isAcceptableOrUnknown(data['final_url']!, _finalUrlMeta),
+      );
+    }
+    if (data.containsKey('file_name')) {
+      context.handle(
+        _fileNameMeta,
+        fileName.isAcceptableOrUnknown(data['file_name']!, _fileNameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_fileNameMeta);
+    }
+    if (data.containsKey('mime_type')) {
+      context.handle(
+        _mimeTypeMeta,
+        mimeType.isAcceptableOrUnknown(data['mime_type']!, _mimeTypeMeta),
+      );
+    }
+    if (data.containsKey('work_dir')) {
+      context.handle(
+        _workDirMeta,
+        workDir.isAcceptableOrUnknown(data['work_dir']!, _workDirMeta),
+      );
+    }
+    if (data.containsKey('save_uri')) {
+      context.handle(
+        _saveUriMeta,
+        saveUri.isAcceptableOrUnknown(data['save_uri']!, _saveUriMeta),
+      );
+    }
+    if (data.containsKey('total_size')) {
+      context.handle(
+        _totalSizeMeta,
+        totalSize.isAcceptableOrUnknown(data['total_size']!, _totalSizeMeta),
+      );
+    }
+    if (data.containsKey('downloaded_size')) {
+      context.handle(
+        _downloadedSizeMeta,
+        downloadedSize.isAcceptableOrUnknown(
+          data['downloaded_size']!,
+          _downloadedSizeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    }
+    if (data.containsKey('error')) {
+      context.handle(
+        _errorMeta,
+        error.isAcceptableOrUnknown(data['error']!, _errorMeta),
+      );
+    }
+    if (data.containsKey('headers_json')) {
+      context.handle(
+        _headersJsonMeta,
+        headersJson.isAcceptableOrUnknown(
+          data['headers_json']!,
+          _headersJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('platform')) {
+      context.handle(
+        _platformMeta,
+        platform.isAcceptableOrUnknown(data['platform']!, _platformMeta),
+      );
+    }
+    if (data.containsKey('account_id')) {
+      context.handle(
+        _accountIdMeta,
+        accountId.isAcceptableOrUnknown(data['account_id']!, _accountIdMeta),
+      );
+    }
+    if (data.containsKey('cleanup_dir_fid')) {
+      context.handle(
+        _cleanupDirFidMeta,
+        cleanupDirFid.isAcceptableOrUnknown(
+          data['cleanup_dir_fid']!,
+          _cleanupDirFidMeta,
+        ),
+      );
+    }
+    if (data.containsKey('chunk_count')) {
+      context.handle(
+        _chunkCountMeta,
+        chunkCount.isAcceptableOrUnknown(data['chunk_count']!, _chunkCountMeta),
+      );
+    }
+    if (data.containsKey('create_time')) {
+      context.handle(
+        _createTimeMeta,
+        createTime.isAcceptableOrUnknown(data['create_time']!, _createTimeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createTimeMeta);
+    }
+    if (data.containsKey('completed_at')) {
+      context.handle(
+        _completedAtMeta,
+        completedAt.isAcceptableOrUnknown(
+          data['completed_at']!,
+          _completedAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('avg_speed')) {
+      context.handle(
+        _avgSpeedMeta,
+        avgSpeed.isAcceptableOrUnknown(data['avg_speed']!, _avgSpeedMeta),
+      );
+    }
+    if (data.containsKey('etag')) {
+      context.handle(
+        _etagMeta,
+        etag.isAcceptableOrUnknown(data['etag']!, _etagMeta),
+      );
+    }
+    if (data.containsKey('last_modified')) {
+      context.handle(
+        _lastModifiedMeta,
+        lastModified.isAcceptableOrUnknown(
+          data['last_modified']!,
+          _lastModifiedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('engine')) {
+      context.handle(
+        _engineMeta,
+        engine.isAcceptableOrUnknown(data['engine']!, _engineMeta),
+      );
+    }
+    if (data.containsKey('engine_task_id')) {
+      context.handle(
+        _engineTaskIdMeta,
+        engineTaskId.isAcceptableOrUnknown(
+          data['engine_task_id']!,
+          _engineTaskIdMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  DownloadTaskRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DownloadTaskRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      url: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}url'],
+      )!,
+      finalUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}final_url'],
+      )!,
+      fileName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}file_name'],
+      )!,
+      mimeType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mime_type'],
+      )!,
+      workDir: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}work_dir'],
+      )!,
+      saveUri: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}save_uri'],
+      )!,
+      totalSize: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total_size'],
+      )!,
+      downloadedSize: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}downloaded_size'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}status'],
+      )!,
+      error: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}error'],
+      )!,
+      headersJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}headers_json'],
+      )!,
+      platform: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}platform'],
+      )!,
+      accountId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}account_id'],
+      ),
+      cleanupDirFid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cleanup_dir_fid'],
+      ),
+      chunkCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}chunk_count'],
+      )!,
+      createTime: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}create_time'],
+      )!,
+      completedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}completed_at'],
+      )!,
+      avgSpeed: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}avg_speed'],
+      )!,
+      etag: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}etag'],
+      )!,
+      lastModified: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_modified'],
+      )!,
+      engine: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}engine'],
+      )!,
+      engineTaskId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}engine_task_id'],
+      )!,
+    );
+  }
+
+  @override
+  $DownloadTasksTable createAlias(String alias) {
+    return $DownloadTasksTable(attachedDatabase, alias);
+  }
+}
+
+class DownloadTaskRow extends DataClass implements Insertable<DownloadTaskRow> {
+  final int id;
+  final String url;
+  final String finalUrl;
+  final String fileName;
+  final String mimeType;
+  final String workDir;
+  final String saveUri;
+  final int totalSize;
+  final int downloadedSize;
+  final int status;
+  final String error;
+  final String headersJson;
+  final String platform;
+  final String? accountId;
+  final String? cleanupDirFid;
+  final int chunkCount;
+  final int createTime;
+  final int completedAt;
+  final int avgSpeed;
+  final String etag;
+  final String lastModified;
+  final String engine;
+  final String engineTaskId;
+  const DownloadTaskRow({
+    required this.id,
+    required this.url,
+    required this.finalUrl,
+    required this.fileName,
+    required this.mimeType,
+    required this.workDir,
+    required this.saveUri,
+    required this.totalSize,
+    required this.downloadedSize,
+    required this.status,
+    required this.error,
+    required this.headersJson,
+    required this.platform,
+    this.accountId,
+    this.cleanupDirFid,
+    required this.chunkCount,
+    required this.createTime,
+    required this.completedAt,
+    required this.avgSpeed,
+    required this.etag,
+    required this.lastModified,
+    required this.engine,
+    required this.engineTaskId,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['url'] = Variable<String>(url);
+    map['final_url'] = Variable<String>(finalUrl);
+    map['file_name'] = Variable<String>(fileName);
+    map['mime_type'] = Variable<String>(mimeType);
+    map['work_dir'] = Variable<String>(workDir);
+    map['save_uri'] = Variable<String>(saveUri);
+    map['total_size'] = Variable<int>(totalSize);
+    map['downloaded_size'] = Variable<int>(downloadedSize);
+    map['status'] = Variable<int>(status);
+    map['error'] = Variable<String>(error);
+    map['headers_json'] = Variable<String>(headersJson);
+    map['platform'] = Variable<String>(platform);
+    if (!nullToAbsent || accountId != null) {
+      map['account_id'] = Variable<String>(accountId);
+    }
+    if (!nullToAbsent || cleanupDirFid != null) {
+      map['cleanup_dir_fid'] = Variable<String>(cleanupDirFid);
+    }
+    map['chunk_count'] = Variable<int>(chunkCount);
+    map['create_time'] = Variable<int>(createTime);
+    map['completed_at'] = Variable<int>(completedAt);
+    map['avg_speed'] = Variable<int>(avgSpeed);
+    map['etag'] = Variable<String>(etag);
+    map['last_modified'] = Variable<String>(lastModified);
+    map['engine'] = Variable<String>(engine);
+    map['engine_task_id'] = Variable<String>(engineTaskId);
+    return map;
+  }
+
+  DownloadTasksCompanion toCompanion(bool nullToAbsent) {
+    return DownloadTasksCompanion(
+      id: Value(id),
+      url: Value(url),
+      finalUrl: Value(finalUrl),
+      fileName: Value(fileName),
+      mimeType: Value(mimeType),
+      workDir: Value(workDir),
+      saveUri: Value(saveUri),
+      totalSize: Value(totalSize),
+      downloadedSize: Value(downloadedSize),
+      status: Value(status),
+      error: Value(error),
+      headersJson: Value(headersJson),
+      platform: Value(platform),
+      accountId: accountId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(accountId),
+      cleanupDirFid: cleanupDirFid == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cleanupDirFid),
+      chunkCount: Value(chunkCount),
+      createTime: Value(createTime),
+      completedAt: Value(completedAt),
+      avgSpeed: Value(avgSpeed),
+      etag: Value(etag),
+      lastModified: Value(lastModified),
+      engine: Value(engine),
+      engineTaskId: Value(engineTaskId),
+    );
+  }
+
+  factory DownloadTaskRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DownloadTaskRow(
+      id: serializer.fromJson<int>(json['id']),
+      url: serializer.fromJson<String>(json['url']),
+      finalUrl: serializer.fromJson<String>(json['finalUrl']),
+      fileName: serializer.fromJson<String>(json['fileName']),
+      mimeType: serializer.fromJson<String>(json['mimeType']),
+      workDir: serializer.fromJson<String>(json['workDir']),
+      saveUri: serializer.fromJson<String>(json['saveUri']),
+      totalSize: serializer.fromJson<int>(json['totalSize']),
+      downloadedSize: serializer.fromJson<int>(json['downloadedSize']),
+      status: serializer.fromJson<int>(json['status']),
+      error: serializer.fromJson<String>(json['error']),
+      headersJson: serializer.fromJson<String>(json['headersJson']),
+      platform: serializer.fromJson<String>(json['platform']),
+      accountId: serializer.fromJson<String?>(json['accountId']),
+      cleanupDirFid: serializer.fromJson<String?>(json['cleanupDirFid']),
+      chunkCount: serializer.fromJson<int>(json['chunkCount']),
+      createTime: serializer.fromJson<int>(json['createTime']),
+      completedAt: serializer.fromJson<int>(json['completedAt']),
+      avgSpeed: serializer.fromJson<int>(json['avgSpeed']),
+      etag: serializer.fromJson<String>(json['etag']),
+      lastModified: serializer.fromJson<String>(json['lastModified']),
+      engine: serializer.fromJson<String>(json['engine']),
+      engineTaskId: serializer.fromJson<String>(json['engineTaskId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'url': serializer.toJson<String>(url),
+      'finalUrl': serializer.toJson<String>(finalUrl),
+      'fileName': serializer.toJson<String>(fileName),
+      'mimeType': serializer.toJson<String>(mimeType),
+      'workDir': serializer.toJson<String>(workDir),
+      'saveUri': serializer.toJson<String>(saveUri),
+      'totalSize': serializer.toJson<int>(totalSize),
+      'downloadedSize': serializer.toJson<int>(downloadedSize),
+      'status': serializer.toJson<int>(status),
+      'error': serializer.toJson<String>(error),
+      'headersJson': serializer.toJson<String>(headersJson),
+      'platform': serializer.toJson<String>(platform),
+      'accountId': serializer.toJson<String?>(accountId),
+      'cleanupDirFid': serializer.toJson<String?>(cleanupDirFid),
+      'chunkCount': serializer.toJson<int>(chunkCount),
+      'createTime': serializer.toJson<int>(createTime),
+      'completedAt': serializer.toJson<int>(completedAt),
+      'avgSpeed': serializer.toJson<int>(avgSpeed),
+      'etag': serializer.toJson<String>(etag),
+      'lastModified': serializer.toJson<String>(lastModified),
+      'engine': serializer.toJson<String>(engine),
+      'engineTaskId': serializer.toJson<String>(engineTaskId),
+    };
+  }
+
+  DownloadTaskRow copyWith({
+    int? id,
+    String? url,
+    String? finalUrl,
+    String? fileName,
+    String? mimeType,
+    String? workDir,
+    String? saveUri,
+    int? totalSize,
+    int? downloadedSize,
+    int? status,
+    String? error,
+    String? headersJson,
+    String? platform,
+    Value<String?> accountId = const Value.absent(),
+    Value<String?> cleanupDirFid = const Value.absent(),
+    int? chunkCount,
+    int? createTime,
+    int? completedAt,
+    int? avgSpeed,
+    String? etag,
+    String? lastModified,
+    String? engine,
+    String? engineTaskId,
+  }) => DownloadTaskRow(
+    id: id ?? this.id,
+    url: url ?? this.url,
+    finalUrl: finalUrl ?? this.finalUrl,
+    fileName: fileName ?? this.fileName,
+    mimeType: mimeType ?? this.mimeType,
+    workDir: workDir ?? this.workDir,
+    saveUri: saveUri ?? this.saveUri,
+    totalSize: totalSize ?? this.totalSize,
+    downloadedSize: downloadedSize ?? this.downloadedSize,
+    status: status ?? this.status,
+    error: error ?? this.error,
+    headersJson: headersJson ?? this.headersJson,
+    platform: platform ?? this.platform,
+    accountId: accountId.present ? accountId.value : this.accountId,
+    cleanupDirFid: cleanupDirFid.present
+        ? cleanupDirFid.value
+        : this.cleanupDirFid,
+    chunkCount: chunkCount ?? this.chunkCount,
+    createTime: createTime ?? this.createTime,
+    completedAt: completedAt ?? this.completedAt,
+    avgSpeed: avgSpeed ?? this.avgSpeed,
+    etag: etag ?? this.etag,
+    lastModified: lastModified ?? this.lastModified,
+    engine: engine ?? this.engine,
+    engineTaskId: engineTaskId ?? this.engineTaskId,
+  );
+  DownloadTaskRow copyWithCompanion(DownloadTasksCompanion data) {
+    return DownloadTaskRow(
+      id: data.id.present ? data.id.value : this.id,
+      url: data.url.present ? data.url.value : this.url,
+      finalUrl: data.finalUrl.present ? data.finalUrl.value : this.finalUrl,
+      fileName: data.fileName.present ? data.fileName.value : this.fileName,
+      mimeType: data.mimeType.present ? data.mimeType.value : this.mimeType,
+      workDir: data.workDir.present ? data.workDir.value : this.workDir,
+      saveUri: data.saveUri.present ? data.saveUri.value : this.saveUri,
+      totalSize: data.totalSize.present ? data.totalSize.value : this.totalSize,
+      downloadedSize: data.downloadedSize.present
+          ? data.downloadedSize.value
+          : this.downloadedSize,
+      status: data.status.present ? data.status.value : this.status,
+      error: data.error.present ? data.error.value : this.error,
+      headersJson: data.headersJson.present
+          ? data.headersJson.value
+          : this.headersJson,
+      platform: data.platform.present ? data.platform.value : this.platform,
+      accountId: data.accountId.present ? data.accountId.value : this.accountId,
+      cleanupDirFid: data.cleanupDirFid.present
+          ? data.cleanupDirFid.value
+          : this.cleanupDirFid,
+      chunkCount: data.chunkCount.present
+          ? data.chunkCount.value
+          : this.chunkCount,
+      createTime: data.createTime.present
+          ? data.createTime.value
+          : this.createTime,
+      completedAt: data.completedAt.present
+          ? data.completedAt.value
+          : this.completedAt,
+      avgSpeed: data.avgSpeed.present ? data.avgSpeed.value : this.avgSpeed,
+      etag: data.etag.present ? data.etag.value : this.etag,
+      lastModified: data.lastModified.present
+          ? data.lastModified.value
+          : this.lastModified,
+      engine: data.engine.present ? data.engine.value : this.engine,
+      engineTaskId: data.engineTaskId.present
+          ? data.engineTaskId.value
+          : this.engineTaskId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DownloadTaskRow(')
+          ..write('id: $id, ')
+          ..write('url: $url, ')
+          ..write('finalUrl: $finalUrl, ')
+          ..write('fileName: $fileName, ')
+          ..write('mimeType: $mimeType, ')
+          ..write('workDir: $workDir, ')
+          ..write('saveUri: $saveUri, ')
+          ..write('totalSize: $totalSize, ')
+          ..write('downloadedSize: $downloadedSize, ')
+          ..write('status: $status, ')
+          ..write('error: $error, ')
+          ..write('headersJson: $headersJson, ')
+          ..write('platform: $platform, ')
+          ..write('accountId: $accountId, ')
+          ..write('cleanupDirFid: $cleanupDirFid, ')
+          ..write('chunkCount: $chunkCount, ')
+          ..write('createTime: $createTime, ')
+          ..write('completedAt: $completedAt, ')
+          ..write('avgSpeed: $avgSpeed, ')
+          ..write('etag: $etag, ')
+          ..write('lastModified: $lastModified, ')
+          ..write('engine: $engine, ')
+          ..write('engineTaskId: $engineTaskId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    id,
+    url,
+    finalUrl,
+    fileName,
+    mimeType,
+    workDir,
+    saveUri,
+    totalSize,
+    downloadedSize,
+    status,
+    error,
+    headersJson,
+    platform,
+    accountId,
+    cleanupDirFid,
+    chunkCount,
+    createTime,
+    completedAt,
+    avgSpeed,
+    etag,
+    lastModified,
+    engine,
+    engineTaskId,
+  ]);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DownloadTaskRow &&
+          other.id == this.id &&
+          other.url == this.url &&
+          other.finalUrl == this.finalUrl &&
+          other.fileName == this.fileName &&
+          other.mimeType == this.mimeType &&
+          other.workDir == this.workDir &&
+          other.saveUri == this.saveUri &&
+          other.totalSize == this.totalSize &&
+          other.downloadedSize == this.downloadedSize &&
+          other.status == this.status &&
+          other.error == this.error &&
+          other.headersJson == this.headersJson &&
+          other.platform == this.platform &&
+          other.accountId == this.accountId &&
+          other.cleanupDirFid == this.cleanupDirFid &&
+          other.chunkCount == this.chunkCount &&
+          other.createTime == this.createTime &&
+          other.completedAt == this.completedAt &&
+          other.avgSpeed == this.avgSpeed &&
+          other.etag == this.etag &&
+          other.lastModified == this.lastModified &&
+          other.engine == this.engine &&
+          other.engineTaskId == this.engineTaskId);
+}
+
+class DownloadTasksCompanion extends UpdateCompanion<DownloadTaskRow> {
+  final Value<int> id;
+  final Value<String> url;
+  final Value<String> finalUrl;
+  final Value<String> fileName;
+  final Value<String> mimeType;
+  final Value<String> workDir;
+  final Value<String> saveUri;
+  final Value<int> totalSize;
+  final Value<int> downloadedSize;
+  final Value<int> status;
+  final Value<String> error;
+  final Value<String> headersJson;
+  final Value<String> platform;
+  final Value<String?> accountId;
+  final Value<String?> cleanupDirFid;
+  final Value<int> chunkCount;
+  final Value<int> createTime;
+  final Value<int> completedAt;
+  final Value<int> avgSpeed;
+  final Value<String> etag;
+  final Value<String> lastModified;
+  final Value<String> engine;
+  final Value<String> engineTaskId;
+  const DownloadTasksCompanion({
+    this.id = const Value.absent(),
+    this.url = const Value.absent(),
+    this.finalUrl = const Value.absent(),
+    this.fileName = const Value.absent(),
+    this.mimeType = const Value.absent(),
+    this.workDir = const Value.absent(),
+    this.saveUri = const Value.absent(),
+    this.totalSize = const Value.absent(),
+    this.downloadedSize = const Value.absent(),
+    this.status = const Value.absent(),
+    this.error = const Value.absent(),
+    this.headersJson = const Value.absent(),
+    this.platform = const Value.absent(),
+    this.accountId = const Value.absent(),
+    this.cleanupDirFid = const Value.absent(),
+    this.chunkCount = const Value.absent(),
+    this.createTime = const Value.absent(),
+    this.completedAt = const Value.absent(),
+    this.avgSpeed = const Value.absent(),
+    this.etag = const Value.absent(),
+    this.lastModified = const Value.absent(),
+    this.engine = const Value.absent(),
+    this.engineTaskId = const Value.absent(),
+  });
+  DownloadTasksCompanion.insert({
+    this.id = const Value.absent(),
+    required String url,
+    this.finalUrl = const Value.absent(),
+    required String fileName,
+    this.mimeType = const Value.absent(),
+    this.workDir = const Value.absent(),
+    this.saveUri = const Value.absent(),
+    this.totalSize = const Value.absent(),
+    this.downloadedSize = const Value.absent(),
+    this.status = const Value.absent(),
+    this.error = const Value.absent(),
+    this.headersJson = const Value.absent(),
+    this.platform = const Value.absent(),
+    this.accountId = const Value.absent(),
+    this.cleanupDirFid = const Value.absent(),
+    this.chunkCount = const Value.absent(),
+    required int createTime,
+    this.completedAt = const Value.absent(),
+    this.avgSpeed = const Value.absent(),
+    this.etag = const Value.absent(),
+    this.lastModified = const Value.absent(),
+    this.engine = const Value.absent(),
+    this.engineTaskId = const Value.absent(),
+  }) : url = Value(url),
+       fileName = Value(fileName),
+       createTime = Value(createTime);
+  static Insertable<DownloadTaskRow> custom({
+    Expression<int>? id,
+    Expression<String>? url,
+    Expression<String>? finalUrl,
+    Expression<String>? fileName,
+    Expression<String>? mimeType,
+    Expression<String>? workDir,
+    Expression<String>? saveUri,
+    Expression<int>? totalSize,
+    Expression<int>? downloadedSize,
+    Expression<int>? status,
+    Expression<String>? error,
+    Expression<String>? headersJson,
+    Expression<String>? platform,
+    Expression<String>? accountId,
+    Expression<String>? cleanupDirFid,
+    Expression<int>? chunkCount,
+    Expression<int>? createTime,
+    Expression<int>? completedAt,
+    Expression<int>? avgSpeed,
+    Expression<String>? etag,
+    Expression<String>? lastModified,
+    Expression<String>? engine,
+    Expression<String>? engineTaskId,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (url != null) 'url': url,
+      if (finalUrl != null) 'final_url': finalUrl,
+      if (fileName != null) 'file_name': fileName,
+      if (mimeType != null) 'mime_type': mimeType,
+      if (workDir != null) 'work_dir': workDir,
+      if (saveUri != null) 'save_uri': saveUri,
+      if (totalSize != null) 'total_size': totalSize,
+      if (downloadedSize != null) 'downloaded_size': downloadedSize,
+      if (status != null) 'status': status,
+      if (error != null) 'error': error,
+      if (headersJson != null) 'headers_json': headersJson,
+      if (platform != null) 'platform': platform,
+      if (accountId != null) 'account_id': accountId,
+      if (cleanupDirFid != null) 'cleanup_dir_fid': cleanupDirFid,
+      if (chunkCount != null) 'chunk_count': chunkCount,
+      if (createTime != null) 'create_time': createTime,
+      if (completedAt != null) 'completed_at': completedAt,
+      if (avgSpeed != null) 'avg_speed': avgSpeed,
+      if (etag != null) 'etag': etag,
+      if (lastModified != null) 'last_modified': lastModified,
+      if (engine != null) 'engine': engine,
+      if (engineTaskId != null) 'engine_task_id': engineTaskId,
+    });
+  }
+
+  DownloadTasksCompanion copyWith({
+    Value<int>? id,
+    Value<String>? url,
+    Value<String>? finalUrl,
+    Value<String>? fileName,
+    Value<String>? mimeType,
+    Value<String>? workDir,
+    Value<String>? saveUri,
+    Value<int>? totalSize,
+    Value<int>? downloadedSize,
+    Value<int>? status,
+    Value<String>? error,
+    Value<String>? headersJson,
+    Value<String>? platform,
+    Value<String?>? accountId,
+    Value<String?>? cleanupDirFid,
+    Value<int>? chunkCount,
+    Value<int>? createTime,
+    Value<int>? completedAt,
+    Value<int>? avgSpeed,
+    Value<String>? etag,
+    Value<String>? lastModified,
+    Value<String>? engine,
+    Value<String>? engineTaskId,
+  }) {
+    return DownloadTasksCompanion(
+      id: id ?? this.id,
+      url: url ?? this.url,
+      finalUrl: finalUrl ?? this.finalUrl,
+      fileName: fileName ?? this.fileName,
+      mimeType: mimeType ?? this.mimeType,
+      workDir: workDir ?? this.workDir,
+      saveUri: saveUri ?? this.saveUri,
+      totalSize: totalSize ?? this.totalSize,
+      downloadedSize: downloadedSize ?? this.downloadedSize,
+      status: status ?? this.status,
+      error: error ?? this.error,
+      headersJson: headersJson ?? this.headersJson,
+      platform: platform ?? this.platform,
+      accountId: accountId ?? this.accountId,
+      cleanupDirFid: cleanupDirFid ?? this.cleanupDirFid,
+      chunkCount: chunkCount ?? this.chunkCount,
+      createTime: createTime ?? this.createTime,
+      completedAt: completedAt ?? this.completedAt,
+      avgSpeed: avgSpeed ?? this.avgSpeed,
+      etag: etag ?? this.etag,
+      lastModified: lastModified ?? this.lastModified,
+      engine: engine ?? this.engine,
+      engineTaskId: engineTaskId ?? this.engineTaskId,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (url.present) {
+      map['url'] = Variable<String>(url.value);
+    }
+    if (finalUrl.present) {
+      map['final_url'] = Variable<String>(finalUrl.value);
+    }
+    if (fileName.present) {
+      map['file_name'] = Variable<String>(fileName.value);
+    }
+    if (mimeType.present) {
+      map['mime_type'] = Variable<String>(mimeType.value);
+    }
+    if (workDir.present) {
+      map['work_dir'] = Variable<String>(workDir.value);
+    }
+    if (saveUri.present) {
+      map['save_uri'] = Variable<String>(saveUri.value);
+    }
+    if (totalSize.present) {
+      map['total_size'] = Variable<int>(totalSize.value);
+    }
+    if (downloadedSize.present) {
+      map['downloaded_size'] = Variable<int>(downloadedSize.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<int>(status.value);
+    }
+    if (error.present) {
+      map['error'] = Variable<String>(error.value);
+    }
+    if (headersJson.present) {
+      map['headers_json'] = Variable<String>(headersJson.value);
+    }
+    if (platform.present) {
+      map['platform'] = Variable<String>(platform.value);
+    }
+    if (accountId.present) {
+      map['account_id'] = Variable<String>(accountId.value);
+    }
+    if (cleanupDirFid.present) {
+      map['cleanup_dir_fid'] = Variable<String>(cleanupDirFid.value);
+    }
+    if (chunkCount.present) {
+      map['chunk_count'] = Variable<int>(chunkCount.value);
+    }
+    if (createTime.present) {
+      map['create_time'] = Variable<int>(createTime.value);
+    }
+    if (completedAt.present) {
+      map['completed_at'] = Variable<int>(completedAt.value);
+    }
+    if (avgSpeed.present) {
+      map['avg_speed'] = Variable<int>(avgSpeed.value);
+    }
+    if (etag.present) {
+      map['etag'] = Variable<String>(etag.value);
+    }
+    if (lastModified.present) {
+      map['last_modified'] = Variable<String>(lastModified.value);
+    }
+    if (engine.present) {
+      map['engine'] = Variable<String>(engine.value);
+    }
+    if (engineTaskId.present) {
+      map['engine_task_id'] = Variable<String>(engineTaskId.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DownloadTasksCompanion(')
+          ..write('id: $id, ')
+          ..write('url: $url, ')
+          ..write('finalUrl: $finalUrl, ')
+          ..write('fileName: $fileName, ')
+          ..write('mimeType: $mimeType, ')
+          ..write('workDir: $workDir, ')
+          ..write('saveUri: $saveUri, ')
+          ..write('totalSize: $totalSize, ')
+          ..write('downloadedSize: $downloadedSize, ')
+          ..write('status: $status, ')
+          ..write('error: $error, ')
+          ..write('headersJson: $headersJson, ')
+          ..write('platform: $platform, ')
+          ..write('accountId: $accountId, ')
+          ..write('cleanupDirFid: $cleanupDirFid, ')
+          ..write('chunkCount: $chunkCount, ')
+          ..write('createTime: $createTime, ')
+          ..write('completedAt: $completedAt, ')
+          ..write('avgSpeed: $avgSpeed, ')
+          ..write('etag: $etag, ')
+          ..write('lastModified: $lastModified, ')
+          ..write('engine: $engine, ')
+          ..write('engineTaskId: $engineTaskId')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -1526,6 +2742,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $SettingsTable settings = $SettingsTable(this);
   late final $MetaEntriesTable metaEntries = $MetaEntriesTable(this);
   late final $BookmarksTable bookmarks = $BookmarksTable(this);
+  late final $DownloadTasksTable downloadTasks = $DownloadTasksTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1535,6 +2752,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     settings,
     metaEntries,
     bookmarks,
+    downloadTasks,
   ];
 }
 
@@ -2381,6 +3599,567 @@ typedef $$BookmarksTableProcessedTableManager =
       BookmarkRow,
       PrefetchHooks Function()
     >;
+typedef $$DownloadTasksTableCreateCompanionBuilder =
+    DownloadTasksCompanion Function({
+      Value<int> id,
+      required String url,
+      Value<String> finalUrl,
+      required String fileName,
+      Value<String> mimeType,
+      Value<String> workDir,
+      Value<String> saveUri,
+      Value<int> totalSize,
+      Value<int> downloadedSize,
+      Value<int> status,
+      Value<String> error,
+      Value<String> headersJson,
+      Value<String> platform,
+      Value<String?> accountId,
+      Value<String?> cleanupDirFid,
+      Value<int> chunkCount,
+      required int createTime,
+      Value<int> completedAt,
+      Value<int> avgSpeed,
+      Value<String> etag,
+      Value<String> lastModified,
+      Value<String> engine,
+      Value<String> engineTaskId,
+    });
+typedef $$DownloadTasksTableUpdateCompanionBuilder =
+    DownloadTasksCompanion Function({
+      Value<int> id,
+      Value<String> url,
+      Value<String> finalUrl,
+      Value<String> fileName,
+      Value<String> mimeType,
+      Value<String> workDir,
+      Value<String> saveUri,
+      Value<int> totalSize,
+      Value<int> downloadedSize,
+      Value<int> status,
+      Value<String> error,
+      Value<String> headersJson,
+      Value<String> platform,
+      Value<String?> accountId,
+      Value<String?> cleanupDirFid,
+      Value<int> chunkCount,
+      Value<int> createTime,
+      Value<int> completedAt,
+      Value<int> avgSpeed,
+      Value<String> etag,
+      Value<String> lastModified,
+      Value<String> engine,
+      Value<String> engineTaskId,
+    });
+
+class $$DownloadTasksTableFilterComposer
+    extends Composer<_$AppDatabase, $DownloadTasksTable> {
+  $$DownloadTasksTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get url => $composableBuilder(
+    column: $table.url,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get finalUrl => $composableBuilder(
+    column: $table.finalUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fileName => $composableBuilder(
+    column: $table.fileName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mimeType => $composableBuilder(
+    column: $table.mimeType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get workDir => $composableBuilder(
+    column: $table.workDir,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get saveUri => $composableBuilder(
+    column: $table.saveUri,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get totalSize => $composableBuilder(
+    column: $table.totalSize,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get downloadedSize => $composableBuilder(
+    column: $table.downloadedSize,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get error => $composableBuilder(
+    column: $table.error,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get headersJson => $composableBuilder(
+    column: $table.headersJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get platform => $composableBuilder(
+    column: $table.platform,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get accountId => $composableBuilder(
+    column: $table.accountId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cleanupDirFid => $composableBuilder(
+    column: $table.cleanupDirFid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get chunkCount => $composableBuilder(
+    column: $table.chunkCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createTime => $composableBuilder(
+    column: $table.createTime,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get completedAt => $composableBuilder(
+    column: $table.completedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get avgSpeed => $composableBuilder(
+    column: $table.avgSpeed,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get etag => $composableBuilder(
+    column: $table.etag,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastModified => $composableBuilder(
+    column: $table.lastModified,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get engine => $composableBuilder(
+    column: $table.engine,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get engineTaskId => $composableBuilder(
+    column: $table.engineTaskId,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$DownloadTasksTableOrderingComposer
+    extends Composer<_$AppDatabase, $DownloadTasksTable> {
+  $$DownloadTasksTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get url => $composableBuilder(
+    column: $table.url,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get finalUrl => $composableBuilder(
+    column: $table.finalUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fileName => $composableBuilder(
+    column: $table.fileName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mimeType => $composableBuilder(
+    column: $table.mimeType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get workDir => $composableBuilder(
+    column: $table.workDir,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get saveUri => $composableBuilder(
+    column: $table.saveUri,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get totalSize => $composableBuilder(
+    column: $table.totalSize,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get downloadedSize => $composableBuilder(
+    column: $table.downloadedSize,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get error => $composableBuilder(
+    column: $table.error,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get headersJson => $composableBuilder(
+    column: $table.headersJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get platform => $composableBuilder(
+    column: $table.platform,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get accountId => $composableBuilder(
+    column: $table.accountId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cleanupDirFid => $composableBuilder(
+    column: $table.cleanupDirFid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get chunkCount => $composableBuilder(
+    column: $table.chunkCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createTime => $composableBuilder(
+    column: $table.createTime,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get completedAt => $composableBuilder(
+    column: $table.completedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get avgSpeed => $composableBuilder(
+    column: $table.avgSpeed,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get etag => $composableBuilder(
+    column: $table.etag,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastModified => $composableBuilder(
+    column: $table.lastModified,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get engine => $composableBuilder(
+    column: $table.engine,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get engineTaskId => $composableBuilder(
+    column: $table.engineTaskId,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$DownloadTasksTableAnnotationComposer
+    extends Composer<_$AppDatabase, $DownloadTasksTable> {
+  $$DownloadTasksTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get url =>
+      $composableBuilder(column: $table.url, builder: (column) => column);
+
+  GeneratedColumn<String> get finalUrl =>
+      $composableBuilder(column: $table.finalUrl, builder: (column) => column);
+
+  GeneratedColumn<String> get fileName =>
+      $composableBuilder(column: $table.fileName, builder: (column) => column);
+
+  GeneratedColumn<String> get mimeType =>
+      $composableBuilder(column: $table.mimeType, builder: (column) => column);
+
+  GeneratedColumn<String> get workDir =>
+      $composableBuilder(column: $table.workDir, builder: (column) => column);
+
+  GeneratedColumn<String> get saveUri =>
+      $composableBuilder(column: $table.saveUri, builder: (column) => column);
+
+  GeneratedColumn<int> get totalSize =>
+      $composableBuilder(column: $table.totalSize, builder: (column) => column);
+
+  GeneratedColumn<int> get downloadedSize => $composableBuilder(
+    column: $table.downloadedSize,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<String> get error =>
+      $composableBuilder(column: $table.error, builder: (column) => column);
+
+  GeneratedColumn<String> get headersJson => $composableBuilder(
+    column: $table.headersJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get platform =>
+      $composableBuilder(column: $table.platform, builder: (column) => column);
+
+  GeneratedColumn<String> get accountId =>
+      $composableBuilder(column: $table.accountId, builder: (column) => column);
+
+  GeneratedColumn<String> get cleanupDirFid => $composableBuilder(
+    column: $table.cleanupDirFid,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get chunkCount => $composableBuilder(
+    column: $table.chunkCount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get createTime => $composableBuilder(
+    column: $table.createTime,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get completedAt => $composableBuilder(
+    column: $table.completedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get avgSpeed =>
+      $composableBuilder(column: $table.avgSpeed, builder: (column) => column);
+
+  GeneratedColumn<String> get etag =>
+      $composableBuilder(column: $table.etag, builder: (column) => column);
+
+  GeneratedColumn<String> get lastModified => $composableBuilder(
+    column: $table.lastModified,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get engine =>
+      $composableBuilder(column: $table.engine, builder: (column) => column);
+
+  GeneratedColumn<String> get engineTaskId => $composableBuilder(
+    column: $table.engineTaskId,
+    builder: (column) => column,
+  );
+}
+
+class $$DownloadTasksTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $DownloadTasksTable,
+          DownloadTaskRow,
+          $$DownloadTasksTableFilterComposer,
+          $$DownloadTasksTableOrderingComposer,
+          $$DownloadTasksTableAnnotationComposer,
+          $$DownloadTasksTableCreateCompanionBuilder,
+          $$DownloadTasksTableUpdateCompanionBuilder,
+          (
+            DownloadTaskRow,
+            BaseReferences<_$AppDatabase, $DownloadTasksTable, DownloadTaskRow>,
+          ),
+          DownloadTaskRow,
+          PrefetchHooks Function()
+        > {
+  $$DownloadTasksTableTableManager(_$AppDatabase db, $DownloadTasksTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$DownloadTasksTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$DownloadTasksTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$DownloadTasksTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> url = const Value.absent(),
+                Value<String> finalUrl = const Value.absent(),
+                Value<String> fileName = const Value.absent(),
+                Value<String> mimeType = const Value.absent(),
+                Value<String> workDir = const Value.absent(),
+                Value<String> saveUri = const Value.absent(),
+                Value<int> totalSize = const Value.absent(),
+                Value<int> downloadedSize = const Value.absent(),
+                Value<int> status = const Value.absent(),
+                Value<String> error = const Value.absent(),
+                Value<String> headersJson = const Value.absent(),
+                Value<String> platform = const Value.absent(),
+                Value<String?> accountId = const Value.absent(),
+                Value<String?> cleanupDirFid = const Value.absent(),
+                Value<int> chunkCount = const Value.absent(),
+                Value<int> createTime = const Value.absent(),
+                Value<int> completedAt = const Value.absent(),
+                Value<int> avgSpeed = const Value.absent(),
+                Value<String> etag = const Value.absent(),
+                Value<String> lastModified = const Value.absent(),
+                Value<String> engine = const Value.absent(),
+                Value<String> engineTaskId = const Value.absent(),
+              }) => DownloadTasksCompanion(
+                id: id,
+                url: url,
+                finalUrl: finalUrl,
+                fileName: fileName,
+                mimeType: mimeType,
+                workDir: workDir,
+                saveUri: saveUri,
+                totalSize: totalSize,
+                downloadedSize: downloadedSize,
+                status: status,
+                error: error,
+                headersJson: headersJson,
+                platform: platform,
+                accountId: accountId,
+                cleanupDirFid: cleanupDirFid,
+                chunkCount: chunkCount,
+                createTime: createTime,
+                completedAt: completedAt,
+                avgSpeed: avgSpeed,
+                etag: etag,
+                lastModified: lastModified,
+                engine: engine,
+                engineTaskId: engineTaskId,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String url,
+                Value<String> finalUrl = const Value.absent(),
+                required String fileName,
+                Value<String> mimeType = const Value.absent(),
+                Value<String> workDir = const Value.absent(),
+                Value<String> saveUri = const Value.absent(),
+                Value<int> totalSize = const Value.absent(),
+                Value<int> downloadedSize = const Value.absent(),
+                Value<int> status = const Value.absent(),
+                Value<String> error = const Value.absent(),
+                Value<String> headersJson = const Value.absent(),
+                Value<String> platform = const Value.absent(),
+                Value<String?> accountId = const Value.absent(),
+                Value<String?> cleanupDirFid = const Value.absent(),
+                Value<int> chunkCount = const Value.absent(),
+                required int createTime,
+                Value<int> completedAt = const Value.absent(),
+                Value<int> avgSpeed = const Value.absent(),
+                Value<String> etag = const Value.absent(),
+                Value<String> lastModified = const Value.absent(),
+                Value<String> engine = const Value.absent(),
+                Value<String> engineTaskId = const Value.absent(),
+              }) => DownloadTasksCompanion.insert(
+                id: id,
+                url: url,
+                finalUrl: finalUrl,
+                fileName: fileName,
+                mimeType: mimeType,
+                workDir: workDir,
+                saveUri: saveUri,
+                totalSize: totalSize,
+                downloadedSize: downloadedSize,
+                status: status,
+                error: error,
+                headersJson: headersJson,
+                platform: platform,
+                accountId: accountId,
+                cleanupDirFid: cleanupDirFid,
+                chunkCount: chunkCount,
+                createTime: createTime,
+                completedAt: completedAt,
+                avgSpeed: avgSpeed,
+                etag: etag,
+                lastModified: lastModified,
+                engine: engine,
+                engineTaskId: engineTaskId,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$DownloadTasksTable, DownloadTaskRow>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $DownloadTasksTable,
+                    DownloadTaskRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$DownloadTasksTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $DownloadTasksTable,
+      DownloadTaskRow,
+      $$DownloadTasksTableFilterComposer,
+      $$DownloadTasksTableOrderingComposer,
+      $$DownloadTasksTableAnnotationComposer,
+      $$DownloadTasksTableCreateCompanionBuilder,
+      $$DownloadTasksTableUpdateCompanionBuilder,
+      (
+        DownloadTaskRow,
+        BaseReferences<_$AppDatabase, $DownloadTasksTable, DownloadTaskRow>,
+      ),
+      DownloadTaskRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -2393,4 +4172,6 @@ class $AppDatabaseManager {
       $$MetaEntriesTableTableManager(_db, _db.metaEntries);
   $$BookmarksTableTableManager get bookmarks =>
       $$BookmarksTableTableManager(_db, _db.bookmarks);
+  $$DownloadTasksTableTableManager get downloadTasks =>
+      $$DownloadTasksTableTableManager(_db, _db.downloadTasks);
 }

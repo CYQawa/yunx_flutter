@@ -15,11 +15,13 @@ import '../../app/theme/app_shapes.dart';
 import '../../data/auth/account_repository.dart';
 import '../../data/cloud/drive_provider.dart';
 import '../../data/network/quark_models.dart';
+import '../../data/download/download_headers.dart';
 import '../../data/network/share_platform.dart';
 import '../../ui/cloud/cloud_widgets.dart';
 import '../../ui/cloud/download_link_views.dart';
 import '../../ui/cloud/file_action_sheet.dart';
 import '../../ui/snackbar.dart';
+import '../download/download_controller.dart';
 import '../preview/preview_kind.dart';
 import '../preview/preview_page.dart';
 
@@ -139,6 +141,26 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
     return _provider.cloudFolderId(keep.last);
   }
 
+  Future<void> _enqueueLinkDownload(DownloadLink link) async {
+    final controller = DownloadScope.maybeOf(context);
+    if (controller == null) {
+      if (mounted) showYunxSnackBar(context, '下载器未初始化');
+      return;
+    }
+    try {
+      await controller.enqueue(
+        buildDownloadRequest(
+          platform: widget.platform,
+          account: widget.account,
+          link: link,
+        ),
+      );
+      if (mounted) showYunxSnackBar(context, '已加入下载队列');
+    } catch (e) {
+      if (mounted) showYunxSnackBar(context, e.toString());
+    }
+  }
+
   Future<void> _download(ShareFile file) async {
     if (file.isDir) {
       await _downloadFolder(file);
@@ -152,7 +174,11 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
       );
       if (!mounted) return;
       setState(() => _busyMessage = null);
-      await showDownloadLinkDialog(context, link);
+      await showDownloadLinkDialog(
+        context,
+        link,
+        onDownload: _enqueueLinkDownload,
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _busyMessage = null);
@@ -202,7 +228,11 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
         showYunxSnackBar(context, '没有取到可用的下载直链');
         return;
       }
-      await showFolderLinksSheet(context, links);
+      await showFolderLinksSheet(
+        context,
+        links,
+        onDownload: _enqueueLinkDownload,
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _busyMessage = null);
@@ -458,7 +488,11 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
         return;
       }
       _exitSelection();
-      await showFolderLinksSheet(context, links);
+      await showFolderLinksSheet(
+        context,
+        links,
+        onDownload: _enqueueLinkDownload,
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _busyMessage = null);

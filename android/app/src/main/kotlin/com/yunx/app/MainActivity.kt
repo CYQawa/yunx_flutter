@@ -1,10 +1,12 @@
 package com.yunx.app
 
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.MediaStore
+import androidx.core.content.FileProvider
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -209,6 +211,81 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DOWNLOAD_STORAGE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "saveFile" -> {
+                        val path = call.argument<String>("path")
+                        val fileName = call.argument<String>("fileName")
+                        val mimeType = call.argument<String>("mimeType") ?: "application/octet-stream"
+                        if (path == null || fileName == null) {
+                            result.error("bad_args", "path/fileName required", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread {
+                            try {
+                                val saved = saveDownloadFile(path, fileName, mimeType)
+                                runOnUiThread { result.success(saved) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("save_failed", e.message, null) }
+                            }
+                        }.start()
+                    }
+                    "deleteFile" -> {
+                        Thread {
+                            try {
+                                deleteDownloadFile(
+                                    call.argument<String>("uri") ?: "",
+                                    call.argument<String>("path") ?: "",
+                                )
+                                runOnUiThread { result.success(null) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("delete_failed", e.message, null) }
+                            }
+                        }.start()
+                    }
+                    "openFile" -> {
+                        try {
+                            openDownloadFile(
+                                call.argument<String>("uri") ?: "",
+                                call.argument<String>("path") ?: "",
+                                call.argument<String>("mimeType") ?: "",
+                            )
+                            result.success(null)
+                        } catch (e: Exception) {
+                            result.error("open_failed", e.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DOWNLOAD_SERVICE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "start", "update" -> {
+                            val title = call.argument<String>("title") ?: "正在下载"
+                            val text = call.argument<String>("text") ?: ""
+                            val progress = call.argument<Int>("progress") ?: 0
+                            if (call.method == "start") {
+                                DownloadForegroundService.start(this, title, text, progress)
+                            } else {
+                                DownloadForegroundService.update(this, title, text, progress)
+                            }
+                            result.success(null)
+                        }
+                        "stop" -> {
+                            DownloadForegroundService.stop(this)
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.error("foreground_failed", e.message, null)
+                }
+            }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SYSTEM_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -272,6 +349,111 @@ class MainActivity : FlutterActivity() {
             pending?.success(mapOf("name" to name, "content" to String(bytes, Charsets.UTF_8)))
         } catch (e: Exception) {
             pending?.error("read_failed", e.message, null)
+        }
+    }
+
+
+    private fun uniqueMediaName(name: String, relativePath: String): String {
+        var candidate = name
+        var index = 1
+        while (true) {
+            val projection = arrayOf(MediaStore.MediaColumns._ID)
+            val selection = "${MediaStore.Downloads.DISPLAY_NAME}=? AND ${MediaStore.Downloads.RELATIVE_PATH}=?"
+            val exists = contentResolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                arrayOf(candidate, relativePath),
+                null,
+            )?.use { it.moveToFirst() } ?: false
+            if (!exists) return candidate
+            candidate = suffixName(name, index++)
+        }
+    }
+
+    private fun suffixName(name: String, index: Int): String {
+        val dot = name.lastIndexOf('.')
+        return if (dot <= 0) "$name ($index)" else
+            name.substring(0, dot) + " ($index)" + name.substring(dot)
+    }
+
+    private fun saveDownloadFile(path: String, fileName: String, mimeType: String): Map<String, String> {
+        val source = File(path)
+        if (!source.isFile) throw IllegalStateException("下载临时文件不存在")
+        if (Build.VERSION.SDK_INT >= 29) {
+            val relative = Environment.DIRECTORY_DOWNLOADS + "/"
+            val displayName = uniqueMediaName(fileName, relative)
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, displayName)
+                put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                put(MediaStore.Downloads.RELATIVE_PATH, relative)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("无法创建下载文件")
+            try {
+                contentResolver.openOutputStream(uri)?.use { output ->
+                    source.inputStream().use { input -> input.copyTo(output, 64 * 1024) }
+                } ?: throw IllegalStateException("无法写入下载文件")
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                contentResolver.update(uri, values, null, null)
+                source.delete()
+                return mapOf("uri" to uri.toString(), "fileName" to displayName)
+            } catch (e: Exception) {
+                try { contentResolver.delete(uri, null, null) } catch (_: Exception) {}
+                throw e
+            }
+        }
+        @Suppress("DEPRECATION")
+        val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        if (!dir.exists() && !dir.mkdirs()) throw IllegalStateException("无法创建下载目录")
+        var target = File(dir, fileName)
+        var index = 1
+        while (target.exists()) target = File(dir, suffixName(fileName, index++))
+        source.inputStream().use { input ->
+            target.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+        }
+        source.delete()
+        return mapOf("uri" to Uri.fromFile(target).toString(), "fileName" to target.name)
+    }
+
+    private fun deleteDownloadFile(uri: String, path: String) {
+        if (uri.startsWith("content:")) {
+            contentResolver.delete(Uri.parse(uri), null, null)
+            return
+        }
+        val target = when {
+            path.isNotEmpty() -> File(path)
+            uri.startsWith("file:") -> File(Uri.parse(uri).path ?: return)
+            else -> return
+        }
+        target.delete()
+    }
+
+    private fun openDownloadFile(uri: String, path: String, mimeType: String) {
+        val parsed = when {
+            uri.startsWith("content:") -> Uri.parse(uri)
+            uri.startsWith("file:") -> {
+                val file = File(Uri.parse(uri).path ?: throw IllegalStateException("文件不存在"))
+                FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            }
+            path.isNotEmpty() -> FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                File(path),
+            )
+            else -> throw IllegalStateException("文件不存在")
+        }
+        val type = mimeType.ifEmpty { "application/octet-stream" }
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(parsed, type)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            throw IllegalStateException("没有可以打开该文件的应用")
         }
     }
 
@@ -431,6 +613,8 @@ class MainActivity : FlutterActivity() {
         private const val SYSTEM_CHANNEL = "yunx/system"
         private const val PERMISSION_CHANNEL = "yunx/permissions"
         private const val AUTH_BACKUP_CHANNEL = "yunx/auth_backup"
+        private const val DOWNLOAD_STORAGE_CHANNEL = "yunx/download_storage"
+        private const val DOWNLOAD_SERVICE_CHANNEL = "yunx/download_service"
         private const val REQUEST_NOTIFICATIONS = 4101
         private const val REQUEST_STORAGE = 4102
         private const val REQUEST_BACKUP_FILE = 4201

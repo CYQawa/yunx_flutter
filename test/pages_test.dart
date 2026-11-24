@@ -15,11 +15,13 @@ import 'package:yunx/data/db/app_database.dart';
 import 'package:yunx/data/settings/app_settings.dart';
 import 'package:yunx/app/navigation/app_shell.dart';
 import 'package:yunx/core/constants.dart';
+import 'package:yunx/data/download/download_models.dart';
+import 'package:yunx/data/download/download_repository.dart';
+import 'package:yunx/features/download/download_controller.dart';
 import 'package:yunx/features/download/download_page.dart';
 import 'package:yunx/features/drive/drive_page.dart';
 import 'package:yunx/features/resolve/resolve_page.dart';
 import 'package:yunx/features/settings/settings_page.dart';
-import 'package:yunx/ui/mock_data.dart';
 
 /// 把单个页面放进最小可用的 MaterialApp 里渲染。
 Widget _wrap(Widget child) => MaterialApp(home: Scaffold(body: child));
@@ -90,29 +92,73 @@ void main() {
     expect(find.text('未登录'), findsWidgets);
   });
 
-  testWidgets('下载页显示样例任务', (tester) async {
+  testWidgets('下载页展示真实任务状态', (tester) async {
     tester.view.physicalSize = const Size(400, 1400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(_wrap(const DownloadPage()));
-    // 下载中任务有循环波浪动画，不能等"静止"
+    final db = AppDatabase.memory();
+    final repository = DownloadRepository(db);
+    final controller = DownloadController(repository: repository);
+    addTearDown(() {
+      controller.dispose();
+      db.close();
+    });
+    await controller.start();
+    final running = await repository.insert(
+      const DownloadRequest(
+        url: 'https://e.test/a.zip',
+        fileName: '测试任务-a.zip',
+      ),
+      workDir: '/tmp/yunx-test-a',
+    );
+    await repository.updatePlan(
+      running,
+      finalUrl: 'https://e.test/a.zip',
+      totalSize: 1024,
+      chunkCount: 1,
+      mimeType: 'application/zip',
+      etag: '',
+      lastModified: '',
+    );
+    await repository.updateStatus(running, DownloadStatus.downloading);
+    final paused = await repository.insert(
+      const DownloadRequest(
+        url: 'https://e.test/b.zip',
+        fileName: '测试任务-b.zip',
+      ),
+      workDir: '/tmp/yunx-test-b',
+    );
+    await repository.updateStatus(paused, DownloadStatus.paused);
+    await controller.reload();
+    await tester.pumpWidget(
+      DownloadScope(
+        controller: controller,
+        child: const MaterialApp(home: Scaffold(body: DownloadPage())),
+      ),
+    );
     await tester.pump(const Duration(milliseconds: 300));
-
-    for (final task in MockData.tasks) {
-      expect(find.text(task.fileName), findsOneWidget);
-    }
+    expect(find.text('测试任务-a.zip'), findsOneWidget);
     expect(find.textContaining('下载中 ·'), findsOneWidget);
     expect(find.textContaining('已暂停 ·'), findsOneWidget);
-    expect(find.textContaining('已完成 ·'), findsOneWidget);
     expect(find.text('全部暂停'), findsOneWidget);
     expect(find.text('删除全部'), findsOneWidget);
   });
 
   testWidgets('下载页空列表时显示空态', (tester) async {
-    await tester.pumpWidget(_wrap(const DownloadPage(tasks: [])));
+    final db = AppDatabase.memory();
+    final controller = DownloadController(repository: DownloadRepository(db));
+    await controller.start();
+    addTearDown(() {
+      controller.dispose();
+      db.close();
+    });
+    await tester.pumpWidget(
+      DownloadScope(
+        controller: controller,
+        child: const MaterialApp(home: Scaffold(body: DownloadPage())),
+      ),
+    );
     await tester.pumpAndSettle();
-
     expect(find.text('暂无下载任务'), findsOneWidget);
   });
 
