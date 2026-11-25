@@ -510,14 +510,23 @@ class _AddDownloadDialogState extends State<_AddDownloadDialog> {
       _error = null;
     });
     final name = _name.text.trim();
-    await widget.controller.enqueue(
-      DownloadRequest(
-        url: raw,
-        fileName: name.isEmpty
-            ? Uri.decodeComponent(uri.pathSegments.last)
-            : name,
-      ),
-    );
+    try {
+      await widget.controller.enqueue(
+        DownloadRequest(
+          url: raw,
+          fileName: name.isEmpty
+              ? Uri.decodeComponent(uri.pathSegments.last)
+              : name,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = '$error';
+      });
+      return;
+    }
     if (!mounted) return;
     Navigator.of(context).pop();
     showYunxSnackBar(context, '已加入下载队列');

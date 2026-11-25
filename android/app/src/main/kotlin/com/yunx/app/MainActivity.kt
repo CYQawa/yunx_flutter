@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
+import com.yunx.libgopeed.Libgopeed
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -283,6 +284,34 @@ class MainActivity : FlutterActivity() {
                     }
                 } catch (e: Exception) {
                     result.error("foreground_failed", e.message, null)
+                }
+            }
+
+        // Gopeed 核心以本地 REST 服务运行，Flutter 通过 127.0.0.1 调用
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, GOPEED_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "start" -> {
+                        val config = call.argument<String>("config")
+                        if (config == null) {
+                            result.error("bad_args", "config required", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            result.success(Libgopeed.start(config))
+                        } catch (e: Throwable) {
+                            result.error("gopeed_start", e.message, null)
+                        }
+                    }
+                    "stop" -> {
+                        try {
+                            Libgopeed.stop()
+                            result.success(null)
+                        } catch (e: Throwable) {
+                            result.error("gopeed_stop", e.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
                 }
             }
 
@@ -611,6 +640,7 @@ class MainActivity : FlutterActivity() {
         private const val CRYPTO_CHANNEL = "yunx/legacy_crypto"
         private const val COOKIE_CHANNEL = "yunx/webview_cookie"
         private const val SYSTEM_CHANNEL = "yunx/system"
+        private const val GOPEED_CHANNEL = "yunx/gopeed"
         private const val PERMISSION_CHANNEL = "yunx/permissions"
         private const val AUTH_BACKUP_CHANNEL = "yunx/auth_backup"
         private const val DOWNLOAD_STORAGE_CHANNEL = "yunx/download_storage"

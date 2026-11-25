@@ -101,6 +101,10 @@ kotlin {
     }
 }
 
+dependencies {
+    implementation(files("libs/libgopeed.aar"))
+}
+
 flutter {
     source = "../.."
 }

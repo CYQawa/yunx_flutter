@@ -77,6 +77,15 @@ class DownloadRepository {
     );
   }
 
+  Future<void> updateEngineTask(int id, String engineTaskId, {int? totalSize}) {
+    return (_db.update(_db.downloadTasks)..where((t) => t.id.equals(id))).write(
+      DownloadTasksCompanion(
+        engineTaskId: Value(engineTaskId),
+        totalSize: totalSize == null ? const Value.absent() : Value(totalSize),
+      ),
+    );
+  }
+
   Future<void> updateProgress(int id, int downloaded, int total) {
     return (_db.update(_db.downloadTasks)..where((t) => t.id.equals(id))).write(
       DownloadTasksCompanion(

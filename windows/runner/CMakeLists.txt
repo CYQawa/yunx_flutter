@@ -44,3 +44,17 @@ target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
+
+
+# Gopeed 内核由仓库根目录 gopeed-core-build 的 GitHub Actions 构建，
+# 下载后放到 windows/runner/gopeed/libgopeed.dll。构建时复制到 exe 同目录，
+# Dart FFI 通过 DynamicLibrary.open('libgopeed.dll') 加载。
+set(GOPEED_DLL "${CMAKE_CURRENT_SOURCE_DIR}/gopeed/libgopeed.dll")
+if(EXISTS "${GOPEED_DLL}")
+  add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${GOPEED_DLL}"
+      "$<TARGET_FILE_DIR:${BINARY_NAME}>/libgopeed.dll"
+    COMMENT "Copying Gopeed core DLL"
+  )
+endif()
