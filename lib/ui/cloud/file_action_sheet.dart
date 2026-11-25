@@ -6,6 +6,7 @@
  * 详见项目根目录 LICENSE。
  */
 
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/services.dart';
@@ -246,21 +247,23 @@ class _FileActionSheetState extends State<_FileActionSheet> {
     );
   }
 
+  Future<void> _closeThen(VoidCallback action) async {
+    final navigator = Navigator.of(context);
+    navigator.pop();
+    // 等 ModalBottomSheet 的退场动画结束，避免下面的链接弹窗被盖住。
+    await Future<void>.delayed(const Duration(milliseconds: 260));
+    action();
+  }
+
   Widget _buildStep() {
     return switch (_step) {
       _ActionStep.menu => _MenuStep(
         file: _file,
         provider: widget.provider,
-        onDownload: () {
-          Navigator.of(context).pop();
-          widget.onDownload();
-        },
+        onDownload: () => _closeThen(widget.onDownload),
         onPreview: widget.onPreview == null
             ? null
-            : () {
-                Navigator.of(context).pop();
-                widget.onPreview!();
-              },
+            : () => _closeThen(widget.onPreview!),
         onShare: widget.onShare == null ? null : () => _go(_ActionStep.share),
         onMove: () => _go(_ActionStep.move),
         onRename: () => _go(_ActionStep.rename),

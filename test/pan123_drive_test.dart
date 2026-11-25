@@ -37,19 +37,16 @@ class _FakeAdapter implements HttpClientAdapter {
 }
 
 ResponseBody _json(Object payload) => ResponseBody.fromString(
-      jsonEncode(payload),
-      200,
-      headers: {
-        Headers.contentTypeHeader: [Headers.jsonContentType],
-      },
-    );
+  jsonEncode(payload),
+  200,
+  headers: {
+    Headers.contentTypeHeader: [Headers.jsonContentType],
+  },
+);
 
 Dio _dioWith(_FakeAdapter adapter) {
   final dio = Dio(
-    BaseOptions(
-      responseType: ResponseType.plain,
-      validateStatus: (_) => true,
-    ),
+    BaseOptions(responseType: ResponseType.plain, validateStatus: (_) => true),
   );
   dio.httpClientAdapter = adapter;
   return dio;
@@ -64,16 +61,16 @@ Map<String, dynamic> _body(RequestOptions options) {
 }
 
 Account _account() => Account(
-      id: 'pan123:1',
-      platform: 'pan123',
-      nickname: '123用户',
-      remark: '',
-      isPrimary: true,
-      kind: CredentialKind.token,
-      credential: const {'accessToken': 'AT'},
-      status: AccountStatus.active,
-      updatedAt: DateTime(2026),
-    );
+  id: 'pan123:1',
+  platform: 'pan123',
+  nickname: '123用户',
+  remark: '',
+  isPrimary: true,
+  kind: CredentialKind.token,
+  credential: const {'accessToken': 'AT'},
+  status: AccountStatus.active,
+  updatedAt: DateTime(2026),
+);
 
 void main() {
   test('签名算法：固定时间戳的 auth-key 与独立 CRC32 结果一致', () {
@@ -141,6 +138,39 @@ void main() {
     expect(files[1].thumbnail!.url, contains('w=120'));
     expect(files[1].thumbnail!.url, contains('trade_key=123pan-thumbnail'));
     expect(files[1].thumbnail!.url, isNot(contains('w=9')));
+  });
+
+  test('分享取链遇到大文件响应不会读取整个文件', () async {
+    final target = base64.encode(utf8.encode('https://cdn.example.com/big'));
+    final adapter = _FakeAdapter((options) {
+      if (options.uri.path == '/b/api/share/download/info') {
+        return _json({
+          'code': 0,
+          'data': {'DownloadURL': target},
+        });
+      }
+      return ResponseBody(
+        const Stream<Uint8List>.empty(),
+        200,
+        headers: {
+          Headers.contentLengthHeader: ['104857600'],
+        },
+      );
+    });
+    final api = Pan123Api(dio: _dioWith(adapter));
+    const file = ShareFile(
+      fid: '2',
+      name: '大文件.mp4',
+      size: 104857600,
+      isDir: false,
+      fidToken: 'k|etag|n',
+      updatedAt: '',
+    );
+
+    final link = await api
+        .getShareDownloadLink(shareKey: 'share1', file: file, token: 'AT')
+        .timeout(const Duration(seconds: 3));
+    expect(link.url, 'https://cdn.example.com/big');
   });
 
   test('分享取链：登录签名头、android 平台、base64 下载地址', () async {
@@ -213,7 +243,9 @@ void main() {
         return _json({
           'code': 0,
           'data': {
-            'DownloadUrl': base64.encode(utf8.encode('https://cdn.example.com/pdf')),
+            'DownloadUrl': base64.encode(
+              utf8.encode('https://cdn.example.com/pdf'),
+            ),
           },
         });
       }
@@ -221,7 +253,9 @@ void main() {
         expect(_body(options)['type'], 1);
         return _json({
           'code': 0,
-          'data': {'Info': {'FileId': 99}},
+          'data': {
+            'Info': {'FileId': 99},
+          },
         });
       }
       if (path == '/b/api/file/rename') {
@@ -288,20 +322,16 @@ void main() {
       }
       return ResponseBody.fromString('{}', 200);
     });
-    final provider = Pan123DriveProvider(api: Pan123Api(dio: _dioWith(adapter)));
+    final provider = Pan123DriveProvider(
+      api: Pan123Api(dio: _dioWith(adapter)),
+    );
 
     final session = await provider.createShareSession(shareId: 's1', pwd: '');
-    final files = await provider.listShareFiles(
-      session: session,
-      dirFid: '0',
-    );
+    final files = await provider.listShareFiles(session: session, dirFid: '0');
     expect(files.single.name, '视频.mp4');
 
     await expectLater(
-      provider.getShareDownloadLink(
-        session: session,
-        file: files.single,
-      ),
+      provider.getShareDownloadLink(session: session, file: files.single),
       throwsA(isA<Pan123Exception>()),
     );
 

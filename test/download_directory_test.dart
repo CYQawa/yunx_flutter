@@ -1,0 +1,79 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:yunx/data/db/app_database.dart';
+import 'package:yunx/data/download/download_storage.dart';
+import 'package:yunx/data/download/gopeed_engine.dart';
+import 'package:yunx/data/settings/app_settings.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('下载线程上限提升到 512，Gopeed payload 不截断', () {
+    expect(AppSettings.maxDownloadThreads, 512);
+    expect(AppSettings.downloadThreadOptions.last, 512);
+    final payload = GopeedEngine.taskPayload(
+      url: 'https://example.com/a.bin',
+      fileName: 'a.bin',
+      downloadDir: '/tmp/work',
+      headers: const {},
+      chunks: 512,
+    );
+    final opts = payload['opts'] as Map<String, Object?>;
+    final extra = opts['extra'] as Map<String, Object?>;
+    expect(extra['connections'], 512);
+  });
+
+  test('下载目录写入设置并可恢复默认', () async {
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    final settings = AppSettings(db);
+    await settings.load();
+
+    await settings.setDownloadDirectory('content://tree/one', '我的下载');
+    expect(settings.downloadDirectoryUri, 'content://tree/one');
+    expect(settings.downloadDirectoryName, '我的下载');
+    expect(settings.hasCustomDownloadDirectory, isTrue);
+
+    final reloaded = AppSettings(db);
+    await reloaded.load();
+    expect(reloaded.downloadDirectoryUri, 'content://tree/one');
+    expect(reloaded.downloadDirectoryName, '我的下载');
+
+    await reloaded.clearDownloadDirectory();
+    expect(reloaded.downloadDirectoryUri, isEmpty);
+    expect(reloaded.downloadDirectoryName, 'Download');
+    expect(reloaded.hasCustomDownloadDirectory, isFalse);
+  });
+
+  test('下载存储向原生传递自定义目录并解析目录选择结果', () async {
+    const channel = MethodChannel('yunx/download_storage');
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          if (call.method == 'pickDirectory') {
+            return {'uri': 'content://tree/two', 'name': '自定义目录'};
+          }
+          return {'uri': 'content://downloads/1', 'fileName': '文件.bin'};
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+
+    const storage = DownloadStorage();
+    final saved = await storage.save(
+      path: '/tmp/文件.bin',
+      fileName: '文件.bin',
+      mimeType: 'application/octet-stream',
+      treeUri: 'content://tree/two',
+    );
+    expect(saved.uri, 'content://downloads/1');
+    expect(calls.first.arguments['treeUri'], 'content://tree/two');
+
+    final directory = await storage.pickDirectory();
+    expect(directory?.uri, 'content://tree/two');
+    expect(directory?.name, '自定义目录');
+    expect(calls.last.method, 'pickDirectory');
+  });
+}

@@ -10,4 +10,9 @@
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="true">yunx.cyqawa.os.kg</domain>
     </domain-config>
+    <!-- Gopeed 内核只监听本机回环地址，需要允许明文 localhost。 -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
 </network-security-config>

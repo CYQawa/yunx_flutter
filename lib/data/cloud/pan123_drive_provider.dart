@@ -7,6 +7,7 @@
  */
 
 import '../auth/account_repository.dart';
+import '../network/credential_text.dart';
 import '../network/pan123_api.dart';
 import '../network/quark_models.dart';
 import '../network/share_platform.dart';
@@ -39,7 +40,7 @@ class Pan123DriveProvider extends DriveProvider {
   bool get supportsShareSave => true;
 
   String _token(Account? account) =>
-      account?.credential['accessToken'] ?? '';
+      normalizeCredentialValue(account?.credential['accessToken'] ?? '');
 
   String _folderId(String fid) {
     if (fid.isEmpty || fid == '0') return '0';
@@ -53,11 +54,7 @@ class Pan123DriveProvider extends DriveProvider {
     Account? account,
   }) async {
     _sharePwd[shareId] = pwd ?? '';
-    return ShareSession(
-      shareId: shareId,
-      stoken: shareId,
-      title: '123 云盘分享',
-    );
+    return ShareSession(shareId: shareId, stoken: shareId, title: '123 云盘分享');
   }
 
   @override
@@ -127,18 +124,16 @@ class Pan123DriveProvider extends DriveProvider {
   Future<List<ShareFile>> listCloudFiles({
     required Account account,
     String dirFid = '0',
-  }) =>
-      _api.listCloudFiles(
-        parentFileId: _folderId(dirFid),
-        token: _token(account),
-      );
+  }) => _api.listCloudFiles(
+    parentFileId: _folderId(dirFid),
+    token: _token(account),
+  );
 
   @override
   Future<DownloadLink> getCloudDownloadLink({
     required Account account,
     required ShareFile file,
-  }) =>
-      _api.getDownloadLink(file: file, token: _token(account));
+  }) => _api.getDownloadLink(file: file, token: _token(account));
 
   @override
   Future<void> createFolder({
@@ -158,31 +153,24 @@ class Pan123DriveProvider extends DriveProvider {
     required Account account,
     required ShareFile file,
     required String newName,
-  }) =>
-      _api.renameFile(
-        file: file,
-        newName: newName,
-        token: _token(account),
-      );
+  }) => _api.renameFile(file: file, newName: newName, token: _token(account));
 
   @override
   Future<void> moveFiles({
     required Account account,
     required List<ShareFile> files,
     required String toDirFid,
-  }) =>
-      _api.moveFiles(
-        files: files,
-        toParentFileId: _folderId(toDirFid),
-        token: _token(account),
-      );
+  }) => _api.moveFiles(
+    files: files,
+    toParentFileId: _folderId(toDirFid),
+    token: _token(account),
+  );
 
   @override
   Future<void> deleteFiles({
     required Account account,
     required List<ShareFile> files,
-  }) =>
-      _api.deleteFiles(files: files, token: _token(account));
+  }) => _api.deleteFiles(files: files, token: _token(account));
 
   @override
   Future<ShareInfo> createShare({
@@ -211,8 +199,10 @@ class Pan123DriveProvider extends DriveProvider {
   String _expiration(int? days) {
     if (days == null) return Pan123Api.expirationForever;
     // 123 要绝对时间 +08:00；用固定 +08 时区格式化，避免跟随设备时区。
-    final shanghai =
-        DateTime.now().toUtc().add(const Duration(hours: 8)).add(Duration(days: days));
+    final shanghai = DateTime.now()
+        .toUtc()
+        .add(const Duration(hours: 8))
+        .add(Duration(days: days));
     String two(int v) => v.toString().padLeft(2, '0');
     return '${shanghai.year}-${two(shanghai.month)}-${two(shanghai.day)}'
         'T${two(shanghai.hour)}:${two(shanghai.minute)}:${two(shanghai.second)}+08:00';

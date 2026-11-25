@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../data/network/cookie_text.dart';
+import '../../data/network/credential_text.dart';
 import '../../ui/snackbar.dart';
 import 'login_copy.dart';
 import 'login_dialogs.dart';
@@ -33,6 +34,23 @@ class LoginResult {
 /// 通过即返回；页面登录过程中会短暂出现半截 Cookie，靠形态预检挡掉。
 ///
 /// 与原版一致的三件套：进入页面弹登录教程、右上角「粘贴」手动输入、右上角「保存」兜底。
+/// 把 WebView 返回值规整为裸字符串。
+///
+/// 123 的 authorToken 在 localStorage 中本身就带一对引号，经过
+/// `encodeURIComponent` 后会变成 `%22...%22`；如果先剥引号再解码，
+/// 最终仍会把引号带进 Bearer Token，所以顺序必须是先解码再去引号。
+String decodeWebLoginValue(Object? raw) {
+  final text = raw?.toString().trim() ?? '';
+  if (text.isEmpty || text == '""' || text == 'null') return '';
+  String decoded;
+  try {
+    decoded = Uri.decodeComponent(text);
+  } catch (_) {
+    decoded = text;
+  }
+  return normalizeCredentialValue(decoded);
+}
+
 class WebLoginPage extends StatefulWidget {
   const WebLoginPage({super.key, required this.spec});
 
@@ -129,10 +147,8 @@ class _WebLoginPageState extends State<WebLoginPage> {
       }
       await showDialog<void>(
         context: context,
-        builder: (_) => LoginTutorialDialog(
-          copy: copy,
-          platformName: spec.displayName,
-        ),
+        builder: (_) =>
+            LoginTutorialDialog(copy: copy, platformName: spec.displayName),
       );
     } finally {
       _dialogOpen = false;
@@ -170,10 +186,9 @@ class _WebLoginPageState extends State<WebLoginPage> {
   Future<Map<String, String>?> _sample() async {
     if (spec.source == CredentialSource.cookie) {
       // 官方 webview 包读不到 HttpOnly Cookie，走原生 CookieManager
-      final cookie = await _cookieChannel.invokeMethod<String>(
-        'getCookie',
-        {'url': spec.loginUrl},
-      );
+      final cookie = await _cookieChannel.invokeMethod<String>('getCookie', {
+        'url': spec.loginUrl,
+      });
       if (cookie == null || cookie.isEmpty) return null;
       return {'cookie': cookie};
     }
@@ -183,15 +198,16 @@ class _WebLoginPageState extends State<WebLoginPage> {
       final raw = await _controller.runJavaScriptReturningResult(script);
       final decoded = _decodeJsValue(raw);
       if (decoded.isEmpty) return null;
-      final parsed = spec.parseSample?.call(decoded) ?? const <String, String>{};
+      final parsed =
+          spec.parseSample?.call(decoded) ?? const <String, String>{};
       return parsed.isEmpty ? null : parsed;
     }
 
     final key = spec.storageKey ?? '';
     final source = key.endsWith('_')
         ? "(function(){for(var i=0;i<localStorage.length;i++){"
-            "var k=localStorage.key(i);if(k&&k.indexOf('$key')===0)"
-            "return encodeURIComponent(localStorage.getItem(k));}return '';})()"
+              "var k=localStorage.key(i);if(k&&k.indexOf('$key')===0)"
+              "return encodeURIComponent(localStorage.getItem(k));}return '';})()"
         : "encodeURIComponent(localStorage.getItem('$key')||'')";
     final raw = await _controller.runJavaScriptReturningResult(source);
     final decoded = _decodeJsValue(raw);
@@ -199,19 +215,7 @@ class _WebLoginPageState extends State<WebLoginPage> {
     return {'accessToken': decoded};
   }
 
-  String _decodeJsValue(Object? raw) {
-    final text = raw?.toString().trim() ?? '';
-    if (text.isEmpty || text == '""' || text == 'null') return '';
-    final unquoted =
-        text.length >= 2 && text.startsWith('"') && text.endsWith('"')
-            ? text.substring(1, text.length - 1)
-            : text;
-    try {
-      return Uri.decodeComponent(unquoted);
-    } catch (_) {
-      return unquoted;
-    }
-  }
+  String _decodeJsValue(Object? raw) => decodeWebLoginValue(raw);
 
   /// 网络校验：成功返回昵称，失败 null。（没有校验接口的平台只做形态校验，视为已登录）
   Future<String?> _nicknameFor(Map<String, String> credential) async {
@@ -233,11 +237,12 @@ class _WebLoginPageState extends State<WebLoginPage> {
       final parsed = parse(trimmed);
       return parsed.isEmpty ? null : parsed;
     }
-    final text =
-        copy.normalizePastedCookie ? normalizePastedCookie(trimmed) : trimmed;
+    final text = copy.normalizePastedCookie
+        ? normalizePastedCookie(trimmed)
+        : trimmed;
     final credential = spec.source == CredentialSource.cookie
         ? <String, String>{'cookie': text}
-        : <String, String>{'accessToken': text};
+        : <String, String>{'accessToken': normalizeCredentialValue(text)};
     return spec.isPlausible(credential) ? credential : null;
   }
 
@@ -281,9 +286,8 @@ class _WebLoginPageState extends State<WebLoginPage> {
       setState(() => _saving = false);
       showYunxSnackBar(context, '登录成功');
       if (mounted) {
-        Navigator.of(context).pop(
-          LoginResult(credential: credential, nickname: nickname),
-        );
+        Navigator.of(context)
+            .pop(LoginResult(credential: credential, nickname: nickname));
       }
     } catch (_) {
       // 采样失败按「还没登录好」处理，继续轮询
@@ -311,9 +315,8 @@ class _WebLoginPageState extends State<WebLoginPage> {
       }
       showYunxSnackBar(context, '登录成功');
       if (mounted) {
-        Navigator.of(context).pop(
-          LoginResult(credential: credential, nickname: nickname),
-        );
+        Navigator.of(context)
+            .pop(LoginResult(credential: credential, nickname: nickname));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -329,10 +332,7 @@ class _WebLoginPageState extends State<WebLoginPage> {
     try {
       saved = await showDialog<bool>(
         context: context,
-        builder: (_) => PasteCredentialDialog(
-          copy: copy,
-          onSave: _savePasted,
-        ),
+        builder: (_) => PasteCredentialDialog(copy: copy, onSave: _savePasted),
       );
     } finally {
       _dialogOpen = false;

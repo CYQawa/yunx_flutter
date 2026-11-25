@@ -7,12 +7,16 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
+import androidx.documentfile.provider.DocumentFile
+import com.yunx.libgopeed.Libgopeed
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Base64
+import android.util.Log
 import android.webkit.CookieManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -25,8 +29,14 @@ import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : FlutterActivity() {
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        installCrashLogger()
+    }
+
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var pendingBackupFileResult: MethodChannel.Result? = null
+    private var pendingDirectoryResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -218,18 +228,40 @@ class MainActivity : FlutterActivity() {
                         val path = call.argument<String>("path")
                         val fileName = call.argument<String>("fileName")
                         val mimeType = call.argument<String>("mimeType") ?: "application/octet-stream"
+                        val treeUri = call.argument<String>("treeUri") ?: ""
                         if (path == null || fileName == null) {
                             result.error("bad_args", "path/fileName required", null)
                             return@setMethodCallHandler
                         }
                         Thread {
                             try {
-                                val saved = saveDownloadFile(path, fileName, mimeType)
+                                val saved = saveDownloadFile(path, fileName, mimeType, treeUri)
                                 runOnUiThread { result.success(saved) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("save_failed", e.message, null) }
                             }
                         }.start()
+                    }
+                    "pickDirectory" -> {
+                        if (pendingDirectoryResult != null) {
+                            result.error("busy", "directory picker already running", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            pendingDirectoryResult = result
+                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                                addFlags(
+                                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                                        Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
+                                )
+                            }
+                            startActivityForResult(intent, REQUEST_DOWNLOAD_DIRECTORY)
+                        } catch (e: Exception) {
+                            pendingDirectoryResult = null
+                            result.error("pick_failed", e.message, null)
+                        }
                     }
                     "deleteFile" -> {
                         Thread {
@@ -286,6 +318,34 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        // Gopeed 核心以本地 REST 服务运行，Flutter 通过 127.0.0.1 调用
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, GOPEED_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "start" -> {
+                        val config = call.argument<String>("config")
+                        if (config == null) {
+                            result.error("bad_args", "config required", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            result.success(Libgopeed.start(config))
+                        } catch (e: Throwable) {
+                            result.error("gopeed_start", e.message, null)
+                        }
+                    }
+                    "stop" -> {
+                        try {
+                            Libgopeed.stop()
+                            result.success(null)
+                        } catch (e: Throwable) {
+                            result.error("gopeed_stop", e.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SYSTEM_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -328,7 +388,13 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_BACKUP_FILE) return
+        when (requestCode) {
+            REQUEST_BACKUP_FILE -> handleBackupFileResult(resultCode, data)
+            REQUEST_DOWNLOAD_DIRECTORY -> handleDirectoryResult(resultCode, data)
+        }
+    }
+
+    private fun handleBackupFileResult(resultCode: Int, data: Intent?) {
         val pending = pendingBackupFileResult
         pendingBackupFileResult = null
         if (resultCode != RESULT_OK || data?.data == null) {
@@ -349,6 +415,29 @@ class MainActivity : FlutterActivity() {
             pending?.success(mapOf("name" to name, "content" to String(bytes, Charsets.UTF_8)))
         } catch (e: Exception) {
             pending?.error("read_failed", e.message, null)
+        }
+    }
+
+    private fun handleDirectoryResult(resultCode: Int, data: Intent?) {
+        val pending = pendingDirectoryResult
+        pendingDirectoryResult = null
+        if (resultCode != RESULT_OK || data?.data == null) {
+            pending?.success(null)
+            return
+        }
+        try {
+            val uri = data.data!!
+            val flags = data.flags and (
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            contentResolver.takePersistableUriPermission(uri, flags)
+            val name = DocumentFile.fromTreeUri(this, uri)?.name
+                ?: uri.lastPathSegment
+                ?: "Download"
+            pending?.success(mapOf("uri" to uri.toString(), "name" to name))
+        } catch (e: Exception) {
+            pending?.error("pick_failed", e.message, null)
         }
     }
 
@@ -377,9 +466,15 @@ class MainActivity : FlutterActivity() {
             name.substring(0, dot) + " ($index)" + name.substring(dot)
     }
 
-    private fun saveDownloadFile(path: String, fileName: String, mimeType: String): Map<String, String> {
+    private fun saveDownloadFile(
+        path: String,
+        fileName: String,
+        mimeType: String,
+        treeUri: String = "",
+    ): Map<String, String> {
         val source = File(path)
         if (!source.isFile) throw IllegalStateException("下载临时文件不存在")
+        if (treeUri.isNotEmpty()) return saveToTree(source, fileName, mimeType, treeUri)
         if (Build.VERSION.SDK_INT >= 29) {
             val relative = Environment.DIRECTORY_DOWNLOADS + "/"
             val displayName = uniqueMediaName(fileName, relative)
@@ -416,6 +511,35 @@ class MainActivity : FlutterActivity() {
         }
         source.delete()
         return mapOf("uri" to Uri.fromFile(target).toString(), "fileName" to target.name)
+    }
+
+    private fun saveToTree(
+        source: File,
+        fileName: String,
+        mimeType: String,
+        treeUri: String,
+    ): Map<String, String> {
+        val tree = DocumentFile.fromTreeUri(this, Uri.parse(treeUri))
+        if (tree == null || !tree.exists() || !tree.canWrite()) {
+            throw IllegalStateException("自定义下载目录不可用，请重新选择")
+        }
+        var candidate = fileName
+        var index = 1
+        while (tree.findFile(candidate) != null) {
+            candidate = suffixName(fileName, index++)
+        }
+        val document = tree.createFile(mimeType, candidate)
+            ?: throw IllegalStateException("无法在自定义下载目录创建文件")
+        try {
+            contentResolver.openOutputStream(document.uri)?.use { output ->
+                source.inputStream().use { input -> input.copyTo(output, 64 * 1024) }
+            } ?: throw IllegalStateException("无法写入自定义下载目录")
+            source.delete()
+            return mapOf("uri" to document.uri.toString(), "name" to candidate)
+        } catch (e: Exception) {
+            try { document.delete() } catch (_: Exception) {}
+            throw e
+        }
     }
 
     private fun deleteDownloadFile(uri: String, path: String) {
@@ -607,10 +731,33 @@ class MainActivity : FlutterActivity() {
         return String(cipher.doFinal(ciphertext), Charsets.UTF_8)
     }
 
+
+    /**
+     * 捕获 Java/Kotlin 线程未捕获异常，写入 files/logs/native_crash.log。
+     * NDK 的 SIGSEGV 不在 JVM handler 范围内，日志页仍会显示最后一条 Flutter 日志。
+     */
+    private fun installCrashLogger() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try {
+                val dir = File(filesDir, "logs")
+                dir.mkdirs()
+                File(dir, "native_crash.log").appendText(
+                    "[${java.util.Date()}] ${thread.name}\n" +
+                        Log.getStackTraceString(error) + "\n",
+                )
+            } catch (_: Throwable) {
+                // 崩溃日志失败不能遮住原始崩溃
+            }
+            previous?.uncaughtException(thread, error)
+        }
+    }
+
     companion object {
         private const val CRYPTO_CHANNEL = "yunx/legacy_crypto"
         private const val COOKIE_CHANNEL = "yunx/webview_cookie"
         private const val SYSTEM_CHANNEL = "yunx/system"
+        private const val GOPEED_CHANNEL = "yunx/gopeed"
         private const val PERMISSION_CHANNEL = "yunx/permissions"
         private const val AUTH_BACKUP_CHANNEL = "yunx/auth_backup"
         private const val DOWNLOAD_STORAGE_CHANNEL = "yunx/download_storage"
@@ -618,6 +765,7 @@ class MainActivity : FlutterActivity() {
         private const val REQUEST_NOTIFICATIONS = 4101
         private const val REQUEST_STORAGE = 4102
         private const val REQUEST_BACKUP_FILE = 4201
+        private const val REQUEST_DOWNLOAD_DIRECTORY = 4202
         private const val PREFIX = "yunx:v1"
         private const val KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "yunx.account.credentials.v1"

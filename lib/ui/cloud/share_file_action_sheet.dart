@@ -6,6 +6,8 @@
  * 详见项目根目录 LICENSE。
  */
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/app_shapes.dart';
@@ -82,16 +84,25 @@ class _ShareFileActionSheetState extends State<_ShareFileActionSheet> {
 
   bool get _canSave => widget.provider.supportsShareSave;
 
-  void _act(VoidCallback action) {
-    Navigator.of(context).pop();
+  Future<void> _act(VoidCallback action) async {
+    final navigator = Navigator.of(context);
+    navigator.pop();
+    // 等底部弹窗完全退场，否则下载弹窗会压在弹窗下面，
+    // 用户按返回键后才看到它。
+    await Future<void>.delayed(const Duration(milliseconds: 260));
     action();
   }
 
   void _openSave() {
     if (_busy) return;
     if (widget.account == null || widget.onSave == null) {
+      final login = widget.onLoginRequired;
       Navigator.of(context).pop();
-      widget.onLoginRequired?.call();
+      unawaited(
+        Future<void>.delayed(const Duration(milliseconds: 260)).then((_) {
+          login?.call();
+        }),
+      );
       return;
     }
     setState(() {
