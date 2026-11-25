@@ -49,12 +49,20 @@ add_dependencies(${BINARY_NAME} flutter_assemble)
 # Gopeed 内核由仓库根目录 gopeed-core-build 的 GitHub Actions 构建，
 # 下载后放到 windows/runner/gopeed/libgopeed.dll。构建时复制到 exe 同目录，
 # Dart FFI 通过 DynamicLibrary.open('libgopeed.dll') 加载。
-set(GOPEED_DLL "${CMAKE_CURRENT_SOURCE_DIR}/gopeed/libgopeed.dll")
-if(EXISTS "${GOPEED_DLL}")
-  add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      "${GOPEED_DLL}"
-      "$<TARGET_FILE_DIR:${BINARY_NAME}>/libgopeed.dll"
-    COMMENT "Copying Gopeed core DLL"
-  )
-endif()
+set(GOPEED_RUNTIME_DLLS
+  libgopeed.dll
+  libstdc++-6.dll
+  libgcc_s_seh-1.dll
+  libwinpthread-1.dll
+)
+foreach(GOPEED_DLL_NAME IN LISTS GOPEED_RUNTIME_DLLS)
+  set(GOPEED_DLL "${CMAKE_CURRENT_SOURCE_DIR}/gopeed/${GOPEED_DLL_NAME}")
+  if(EXISTS "${GOPEED_DLL}")
+    add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${GOPEED_DLL}"
+        "$<TARGET_FILE_DIR:${BINARY_NAME}>/${GOPEED_DLL_NAME}"
+      COMMENT "Copying ${GOPEED_DLL_NAME}"
+    )
+  endif()
+endforeach()
