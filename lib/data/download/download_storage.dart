@@ -19,11 +19,13 @@ class DownloadStorage {
     required String path,
     required String fileName,
     required String mimeType,
+    String treeUri = '',
   }) async {
     final result = await _channel.invokeMapMethod<String, Object?>('saveFile', {
       'path': path,
       'fileName': fileName,
       'mimeType': mimeType,
+      if (treeUri.isNotEmpty) 'treeUri': treeUri,
     });
     if (result == null || (result['uri'] as String? ?? '').isEmpty) {
       throw const DownloadException('保存到下载目录失败');
@@ -31,6 +33,19 @@ class DownloadStorage {
     return SavedDownload(
       uri: result['uri'] as String,
       fileName: result['fileName'] as String? ?? fileName,
+    );
+  }
+
+  Future<SavedDirectory?> pickDirectory() async {
+    final result = await _channel.invokeMapMethod<String, Object?>(
+      'pickDirectory',
+    );
+    if (result == null) return null;
+    final uri = result['uri'] as String? ?? '';
+    if (uri.isEmpty) return null;
+    return SavedDirectory(
+      uri: uri,
+      name: result['name'] as String? ?? 'Download',
     );
   }
 

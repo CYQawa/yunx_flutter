@@ -8,13 +8,13 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/theme/app_shapes.dart';
 import '../../data/network/share_platform.dart';
 import '../../data/settings/app_settings.dart';
-import '../../app/theme/app_shapes.dart';
 
-/// 设置里的“下载设置”页：线程可按平台单独调整，下载目录与内核保持只读说明。
-class DownloadSettingsPage extends StatelessWidget {
-  const DownloadSettingsPage({super.key, this.onClose});
+/// 设置里的“下载线程”页：通用线程数与各平台覆盖值。
+class DownloadThreadsPage extends StatelessWidget {
+  const DownloadThreadsPage({super.key, this.onClose});
 
   final VoidCallback? onClose;
 
@@ -23,7 +23,7 @@ class DownloadSettingsPage extends StatelessWidget {
     final settings = AppSettingsScope.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('下载设置'),
+        title: const Text('下载线程'),
         leading: BackButton(
           onPressed: onClose ?? () => Navigator.maybePop(context),
         ),
@@ -33,24 +33,6 @@ class DownloadSettingsPage extends StatelessWidget {
         builder: (context, _) => ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
           children: [
-            const _SectionLabel('下载内核'),
-            _SettingsCard(
-              children: [
-                _InfoRow(
-                  icon: Icons.memory_outlined,
-                  title: '下载引擎',
-                  subtitle: '内置 Gopeed 分片下载内核',
-                  value: 'Gopeed',
-                ),
-                _InfoRow(
-                  icon: Icons.folder_outlined,
-                  title: '下载目录',
-                  subtitle: '文件保存到系统 Download 目录，自动避免重名',
-                  value: 'Download',
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
             const _SectionLabel('下载线程'),
             _SettingsCard(
               children: [
@@ -60,15 +42,20 @@ class DownloadSettingsPage extends StatelessWidget {
                   value: settings.downloadThreads,
                   onTap: () => _chooseThreads(context, settings, null),
                 ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            const _SectionLabel('按平台设置'),
+            _SettingsCard(
+              children: [
                 for (final platform in SharePlatform.values)
                   if (platform != SharePlatform.github)
                     _ThreadRow(
                       title: platform.displayName,
                       subtitle: platform == SharePlatform.xunlei
-                          ? '迅雷固定为 8 线程'
+                          ? '建议保持 8 线程，过高可能被 CDN 拒绝 Range'
                           : '该平台下载使用的线程数',
                       value: settings.downloadThreadsFor(platform.name),
-                      enabled: platform != SharePlatform.xunlei,
                       onTap: () =>
                           _chooseThreads(context, settings, platform.name),
                     ),
@@ -95,27 +82,51 @@ class DownloadSettingsPage extends StatelessWidget {
     final current = platform == null
         ? settings.downloadThreads
         : settings.downloadThreadsFor(platform);
-    final selected = await showDialog<int>(
+    final selected = await showModalBottomSheet<int>(
       context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('下载线程'),
-        children: [
-          for (final value in AppSettings.downloadThreadOptions)
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(context).pop(value),
-              child: Row(
-                children: [
-                  Expanded(child: Text('$value 线程')),
-                  if (value == current)
-                    Icon(
-                      Icons.check,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                ],
+      showDragHandle: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (context) {
+        final theme = Theme.of(context);
+        return ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
+                child: Text('下载线程', style: theme.textTheme.titleMedium),
               ),
-            ),
-        ],
-      ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final value in AppSettings.downloadThreadOptions)
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                        ),
+                        title: Text('$value 线程'),
+                        trailing: value == current
+                            ? Icon(
+                                Icons.check,
+                                color: theme.colorScheme.primary,
+                              )
+                            : null,
+                        onTap: () => Navigator.of(context).pop(value),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
     );
     if (selected == null) return;
     await settings.setDownloadThreads(platform, selected);
@@ -160,67 +171,32 @@ class _SettingsCard extends StatelessWidget {
   }
 }
 
-class _InfoRow extends StatelessWidget {
-  const _InfoRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.value,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return ListTile(
-      leading: Icon(icon, color: theme.colorScheme.primary),
-      title: Text(title),
-      subtitle: Text(subtitle),
-      trailing: Text(
-        value,
-        style: theme.textTheme.bodyMedium?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-      ),
-    );
-  }
-}
-
 class _ThreadRow extends StatelessWidget {
   const _ThreadRow({
     required this.title,
     required this.subtitle,
     required this.value,
     required this.onTap,
-    this.enabled = true,
   });
 
   final String title;
   final String subtitle;
   final int value;
   final VoidCallback onTap;
-  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return ListTile(
-      enabled: enabled,
       title: Text(title),
       subtitle: Text(subtitle),
       trailing: Text(
         '$value 线程',
         style: theme.textTheme.bodyMedium?.copyWith(
-          color: enabled
-              ? theme.colorScheme.primary
-              : theme.colorScheme.onSurfaceVariant,
+          color: theme.colorScheme.primary,
         ),
       ),
-      onTap: enabled ? onTap : null,
+      onTap: onTap,
     );
   }
 }

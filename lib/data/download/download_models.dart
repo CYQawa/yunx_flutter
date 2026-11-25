@@ -93,6 +93,13 @@ class DownloadStats {
   }
 }
 
+class SavedDirectory {
+  const SavedDirectory({required this.uri, required this.name});
+
+  final String uri;
+  final String name;
+}
+
 class SavedDownload {
   const SavedDownload({required this.uri, required this.fileName});
 

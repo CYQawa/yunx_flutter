@@ -16,6 +16,7 @@ import '../../app/theme/app_shapes.dart';
 import '../../core/constants.dart';
 import '../../data/auth/account_repository.dart';
 import '../../data/backup/auth_backup_service.dart';
+import '../../data/download/download_storage.dart';
 import '../../data/system/open_url.dart';
 import '../../data/settings/app_settings.dart';
 import '../../ui/coming_soon.dart';
@@ -24,7 +25,7 @@ import '../../ui/snackbar.dart';
 import '../../ui/transitions/yunx_open_container.dart';
 import 'about_page.dart';
 import 'auth_backup_dialogs.dart';
-import 'download_settings_page.dart';
+import 'download_threads_page.dart';
 import 'theme_page.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -44,29 +45,20 @@ class _SettingsPageState extends State<SettingsPage> {
     final groups = <_Group>[
       _Group('下载', [
         _Item(
-          icon: Icons.settings_suggest_outlined,
-          title: '下载引擎',
-          subtitle: '内置 Gopeed 分片下载内核',
-          value: 'Gopeed',
-        ),
-        _Item(
           icon: Icons.grain,
           title: '下载线程',
-          subtitle: '下载使用的并发线程数',
+          subtitle: '按平台设置并发分片数',
           value: '${settings?.downloadThreads ?? 8} 线程',
-          onTap: _showDownloadThreads,
+          openPage: (context, close) => DownloadThreadsPage(onClose: close),
         ),
         _Item(
           icon: Icons.folder_outlined,
           title: '下载目录',
-          subtitle: '文件保存到系统 Download 目录',
-          value: 'Download',
-        ),
-        _Item(
-          icon: Icons.tune,
-          title: '下载设置',
-          subtitle: '按平台设置下载线程数',
-          openPage: (context, close) => DownloadSettingsPage(onClose: close),
+          subtitle: settings?.hasCustomDownloadDirectory ?? false
+              ? '下载完成后保存到自定义文件夹'
+              : '文件保存到系统 Download 目录',
+          value: settings?.downloadDirectoryName ?? 'Download',
+          onTap: _pickDownloadDirectory,
         ),
       ]),
       _Group('外观', [
@@ -175,38 +167,69 @@ class _SettingsPageState extends State<SettingsPage> {
     return repository == null ? null : AuthBackupService(repository);
   }
 
-  Future<void> _showDownloadThreads() async {
+  Future<void> _pickDownloadDirectory() async {
     final settings = AppSettingsScope.maybeOf(context);
-    if (settings == null) {
-      showComingSoon(context, '下载线程');
-      return;
-    }
-    final selected = await showDialog<int>(
+    if (settings == null) return;
+    final action = await showModalBottomSheet<_DirectoryAction>(
       context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('下载线程'),
-        children: [
-          for (final value in AppSettings.downloadThreadOptions)
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(context).pop(value),
-              child: Row(
-                children: [
-                  Expanded(child: Text('$value 线程')),
-                  if (value == settings.downloadThreads)
-                    Icon(
-                      Icons.check,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                ],
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (context) {
+        final theme = Theme.of(context);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('下载目录', style: theme.textTheme.titleMedium),
               ),
             ),
-        ],
-      ),
+            ListTile(
+              leading: const Icon(Icons.download_outlined),
+              title: const Text('系统下载目录'),
+              subtitle: const Text('保存到系统 Download 文件夹'),
+              trailing: !settings.hasCustomDownloadDirectory
+                  ? Icon(Icons.check, color: theme.colorScheme.primary)
+                  : null,
+              onTap: () => Navigator.of(context).pop(_DirectoryAction.system),
+            ),
+            ListTile(
+              leading: const Icon(Icons.create_new_folder_outlined),
+              title: const Text('选择文件夹'),
+              subtitle: Text(
+                settings.hasCustomDownloadDirectory
+                    ? '当前：${settings.downloadDirectoryName}'
+                    : '使用系统文件选择器指定保存位置',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).pop(_DirectoryAction.pick),
+            ),
+            const SizedBox(height: 12),
+          ],
+        );
+      },
     );
-    if (selected == null) return;
-    await settings.setDownloadThreads(null, selected);
-    if (mounted) {
-      showYunxSnackBar(context, '已设置为 $selected 线程');
+    if (action == null) return;
+    if (action == _DirectoryAction.system) {
+      await settings.clearDownloadDirectory();
+      if (mounted) {
+        showYunxSnackBar(context, '已恢复系统下载目录');
+      }
+      return;
+    }
+    try {
+      final directory = await const DownloadStorage().pickDirectory();
+      if (directory == null) return;
+      await settings.setDownloadDirectory(directory.uri, directory.name);
+      if (mounted) {
+        showYunxSnackBar(context, '下载目录已更新为 ${directory.name}');
+      }
+    } catch (error) {
+      if (mounted) {
+        showYunxSnackBar(context, '选择下载目录失败：$error');
+      }
     }
   }
 
@@ -394,3 +417,5 @@ class _ItemTile extends StatelessWidget {
     );
   }
 }
+
+enum _DirectoryAction { system, pick }

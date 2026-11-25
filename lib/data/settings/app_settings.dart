@@ -32,8 +32,21 @@ class AppSettings extends ChangeNotifier {
   static const downloadThreadsKey = 'download_threads';
   static const downloadThreadsPrefix = 'download_threads_';
   static const defaultDownloadThreads = 8;
-  static const maxDownloadThreads = 32;
-  static const downloadThreadOptions = <int>[1, 2, 4, 8, 16, 32];
+  static const maxDownloadThreads = 512;
+  static const downloadThreadOptions = <int>[
+    1,
+    2,
+    4,
+    8,
+    16,
+    32,
+    64,
+    128,
+    256,
+    512,
+  ];
+  static const downloadDirectoryUriKey = 'download_directory_uri';
+  static const downloadDirectoryNameKey = 'download_directory_name';
 
   final AppDatabase _db;
 
@@ -47,6 +60,8 @@ class AppSettings extends ChangeNotifier {
   bool _clipboardSuggestEnabled = true;
   int _downloadThreads = defaultDownloadThreads;
   final Map<String, int> _platformDownloadThreads = <String, int>{};
+  String _downloadDirectoryUri = '';
+  String _downloadDirectoryName = 'Download';
   int _systemSeedColor = 0;
   bool _loaded = false;
 
@@ -59,11 +74,12 @@ class AppSettings extends ChangeNotifier {
   int get appIconVariant => _appIconVariant;
   bool get clipboardSuggestEnabled => _clipboardSuggestEnabled;
   int get downloadThreads => _downloadThreads;
+  String get downloadDirectoryUri => _downloadDirectoryUri;
+  String get downloadDirectoryName => _downloadDirectoryName;
+  bool get hasCustomDownloadDirectory => _downloadDirectoryUri.isNotEmpty;
 
-  int downloadThreadsFor(String platform) {
-    if (platform == 'xunlei') return 8;
-    return _platformDownloadThreads[platform] ?? _downloadThreads;
-  }
+  int downloadThreadsFor(String platform) =>
+      _platformDownloadThreads[platform] ?? _downloadThreads;
 
   /// Android 12+ 系统壁纸取色；0 表示不可用。
   int get systemSeedColor => _systemSeedColor;
@@ -85,6 +101,11 @@ class AppSettings extends ChangeNotifier {
       _appIconVariant = int.tryParse(values[appIconVariantKey] ?? '') ?? 0;
       _clipboardSuggestEnabled = values[clipboardSuggestEnabledKey] != 'false';
       _downloadThreads = _parseThreads(values[downloadThreadsKey]);
+      _downloadDirectoryUri = values[downloadDirectoryUriKey] ?? '';
+      final directoryName = values[downloadDirectoryNameKey] ?? '';
+      _downloadDirectoryName = directoryName.isEmpty
+          ? 'Download'
+          : directoryName;
       _platformDownloadThreads
         ..clear()
         ..addEntries(
@@ -143,6 +164,22 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
     await _write('$downloadThreadsPrefix$platform', '$next');
   }
+
+  Future<void> setDownloadDirectory(String uri, String name) async {
+    final normalizedUri = uri.trim();
+    final normalizedName = name.trim().isEmpty ? 'Download' : name.trim();
+    if (_downloadDirectoryUri == normalizedUri &&
+        _downloadDirectoryName == normalizedName) {
+      return;
+    }
+    _downloadDirectoryUri = normalizedUri;
+    _downloadDirectoryName = normalizedName;
+    notifyListeners();
+    await _write(downloadDirectoryUriKey, _downloadDirectoryUri);
+    await _write(downloadDirectoryNameKey, _downloadDirectoryName);
+  }
+
+  Future<void> clearDownloadDirectory() => setDownloadDirectory('', 'Download');
 
   Future<void> setCloudThumbnails(bool value) async {
     if (_cloudThumbnails == value) return;

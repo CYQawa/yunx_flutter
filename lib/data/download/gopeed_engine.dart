@@ -109,14 +109,14 @@ class GopeedEngine {
     }
   }
 
-  Future<String> createTask({
+  static Map<String, Object?> taskPayload({
     required String url,
     required String fileName,
     required String downloadDir,
     required Map<String, String> headers,
     int chunks = 8,
-  }) async {
-    final body = {
+  }) {
+    return {
       'req': {
         'url': url,
         if (headers.isNotEmpty) 'extra': {'header': headers},
@@ -125,12 +125,27 @@ class GopeedEngine {
         'name': fileName,
         'path': downloadDir,
         'skipAutoCategorize': true,
-        'extra': {'connections': chunks.clamp(1, 32)},
+        'extra': {'connections': chunks.clamp(1, 512)},
       },
     };
+  }
+
+  Future<String> createTask({
+    required String url,
+    required String fileName,
+    required String downloadDir,
+    required Map<String, String> headers,
+    int chunks = 8,
+  }) async {
     final response = await _dio.post<Map<String, dynamic>>(
       '/tasks',
-      data: body,
+      data: taskPayload(
+        url: url,
+        fileName: fileName,
+        downloadDir: downloadDir,
+        headers: headers,
+        chunks: chunks,
+      ),
     );
     final data = _unwrap(response.data);
     if (data is! String || data.isEmpty) {

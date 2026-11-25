@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +8,7 @@ import 'package:yunx/data/download/download_models.dart';
 import 'package:yunx/data/download/download_repository.dart';
 import 'package:yunx/data/download/download_storage.dart';
 import 'package:yunx/data/download/gopeed_engine.dart';
+import 'package:yunx/data/settings/app_settings.dart';
 import 'package:yunx/features/download/download_controller.dart';
 
 class _FakeGopeed extends GopeedEngine {
@@ -43,15 +43,59 @@ class _FakeGopeed extends GopeedEngine {
   Future<void> remove(String id) async {}
 }
 
+class _RunningGopeed extends _FakeGopeed {
+  int statusCalls = 0;
+  int? lastChunks;
+
+  @override
+  Future<String> createTask({
+    required String url,
+    required String fileName,
+    required String downloadDir,
+    required Map<String, String> headers,
+    int chunks = 8,
+  }) {
+    lastChunks = chunks;
+    return super.createTask(
+      url: url,
+      fileName: fileName,
+      downloadDir: downloadDir,
+      headers: headers,
+      chunks: chunks,
+    );
+  }
+
+  @override
+  Future<GopeedTaskStatus> taskStatus(String id) async {
+    statusCalls++;
+    if (statusCalls == 1) {
+      return const GopeedTaskStatus(
+        status: 'running',
+        downloaded: 2,
+        total: 4,
+        speed: 1024,
+      );
+    }
+    return const GopeedTaskStatus(
+      status: 'done',
+      downloaded: 4,
+      total: 4,
+      speed: 0,
+    );
+  }
+}
+
 class _DeletingStorage extends DownloadStorage {
-  const _DeletingStorage();
+  String? lastTreeUri;
 
   @override
   Future<SavedDownload> save({
     required String path,
     required String fileName,
     required String mimeType,
+    String treeUri = '',
   }) async {
+    lastTreeUri = treeUri;
     final length = await File(path).length();
     expect(length, 4);
     await File(path).delete();
@@ -85,7 +129,7 @@ void main() {
     final repository = DownloadRepository(db);
     final controller = DownloadController(
       repository: repository,
-      storage: const _DeletingStorage(),
+      storage: _DeletingStorage(),
       foreground: const _FakeForeground(),
       gopeed: _FakeGopeed(),
       downloadRoot: () async => temp,
@@ -113,5 +157,90 @@ void main() {
     expect(current?.status, DownloadStatus.completed);
     expect(current?.error ?? '', isEmpty);
     expect(current?.downloadedSize, 4);
+  });
+
+  test('下载线程设置会传给内核并显示在统计里', () async {
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    final temp = await Directory.systemTemp.createTemp('yunx-thread-test');
+    addTearDown(() => temp.delete(recursive: true));
+    final repository = DownloadRepository(db);
+    final settings = AppSettings(db);
+    await settings.load();
+    await settings.setDownloadThreads(null, 512);
+    final gopeed = _RunningGopeed();
+    final controller = DownloadController(
+      repository: repository,
+      storage: _DeletingStorage(),
+      foreground: const _FakeForeground(),
+      gopeed: gopeed,
+      settings: settings,
+      downloadRoot: () async => temp,
+    );
+    addTearDown(controller.dispose);
+    await controller.start();
+
+    final row = await controller.enqueue(
+      const DownloadRequest(
+        url: 'https://example.com/b.bin',
+        fileName: 'b.bin',
+      ),
+    );
+    expect(row, isNotNull);
+    for (var i = 0; i < 20 && !controller.stats.containsKey(row!.id); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    expect(gopeed.lastChunks, 512);
+    expect(controller.stats[row!.id]?.connections, 512);
+
+    DownloadTaskRow? current;
+    for (var i = 0; i < 80; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      current = await repository.byId(row.id);
+      if (current?.status == DownloadStatus.completed ||
+          current?.status == DownloadStatus.failed) {
+        break;
+      }
+    }
+    expect(current?.status, DownloadStatus.completed);
+  });
+
+  test('自定义下载目录会传给保存层', () async {
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    final temp = await Directory.systemTemp.createTemp('yunx-tree-test');
+    addTearDown(() => temp.delete(recursive: true));
+    final repository = DownloadRepository(db);
+    final settings = AppSettings(db);
+    await settings.load();
+    await settings.setDownloadDirectory('content://tree/downloads', '自定义下载');
+    final storage = _DeletingStorage();
+    final controller = DownloadController(
+      repository: repository,
+      storage: storage,
+      foreground: const _FakeForeground(),
+      gopeed: _FakeGopeed(),
+      settings: settings,
+      downloadRoot: () async => temp,
+    );
+    addTearDown(controller.dispose);
+    await controller.start();
+
+    final row = await controller.enqueue(
+      const DownloadRequest(
+        url: 'https://example.com/c.bin',
+        fileName: 'c.bin',
+      ),
+    );
+    expect(row, isNotNull);
+    for (var i = 0; i < 80; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final current = await repository.byId(row!.id);
+      if (current?.status == DownloadStatus.completed ||
+          current?.status == DownloadStatus.failed) {
+        break;
+      }
+    }
+    expect(storage.lastTreeUri, 'content://tree/downloads');
   });
 }

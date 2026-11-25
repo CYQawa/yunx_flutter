@@ -258,6 +258,7 @@ class DownloadController extends ChangeNotifier {
     await _reloadTasks();
     await _safeForegroundStart();
     _ensureTicker();
+    final chunks = _chunksFor(row.platform);
     var startedAt = DateTime.now();
     try {
       await _ensureEngine();
@@ -278,7 +279,7 @@ class DownloadController extends ChangeNotifier {
           fileName: row.fileName,
           downloadDir: row.workDir,
           headers: _headers(row.headersJson),
-          chunks: _chunksFor(row.platform),
+          chunks: chunks,
         );
         await repository.updateEngineTask(row.id, taskId);
       } else {
@@ -294,7 +295,7 @@ class DownloadController extends ChangeNotifier {
             fileName: row.fileName,
             downloadDir: row.workDir,
             headers: _headers(row.headersJson),
-            chunks: _chunksFor(row.platform),
+            chunks: chunks,
           );
           await repository.updateEngineTask(row.id, taskId);
         }
@@ -313,7 +314,7 @@ class DownloadController extends ChangeNotifier {
           eta: speed > 1
               ? Duration(seconds: (remaining / speed).round())
               : null,
-          connections: 8,
+          connections: chunks,
           phase: DownloadPhase.downloading,
           downloadedBytes: downloaded,
           totalBytes: total,
@@ -394,6 +395,7 @@ class DownloadController extends ChangeNotifier {
       path: file.path,
       fileName: row.fileName,
       mimeType: row.mimeType,
+      treeUri: settings?.downloadDirectoryUri ?? '',
     );
     final elapsed = DateTime.now().difference(startedAt).inMilliseconds;
     await repository.complete(
@@ -408,7 +410,7 @@ class DownloadController extends ChangeNotifier {
       phase: DownloadPhase.saving,
       downloadedBytes: downloaded,
       totalBytes: total > 0 ? total : downloaded,
-      connections: 8,
+      connections: _chunksFor(row.platform),
     );
     _notify();
     try {

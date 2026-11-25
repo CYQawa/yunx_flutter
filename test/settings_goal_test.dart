@@ -18,6 +18,7 @@ import 'package:yunx/data/db/app_database.dart';
 import 'package:yunx/data/settings/app_settings.dart';
 import 'package:yunx/features/resolve/resolve_page.dart';
 import 'package:yunx/features/settings/about_page.dart';
+import 'package:yunx/features/settings/download_threads_page.dart';
 import 'package:yunx/features/settings/settings_page.dart';
 import 'package:yunx/features/settings/theme_page.dart';
 import 'package:yunx/ui/file_name_text.dart';
@@ -100,6 +101,32 @@ void main() {
     expect(find.text('视频解析'), findsOneWidget);
     await tester.scrollUntilVisible(find.textContaining('GNU AGPL-3.0'), 300);
     expect(find.textContaining('GNU AGPL-3.0'), findsOneWidget);
+  });
+
+  testWidgets('设置下载分组只保留线程与目录，并可进入线程页', (tester) async {
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    final settings = AppSettings(db);
+    await settings.load();
+
+    await tester.pumpWidget(
+      _scope(settings, const MaterialApp(home: SettingsPage())),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('下载线程'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('下载引擎'), findsNothing);
+    expect(find.text('下载设置'), findsNothing);
+    expect(find.text('下载目录'), findsOneWidget);
+
+    await tester.tap(find.text('下载线程'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(DownloadThreadsPage), findsOneWidget);
   });
 
   testWidgets('设置入口通过容器变换打开主题与关于页面', (tester) async {
