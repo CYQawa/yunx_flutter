@@ -7,6 +7,7 @@
  */
 
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -15,23 +16,45 @@ import 'data/auth/account_repository.dart';
 import 'data/auth/legacy_migrator.dart';
 import 'data/auth/xunlei_token_service.dart';
 import 'data/db/app_database.dart';
+import 'data/log/app_log.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await AppLog.instance.init();
 
-  final database = AppDatabase.open();
-  final repository = AccountRepository(database);
+  FlutterError.onError = (details) {
+    AppLog.instance.error(
+      'Flutter 框架异常',
+      error: details.exception,
+      stack: details.stack,
+    );
+    FlutterError.presentError(details);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    AppLog.instance.error('未捕获异常', error: error, stack: stack);
+    return false;
+  };
 
-  // 旧版（Kotlin）数据库一次性导入，后台执行、失败不影响启动；
-  // 导入完成后再检查迅雷 token 是否临期并自动续期（未临期不会发请求）。
-  unawaited(
-    _bootstrap(
-      LegacyMigrator(database, repository),
-      XunleiTokenService(repository),
-    ),
+  runZonedGuarded(
+    () {
+      final database = AppDatabase.open();
+      final repository = AccountRepository(database);
+
+      // 旧版（Kotlin）数据库一次性导入，后台执行、失败不影响启动；
+      // 导入完成后再检查迅雷 token 是否临期并自动续期（未临期不会发请求）。
+      unawaited(
+        _bootstrap(
+          LegacyMigrator(database, repository),
+          XunleiTokenService(repository),
+        ),
+      );
+
+      runApp(YunXApp(repository: repository));
+    },
+    (error, stack) {
+      AppLog.instance.error('Zone 未捕获异常', error: error, stack: stack);
+    },
   );
-
-  runApp(YunXApp(repository: repository));
 }
 
 Future<void> _bootstrap(

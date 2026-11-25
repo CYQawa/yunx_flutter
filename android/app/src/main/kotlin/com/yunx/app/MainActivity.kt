@@ -11,10 +11,12 @@ import androidx.documentfile.provider.DocumentFile
 import com.yunx.libgopeed.Libgopeed
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Base64
+import android.util.Log
 import android.webkit.CookieManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -26,6 +28,11 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : FlutterActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        installCrashLogger()
+    }
 
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var pendingBackupFileResult: MethodChannel.Result? = null
@@ -722,6 +729,28 @@ class MainActivity : FlutterActivity() {
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
         cipher.updateAAD(purpose.toByteArray(Charsets.UTF_8))
         return String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+    }
+
+
+    /**
+     * 捕获 Java/Kotlin 线程未捕获异常，写入 files/logs/native_crash.log。
+     * NDK 的 SIGSEGV 不在 JVM handler 范围内，日志页仍会显示最后一条 Flutter 日志。
+     */
+    private fun installCrashLogger() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try {
+                val dir = File(filesDir, "logs")
+                dir.mkdirs()
+                File(dir, "native_crash.log").appendText(
+                    "[${java.util.Date()}] ${thread.name}\n" +
+                        Log.getStackTraceString(error) + "\n",
+                )
+            } catch (_: Throwable) {
+                // 崩溃日志失败不能遮住原始崩溃
+            }
+            previous?.uncaughtException(thread, error)
+        }
     }
 
     companion object {

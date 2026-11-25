@@ -6,7 +6,9 @@
  * 详见项目根目录 LICENSE。
  */
 
+import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:math';
 
 import 'package:dio/dio.dart';
@@ -36,8 +38,7 @@ class Pan123Api {
   static const String shareDownloadInfoUrl =
       '$downloadBase/b/api/share/download/info';
   static const String fileListUrl = '$apiBase/b/api/file/list/new';
-  static const String fileDownloadInfoUrl =
-      '$apiBase/api/file/download_info';
+  static const String fileDownloadInfoUrl = '$apiBase/api/file/download_info';
   static const String fileTrashUrl = '$apiBase/b/api/file/trash';
   static const String fileRenameUrl = '$apiBase/b/api/file/rename';
   static const String fileModPidUrl = '$apiBase/b/api/file/mod_pid';
@@ -66,8 +67,7 @@ class Pan123Api {
         '${shifted.year}${two(shifted.month)}${two(shifted.day)}'
         '${two(shifted.hour)}${two(shifted.minute)}';
     final substituted = [
-      for (final char in minute.split(''))
-        signTable[int.parse(char)],
+      for (final char in minute.split('')) signTable[int.parse(char)],
     ].join();
     final authKey = _crc32Hex(substituted);
     final random = _random.nextInt(10000000);
@@ -87,8 +87,7 @@ class Pan123Api {
     return (crc ^ 0xffffffff) & 0xffffffff;
   }
 
-  static String _crc32Hex(String input) =>
-      _crc32(input).toRadixString(16);
+  static String _crc32Hex(String input) => _crc32(input).toRadixString(16);
 
   // ---------- 分享列表（匿名） ----------
 
@@ -379,7 +378,8 @@ class Pan123Api {
       if (data is! Map<String, dynamic>) continue;
       final status = _int(data['status']);
       final state = '${data['state'] ?? ''}'.toLowerCase();
-      final done = data['finished'] == true ||
+      final done =
+          data['finished'] == true ||
           status == 2 ||
           status == 3 ||
           state == 'success' ||
@@ -406,20 +406,15 @@ class Pan123Api {
     required String newName,
     required String token,
   }) async {
-    final json = await _postAuth(
-      fileRenameUrl,
-      '/b/api/file/rename',
-      {
-        'driveId': 0,
-        'fileId': int.tryParse(file.fid) ?? 0,
-        'fileName': newName,
-        'duplicate': 1,
-        'event': 'fileRename',
-        'operatePlace': 'right',
-        'RequestSource': null,
-      },
-      token,
-    );
+    final json = await _postAuth(fileRenameUrl, '/b/api/file/rename', {
+      'driveId': 0,
+      'fileId': int.tryParse(file.fid) ?? 0,
+      'fileName': newName,
+      'duplicate': 1,
+      'event': 'fileRename',
+      'operatePlace': 'right',
+      'RequestSource': null,
+    }, token);
     _checkOk(json, '重命名失败');
   }
 
@@ -428,21 +423,15 @@ class Pan123Api {
     required String toParentFileId,
     required String token,
   }) async {
-    final json = await _postAuth(
-      fileModPidUrl,
-      '/b/api/file/mod_pid',
-      {
-        'fileIdList': [
-          for (final file in files)
-            {'FileId': int.tryParse(file.fid) ?? 0},
-        ],
-        'parentFileId': int.tryParse(toParentFileId) ?? 0,
-        'event': 'fileMove',
-        'operatePlace': 1,
-        'RequestSource': null,
-      },
-      token,
-    );
+    final json = await _postAuth(fileModPidUrl, '/b/api/file/mod_pid', {
+      'fileIdList': [
+        for (final file in files) {'FileId': int.tryParse(file.fid) ?? 0},
+      ],
+      'parentFileId': int.tryParse(toParentFileId) ?? 0,
+      'event': 'fileMove',
+      'operatePlace': 1,
+      'RequestSource': null,
+    }, token);
     _checkOk(json, '移动失败');
   }
 
@@ -450,29 +439,24 @@ class Pan123Api {
     required List<ShareFile> files,
     required String token,
   }) async {
-    final json = await _postAuth(
-      fileTrashUrl,
-      '/b/api/file/trash',
-      {
-        'driveId': 0,
-        'fileTrashInfoList': [
-          for (final file in files)
-            {
-              'FileId': int.tryParse(file.fid) ?? 0,
-              'FileName': file.name,
-              'Type': file.isDir ? 1 : 0,
-              'Size': file.size,
-              'S3KeyFlag': _decodeToken(file.fidToken).$1,
-              'Etag': _decodeToken(file.fidToken).$2,
-            },
-        ],
-        'operation': true,
-        'event': 'intoRecycle',
-        'operatePlace': 1,
-        'safeBox': false,
-      },
-      token,
-    );
+    final json = await _postAuth(fileTrashUrl, '/b/api/file/trash', {
+      'driveId': 0,
+      'fileTrashInfoList': [
+        for (final file in files)
+          {
+            'FileId': int.tryParse(file.fid) ?? 0,
+            'FileName': file.name,
+            'Type': file.isDir ? 1 : 0,
+            'Size': file.size,
+            'S3KeyFlag': _decodeToken(file.fidToken).$1,
+            'Etag': _decodeToken(file.fidToken).$2,
+          },
+      ],
+      'operation': true,
+      'event': 'intoRecycle',
+      'operatePlace': 1,
+      'safeBox': false,
+    }, token);
     _checkOk(json, '删除失败');
   }
 
@@ -484,25 +468,20 @@ class Pan123Api {
     required String token,
   }) async {
     final ids = [for (final file in files) int.tryParse(file.fid) ?? 0];
-    final json = await _postAuth(
-      shareCreateUrl,
-      '/b/api/share/create',
-      {
-        'driveId': 0,
-        'expiration': expiration,
-        'fileIdList': ids.length == 1 ? ids.first : ids,
-        'shareName': shareName,
-        'event': 'shareCreate',
-        'fileNum': ids.length,
-        'shareModality': 4,
-        'trafficLimitSwitch': 1,
-        'trafficLimit': 0,
-        'trafficSwitch': 1,
-        'fillPwdSwitch': 0,
-        if (sharePwd.isNotEmpty) 'sharePwd': sharePwd,
-      },
-      token,
-    );
+    final json = await _postAuth(shareCreateUrl, '/b/api/share/create', {
+      'driveId': 0,
+      'expiration': expiration,
+      'fileIdList': ids.length == 1 ? ids.first : ids,
+      'shareName': shareName,
+      'event': 'shareCreate',
+      'fileNum': ids.length,
+      'shareModality': 4,
+      'trafficLimitSwitch': 1,
+      'trafficLimit': 0,
+      'trafficSwitch': 1,
+      'fillPwdSwitch': 0,
+      if (sharePwd.isNotEmpty) 'sharePwd': sharePwd,
+    }, token);
     _checkOk(json, '创建分享失败');
     final data = json['data'];
     if (data is! Map<String, dynamic>) {
@@ -641,23 +620,54 @@ class Pan123Api {
   }
 
   Future<String?> _probeRedirect(String url) async {
+    Response<ResponseBody>? response;
+    StreamSubscription<List<int>>? subscription;
     try {
-      final response = await _dio.getUri(
+      response = await _dio.getUri<ResponseBody>(
         Uri.parse(url),
         options: Options(
-          headers: {
-            'Referer': downloadReferer,
-            'User-Agent': dartUserAgent,
-          },
+          headers: {'Referer': downloadReferer, 'User-Agent': dartUserAgent},
           validateStatus: (_) => true,
-          responseType: ResponseType.plain,
+          responseType: ResponseType.stream,
+          receiveTimeout: const Duration(seconds: 12),
         ),
       );
+      final body = response.data;
+      if (body == null) return null;
       final length = int.tryParse(
         response.headers.value('content-length') ?? '',
       );
-      if (length != null && (length < 0 || length > 8192)) return null;
-      final text = '${response.data ?? ''}'.trimLeft();
+      // 大响应说明这已经是真实文件流，绝不能再把整个文件读进内存。
+      if (length != null && length > 8192) {
+        await body.stream.listen(null).cancel();
+        return null;
+      }
+      final builder = BytesBuilder(copy: false);
+      final completer = Completer<void>();
+      subscription = body.stream.listen(
+        (chunk) {
+          builder.add(chunk);
+          if (builder.length > 8192) {
+            subscription?.cancel();
+            if (!completer.isCompleted) completer.complete();
+          }
+        },
+        onError: (Object error, StackTrace stack) {
+          if (!completer.isCompleted) completer.completeError(error, stack);
+        },
+        onDone: () {
+          if (!completer.isCompleted) completer.complete();
+        },
+        cancelOnError: true,
+      );
+      await completer.future.timeout(
+        const Duration(seconds: 12),
+        onTimeout: () => subscription?.cancel(),
+      );
+      if (builder.length > 8192) return null;
+      final text = utf8
+          .decode(builder.takeBytes(), allowMalformed: true)
+          .trimLeft();
       if (!text.startsWith('{')) return null;
       final json = jsonDecode(text);
       if (json is! Map<String, dynamic>) return null;
@@ -667,6 +677,8 @@ class Pan123Api {
       return next.isEmpty ? null : next;
     } catch (_) {
       return null;
+    } finally {
+      await subscription?.cancel();
     }
   }
 

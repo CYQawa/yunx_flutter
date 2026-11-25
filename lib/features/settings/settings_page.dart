@@ -26,6 +26,7 @@ import '../../ui/transitions/yunx_open_container.dart';
 import 'about_page.dart';
 import 'auth_backup_dialogs.dart';
 import 'download_threads_page.dart';
+import 'log_page.dart';
 import 'theme_page.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -95,7 +96,12 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         _Item(icon: Icons.system_update_alt, title: '检查更新'),
         _Item(icon: Icons.wifi_outlined, title: '网络与更新'),
-        _Item(icon: Icons.article_outlined, title: '导出日志'),
+        _Item(
+          icon: Icons.article_outlined,
+          title: '运行日志',
+          subtitle: '查看崩溃记录与应用运行日志',
+          openPage: (context, close) => LogPage(onClose: close),
+        ),
       ]),
       _Group('认证备份', [
         _Item(
