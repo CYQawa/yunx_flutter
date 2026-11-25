@@ -29,7 +29,8 @@ class GopeedTaskStatus {
   final int speed;
 
   bool get isDone => status == 'done';
-  bool get isRunning => status == 'running' || status == 'ready' || status == 'wait';
+  bool get isRunning =>
+      status == 'running' || status == 'ready' || status == 'wait';
   bool get isPaused => status == 'pause';
   bool get isError => status == 'error';
 }
@@ -38,8 +39,8 @@ class GopeedTaskStatus {
 /// Flutter 只负责任务编排和 UI，不再自己实现分片内核。
 class GopeedEngine {
   GopeedEngine({MethodChannel? channel, Dio? dio})
-      : _channel = channel ?? const MethodChannel('yunx/gopeed'),
-        _dio = dio ?? Dio();
+    : _channel = channel ?? const MethodChannel('yunx/gopeed'),
+      _dio = dio ?? Dio();
 
   static const _startTimeout = Duration(seconds: 20);
 
@@ -73,9 +74,10 @@ class GopeedEngine {
     if (Platform.isWindows) {
       port = _startWindows(config);
     } else {
-      port = await _channel
-          .invokeMethod<int>('start', {'config': config})
-          .timeout(_startTimeout) ??
+      port =
+          await _channel
+              .invokeMethod<int>('start', {'config': config})
+              .timeout(_startTimeout) ??
           0;
     }
     if (port <= 0) {
@@ -112,19 +114,18 @@ class GopeedEngine {
     required String fileName,
     required String downloadDir,
     required Map<String, String> headers,
+    int chunks = 8,
   }) async {
     final body = {
       'req': {
         'url': url,
-        if (headers.isNotEmpty)
-          'extra': {
-            'header': headers,
-          },
+        if (headers.isNotEmpty) 'extra': {'header': headers},
       },
       'opts': {
         'name': fileName,
         'path': downloadDir,
         'skipAutoCategorize': true,
+        'extra': {'connections': chunks.clamp(1, 32)},
       },
     };
     final response = await _dio.post<Map<String, dynamic>>(
@@ -164,7 +165,10 @@ class GopeedEngine {
     final response = await _dio.get<Map<String, dynamic>>('/tasks');
     final data = _unwrap(response.data);
     if (data is! List) return const [];
-    return data.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    return data
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
   }
 
   Future<void> _put(String path) async {
@@ -206,15 +210,21 @@ class GopeedEngine {
     if (_lib != null) return;
     final lib = DynamicLibrary.open('libgopeed.dll');
     _lib = lib;
-    _startNative = lib
-        .lookupFunction<_GopeedStartC, _GopeedStartDart>('GopeedStart');
-    _stopNative = lib
-        .lookupFunction<Void Function(), void Function()>('GopeedStop');
-    _lastErrorNative = lib.lookupFunction<
-        Pointer<Utf8> Function(),
-        Pointer<Utf8> Function()>('GopeedLastError');
-    _freeNative = lib.lookupFunction<Void Function(Pointer<Utf8>),
-        void Function(Pointer<Utf8>)>('GopeedFree');
+    _startNative = lib.lookupFunction<_GopeedStartC, _GopeedStartDart>(
+      'GopeedStart',
+    );
+    _stopNative = lib.lookupFunction<Void Function(), void Function()>(
+      'GopeedStop',
+    );
+    _lastErrorNative = lib
+        .lookupFunction<Pointer<Utf8> Function(), Pointer<Utf8> Function()>(
+          'GopeedLastError',
+        );
+    _freeNative = lib
+        .lookupFunction<
+          Void Function(Pointer<Utf8>),
+          void Function(Pointer<Utf8>)
+        >('GopeedFree');
   }
 
   static int _startWindows(String config) {

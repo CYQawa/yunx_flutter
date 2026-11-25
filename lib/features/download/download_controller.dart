@@ -20,6 +20,7 @@ import '../../data/download/download_models.dart';
 import '../../data/download/download_repository.dart';
 import '../../data/download/download_storage.dart';
 import '../../data/download/gopeed_engine.dart';
+import '../../data/settings/app_settings.dart';
 
 /// 下载任务编排层。实际分片、断点续传和 HTTP 请求全部交给 Gopeed 内核，
 /// 这里只负责把 Gopeed 的任务状态同步到云析的数据库和 UI。
@@ -29,6 +30,7 @@ class DownloadController extends ChangeNotifier {
     DownloadStorage? storage,
     DownloadForeground? foreground,
     GopeedEngine? gopeed,
+    this.settings,
     Future<Directory> Function()? downloadRoot,
   }) : storage = storage ?? const DownloadStorage(),
        foreground = foreground ?? const DownloadForeground(),
@@ -39,6 +41,7 @@ class DownloadController extends ChangeNotifier {
   final DownloadStorage storage;
   final DownloadForeground foreground;
   final GopeedEngine gopeed;
+  final AppSettings? settings;
   final Future<Directory> Function() _downloadRoot;
 
   final List<DownloadTaskRow> _tasks = [];
@@ -69,6 +72,16 @@ class DownloadController extends ChangeNotifier {
     await repository.markInterruptedAsPaused();
     if (_disposed) return;
     await _reloadTasks();
+  }
+
+  /// 提前启动 Gopeed 内核，避免用户第一次点下载时等待内核冷启动。
+  Future<void> warmUp() async {
+    if (_disposed) return;
+    try {
+      await _ensureEngine();
+    } catch (_) {
+      // 首次真正入队时仍会再启动并给出明确错误。
+    }
   }
 
   Future<void> _ensureEngine() async {
@@ -265,6 +278,7 @@ class DownloadController extends ChangeNotifier {
           fileName: row.fileName,
           downloadDir: row.workDir,
           headers: _headers(row.headersJson),
+          chunks: _chunksFor(row.platform),
         );
         await repository.updateEngineTask(row.id, taskId);
       } else {
@@ -280,6 +294,7 @@ class DownloadController extends ChangeNotifier {
             fileName: row.fileName,
             downloadDir: row.workDir,
             headers: _headers(row.headersJson),
+            chunks: _chunksFor(row.platform),
           );
           await repository.updateEngineTask(row.id, taskId);
         }
@@ -367,16 +382,19 @@ class DownloadController extends ChangeNotifier {
     int total,
     DateTime startedAt,
   ) async {
-    final file = await _findOutputFile(Directory(row.workDir));
+    final file = await _findOutputFile(
+      Directory(row.workDir),
+      preferredName: row.fileName,
+    );
     if (file == null) {
       throw const DownloadException('Gopeed 下载完成但未找到文件');
     }
+    final downloaded = await file.length();
     final saved = await storage.save(
       path: file.path,
       fileName: row.fileName,
       mimeType: row.mimeType,
     );
-    final downloaded = await file.length();
     final elapsed = DateTime.now().difference(startedAt).inMilliseconds;
     await repository.complete(
       row.id,
@@ -401,21 +419,56 @@ class DownloadController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  static Future<File?> _findOutputFile(Directory dir) async {
-    if (!await dir.exists()) return null;
-    File? fallback;
-    await for (final entity in dir.list(recursive: true, followLinks: false)) {
-      if (entity is! File) continue;
-      final name = p.basename(entity.path);
-      if (name.startsWith('.')) continue;
-      final length = await entity.length();
-      if (length <= 0) continue;
-      if (fallback == null || length > await fallback.length()) {
-        fallback = entity;
+  static Future<File?> _findOutputFile(
+    Directory dir, {
+    String? preferredName,
+  }) async {
+    for (var attempt = 0; attempt < 15; attempt++) {
+      if (!await dir.exists()) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        continue;
       }
+      if (preferredName != null && preferredName.isNotEmpty) {
+        final preferred = File(p.join(dir.path, preferredName));
+        try {
+          if (await preferred.exists() && await preferred.length() > 0) {
+            return preferred;
+          }
+        } catch (_) {}
+      }
+      File? fallback;
+      try {
+        await for (final entity in dir.list(
+          recursive: true,
+          followLinks: false,
+        )) {
+          if (entity is! File) continue;
+          final name = p.basename(entity.path);
+          if (name.startsWith('.')) continue;
+          int length;
+          try {
+            length = await entity.length();
+          } catch (_) {
+            continue;
+          }
+          if (length <= 0) continue;
+          if (fallback == null) {
+            fallback = entity;
+          } else {
+            try {
+              if (length > await fallback.length()) fallback = entity;
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
+      if (fallback != null) return fallback;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
     }
-    return fallback;
+    return null;
   }
+
+  int _chunksFor(String platform) =>
+      settings?.downloadThreadsFor(platform) ?? 8;
 
   void _ensureTicker() {
     if (_ticker != null || _disposed) return;

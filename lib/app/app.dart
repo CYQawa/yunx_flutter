@@ -37,6 +37,7 @@ class _YunXAppState extends State<YunXApp> {
 
   late final DownloadController _downloads = DownloadController(
     repository: DownloadRepository(widget.repository.database),
+    settings: _settings,
   );
 
   @override
@@ -44,6 +45,9 @@ class _YunXAppState extends State<YunXApp> {
     super.initState();
     unawaited(_settings.load());
     unawaited(_downloads.start());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_downloads.warmUp());
+    });
   }
 
   @override

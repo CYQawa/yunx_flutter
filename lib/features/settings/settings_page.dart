@@ -24,6 +24,7 @@ import '../../ui/snackbar.dart';
 import '../../ui/transitions/yunx_open_container.dart';
 import 'about_page.dart';
 import 'auth_backup_dialogs.dart';
+import 'download_settings_page.dart';
 import 'theme_page.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -45,15 +46,28 @@ class _SettingsPageState extends State<SettingsPage> {
         _Item(
           icon: Icons.settings_suggest_outlined,
           title: '下载引擎',
+          subtitle: '内置 Gopeed 分片下载内核',
           value: 'Gopeed',
         ),
-        _Item(icon: Icons.grain, title: '下载线程', value: '8'),
+        _Item(
+          icon: Icons.grain,
+          title: '下载线程',
+          subtitle: '下载使用的并发线程数',
+          value: '${settings?.downloadThreads ?? 8} 线程',
+          onTap: _showDownloadThreads,
+        ),
         _Item(
           icon: Icons.folder_outlined,
           title: '下载目录',
-          value: 'Download/YunX',
+          subtitle: '文件保存到系统 Download 目录',
+          value: 'Download',
         ),
-        _Item(icon: Icons.tune, title: '下载设置'),
+        _Item(
+          icon: Icons.tune,
+          title: '下载设置',
+          subtitle: '按平台设置下载线程数',
+          openPage: (context, close) => DownloadSettingsPage(onClose: close),
+        ),
       ]),
       _Group('外观', [
         _Item(
@@ -159,6 +173,41 @@ class _SettingsPageState extends State<SettingsPage> {
   AuthBackupService? get _backup {
     final repository = widget.repository;
     return repository == null ? null : AuthBackupService(repository);
+  }
+
+  Future<void> _showDownloadThreads() async {
+    final settings = AppSettingsScope.maybeOf(context);
+    if (settings == null) {
+      showComingSoon(context, '下载线程');
+      return;
+    }
+    final selected = await showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('下载线程'),
+        children: [
+          for (final value in AppSettings.downloadThreadOptions)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(context).pop(value),
+              child: Row(
+                children: [
+                  Expanded(child: Text('$value 线程')),
+                  if (value == settings.downloadThreads)
+                    Icon(
+                      Icons.check,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (selected == null) return;
+    await settings.setDownloadThreads(null, selected);
+    if (mounted) {
+      showYunxSnackBar(context, '已设置为 $selected 线程');
+    }
   }
 
   Future<void> _exportAuth() async {

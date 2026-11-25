@@ -29,6 +29,11 @@ class AppSettings extends ChangeNotifier {
   static const fileNameMultiLineKey = 'file_name_multi_line';
   static const appIconVariantKey = 'app_icon_variant';
   static const clipboardSuggestEnabledKey = 'clipboard_suggest_enabled';
+  static const downloadThreadsKey = 'download_threads';
+  static const downloadThreadsPrefix = 'download_threads_';
+  static const defaultDownloadThreads = 8;
+  static const maxDownloadThreads = 32;
+  static const downloadThreadOptions = <int>[1, 2, 4, 8, 16, 32];
 
   final AppDatabase _db;
 
@@ -40,6 +45,8 @@ class AppSettings extends ChangeNotifier {
   bool _fileNameMultiLine = false;
   int _appIconVariant = 0;
   bool _clipboardSuggestEnabled = true;
+  int _downloadThreads = defaultDownloadThreads;
+  final Map<String, int> _platformDownloadThreads = <String, int>{};
   int _systemSeedColor = 0;
   bool _loaded = false;
 
@@ -51,6 +58,12 @@ class AppSettings extends ChangeNotifier {
   bool get fileNameMultiLine => _fileNameMultiLine;
   int get appIconVariant => _appIconVariant;
   bool get clipboardSuggestEnabled => _clipboardSuggestEnabled;
+  int get downloadThreads => _downloadThreads;
+
+  int downloadThreadsFor(String platform) {
+    if (platform == 'xunlei') return 8;
+    return _platformDownloadThreads[platform] ?? _downloadThreads;
+  }
 
   /// Android 12+ 系统壁纸取色；0 表示不可用。
   int get systemSeedColor => _systemSeedColor;
@@ -71,6 +84,19 @@ class AppSettings extends ChangeNotifier {
       _fileNameMultiLine = values[fileNameMultiLineKey] == 'true';
       _appIconVariant = int.tryParse(values[appIconVariantKey] ?? '') ?? 0;
       _clipboardSuggestEnabled = values[clipboardSuggestEnabledKey] != 'false';
+      _downloadThreads = _parseThreads(values[downloadThreadsKey]);
+      _platformDownloadThreads
+        ..clear()
+        ..addEntries(
+          values.entries
+              .where((e) => e.key.startsWith(downloadThreadsPrefix))
+              .map(
+                (e) => MapEntry(
+                  e.key.substring(downloadThreadsPrefix.length),
+                  _parseThreads(e.value),
+                ),
+              ),
+        );
       if (_darkMode < 0 || _darkMode > 2) _darkMode = 0;
       if (_themeColorMode < 0 || _themeColorMode > 2) _themeColorMode = 0;
       if (_appIconVariant != 0 && _appIconVariant != 1) _appIconVariant = 0;
@@ -94,6 +120,28 @@ class AppSettings extends ChangeNotifier {
     } catch (_) {
       _systemSeedColor = 0;
     }
+  }
+
+  static int _parseThreads(String? raw) {
+    final value = int.tryParse(raw ?? '') ?? defaultDownloadThreads;
+    if (value < 1) return 1;
+    if (value > maxDownloadThreads) return maxDownloadThreads;
+    return value;
+  }
+
+  Future<void> setDownloadThreads(String? platform, int value) async {
+    final next = value.clamp(1, maxDownloadThreads).toInt();
+    if (platform == null || platform.isEmpty) {
+      if (_downloadThreads == next) return;
+      _downloadThreads = next;
+      notifyListeners();
+      await _write(downloadThreadsKey, '$next');
+      return;
+    }
+    if (_platformDownloadThreads[platform] == next) return;
+    _platformDownloadThreads[platform] = next;
+    notifyListeners();
+    await _write('$downloadThreadsPrefix$platform', '$next');
   }
 
   Future<void> setCloudThumbnails(bool value) async {

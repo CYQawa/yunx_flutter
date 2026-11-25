@@ -71,7 +71,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('列表缩略图'));
+    await tester.scrollUntilVisible(
+      find.text('列表缩略图'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
 
     final tile = find
