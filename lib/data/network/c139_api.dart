@@ -7,11 +7,15 @@
  */
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 
+import '../upload/upload_http.dart';
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import 'aes_ecb.dart';
 import 'http_client.dart';
 import 'quark_models.dart';
@@ -34,6 +38,9 @@ class C139Api {
       '$shareBase/yun-share/richlifeApp/devapp/IOutLink/dlFromOutLinkV3';
   static const String fileListUrl = '$cloudBase/hcy/file/list';
   static const String fileCreateUrl = '$cloudBase/hcy/file/create';
+  static const String fileUploadCreateUrl = '$cloudBase/hcy/file/create';
+  static const String fileUploadUrl = '$cloudBase/hcy/file/getUploadUrl';
+  static const String fileUploadCompleteUrl = '$cloudBase/hcy/file/complete';
   static const String fileUpdateUrl = '$cloudBase/hcy/file/update';
   static const String batchMoveUrl = '$cloudBase/hcy/file/batchMove';
   static const String batchTrashUrl = '$cloudBase/hcy/recyclebin/batchTrash';
@@ -50,7 +57,8 @@ class C139Api {
   static const String pcUa =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
-  static const String deviceInfo = '||3|12.27.0|||||chrome 150.0.0.0|360X444|zh-cn|||';
+  static const String deviceInfo =
+      '||3|12.27.0|||||chrome 150.0.0.0|360X444|zh-cn|||';
   static const String channel = '10245500';
   static const String mmSource = '0002';
 
@@ -78,11 +86,7 @@ class C139Api {
 
   Future<Map<String, dynamic>?> _shareGeneral(String linkId) async {
     final plain = jsonEncode({
-      'getOutLinkGeneralReq': {
-        'linkID': linkId,
-        'isPasswd': 1,
-        'account': '',
-      },
+      'getOutLinkGeneralReq': {'linkID': linkId, 'isPasswd': 1, 'account': ''},
     });
     try {
       final json = await _sharePostAnonymous(shareGeneralUrl, plain);
@@ -287,16 +291,15 @@ class C139Api {
     required String cookie,
   }) async {
     final authorization = _authorization(cookie);
-    if (authorization == null) throw const C139Exception('缺少 139 authorization');
+    if (authorization == null) {
+      throw const C139Exception('缺少 139 authorization');
+    }
     final all = <ShareFile>[];
     final seen = <String>{};
     String? cursor;
     for (var page = 0; page < 200; page++) {
       final req = {
-        'pageInfo': {
-          'pageSize': 100,
-          'pageCursor': cursor,
-        },
+        'pageInfo': {'pageSize': 100, 'pageCursor': cursor},
         'orderBy': 'updated_at',
         'orderDirection': 'DESC',
         'parentFileId': parentFileId,
@@ -347,7 +350,11 @@ class C139Api {
       }
     }
     if (url == null || !url.startsWith('https://')) {
-      for (final key in ['bigthumbnailURL', 'midthumbnailURL', 'thumbnailURL']) {
+      for (final key in [
+        'bigthumbnailURL',
+        'midthumbnailURL',
+        'thumbnailURL',
+      ]) {
         final value = '${item[key] ?? ''}';
         if (value.startsWith('https://')) {
           url = value;
@@ -366,10 +373,7 @@ class C139Api {
       thumbnail: url != null && url.startsWith('https://')
           ? FileThumbnail(
               url: url,
-              headers: {
-                'User-Agent': pcUa,
-                'Referer': 'https://yun.139.com/',
-              },
+              headers: {'User-Agent': pcUa, 'Referer': 'https://yun.139.com/'},
             )
           : null,
     );
@@ -381,7 +385,9 @@ class C139Api {
     required String cookie,
   }) async {
     final authorization = _authorization(cookie);
-    if (authorization == null) throw const C139Exception('缺少 139 authorization');
+    if (authorization == null) {
+      throw const C139Exception('缺少 139 authorization');
+    }
     final json = await _cloudPost(
       fileCreateUrl,
       jsonEncode({
@@ -400,13 +406,191 @@ class C139Api {
     return id;
   }
 
+  // ---------- 上传 ----------
+
+  /// 139 分片大小：普通文件 100 MiB，超过 30 GiB 用 512 MiB。
+  static int uploadPartSize(int size) =>
+      size > 30 * 1024 * 1024 * 1024 ? 512 * 1024 * 1024 : 100 * 1024 * 1024;
+
+  static int uploadPartCount(int size) {
+    final partSize = uploadPartSize(size);
+    return max(1, (size + partSize - 1) ~/ partSize);
+  }
+
+  /// 个人盘上传：SHA-256 秒传检查 → 分批取上传地址 → 分片 PUT → 合并。
+  Future<String> upload({
+    required UploadIo io,
+    required String parentFileId,
+    required String cookie,
+  }) async {
+    final authorization = _authorization(cookie);
+    if (authorization == null) {
+      throw const C139Exception('登录态缺少 authorization，请重新登录');
+    }
+    final source = io.source;
+    final size = source.size;
+    io.progress(UploadPhase.preparing, 0);
+    final contentHash = await io.digest('SHA-256');
+    final partSize = uploadPartSize(size);
+    final count = uploadPartCount(size);
+    final parts = List<Map<String, Object>>.generate(count, (index) {
+      final offset = index * partSize;
+      return {
+        'partNumber': index + 1,
+        'partSize': min(size - offset, partSize),
+        'parallelHashCtx': {'partOffset': offset},
+      };
+    });
+
+    final created = await _cloudPost(
+      fileUploadCreateUrl,
+      jsonEncode({
+        'contentHash': contentHash,
+        'contentHashAlgorithm': 'SHA256',
+        'contentType': 'application/octet-stream',
+        'parallelUpload': false,
+        'partInfos': parts.take(100).toList(),
+        'size': size,
+        'parentFileId': parentFileId,
+        'name': source.name,
+        'type': 'file',
+        'fileRenameMode': 'auto_rename',
+      }),
+      authorization,
+    );
+    _checkCloud(created, '创建上传任务失败');
+    final data = created['data'];
+    if (data is! Map<String, dynamic>) {
+      throw const C139Exception('移动云盘未返回上传任务');
+    }
+    final fileId = '${data['fileId'] ?? ''}';
+    if (data['exist'] == true) {
+      throw const C139Exception('移动云盘已有同名文件，请重新命名后上传');
+    }
+    if (fileId.isEmpty) {
+      throw const C139Exception('移动云盘未创建上传任务');
+    }
+    if (data['rapidUpload'] == true) {
+      io.progress(UploadPhase.finishing, size);
+      return fileId;
+    }
+    final uploadId = '${data['uploadId'] ?? ''}';
+    if (uploadId.isEmpty) {
+      throw const C139Exception('移动云盘未返回上传标识');
+    }
+
+    var first = 0;
+    while (first < count) {
+      Map<String, dynamic> batch;
+      if (first == 0) {
+        batch = data;
+      } else {
+        final json = await _cloudPost(
+          fileUploadUrl,
+          jsonEncode({
+            'fileId': fileId,
+            'uploadId': uploadId,
+            'partInfos': parts.skip(first).take(100).toList(),
+          }),
+          authorization,
+        );
+        _checkCloud(json, '获取上传地址失败');
+        final batchData = json['data'];
+        if (batchData is! Map<String, dynamic>) {
+          throw const C139Exception('移动云盘未返回上传地址');
+        }
+        batch = batchData;
+      }
+      final addresses = batch['partInfos'];
+      if (addresses is! List || addresses.length != min(100, count - first)) {
+        throw const C139Exception('移动云盘未返回完整上传分段');
+      }
+      for (var i = 0; i < addresses.length; i++) {
+        final address = addresses[i];
+        if (address is! Map) continue;
+        final index = _int(address['partNumber']) - 1;
+        if (index != first + i) {
+          throw const C139Exception('移动云盘上传分段序号无效');
+        }
+        final uploadUrl = '${address['uploadUrl'] ?? ''}';
+        if (uploadUrl.isEmpty) {
+          throw const C139Exception('移动云盘未返回上传地址');
+        }
+        final start = index * partSize;
+        final end = min(size, start + partSize);
+        final response = await _sendC139Part(
+          uploadUrl,
+          io,
+          start,
+          end,
+          retries: 1,
+        );
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          throw C139Exception('文件上传失败（HTTP ${response.statusCode}）');
+        }
+      }
+      first += addresses.length;
+    }
+
+    io.progress(UploadPhase.finishing, size);
+    final completed = await _cloudPost(
+      fileUploadCompleteUrl,
+      jsonEncode({
+        'contentHash': contentHash,
+        'contentHashAlgorithm': 'SHA256',
+        'fileId': fileId,
+        'uploadId': uploadId,
+      }),
+      authorization,
+    );
+    _checkCloud(completed, '合并上传分段失败');
+    return fileId;
+  }
+
+  Future<UploadHttpResponse> _sendC139Part(
+    String url,
+    UploadIo io,
+    int start,
+    int end, {
+    required int retries,
+  }) async {
+    var attempt = 0;
+    while (true) {
+      io.cancelToken.throwIfCancelled();
+      try {
+        return await const UploadHttp().send(
+          method: 'PUT',
+          url: url,
+          headers: const {
+            'Content-Type': 'application/octet-stream',
+            'Origin': 'https://yun.139.com',
+            'Referer': 'https://yun.139.com/',
+          },
+          body: io.open(start: start, end: end),
+          contentLength: end - start,
+          cancelToken: io.cancelToken,
+          onSent: (sent) => io.progress(UploadPhase.uploading, start + sent),
+        );
+      } catch (error) {
+        final retryable = error is UploadException || error is IOException;
+        if (!retryable || io.cancelToken.isCancelled || attempt >= retries) {
+          rethrow;
+        }
+        attempt++;
+        await Future<void>.delayed(Duration(milliseconds: 500 * attempt));
+      }
+    }
+  }
+
   Future<void> renameFile({
     required String fileId,
     required String newName,
     required String cookie,
   }) async {
     final authorization = _authorization(cookie);
-    if (authorization == null) throw const C139Exception('缺少 139 authorization');
+    if (authorization == null) {
+      throw const C139Exception('缺少 139 authorization');
+    }
     final json = await _cloudPost(
       fileUpdateUrl,
       jsonEncode({'fileId': fileId, 'name': newName, 'description': ''}),
@@ -421,7 +605,9 @@ class C139Api {
     required String cookie,
   }) async {
     final authorization = _authorization(cookie);
-    if (authorization == null) throw const C139Exception('缺少 139 authorization');
+    if (authorization == null) {
+      throw const C139Exception('缺少 139 authorization');
+    }
     final json = await _cloudPost(
       batchMoveUrl,
       jsonEncode({'fileIds': fileIds, 'toParentFileId': toParentFileId}),
@@ -435,7 +621,9 @@ class C139Api {
     required String cookie,
   }) async {
     final authorization = _authorization(cookie);
-    if (authorization == null) throw const C139Exception('缺少 139 authorization');
+    if (authorization == null) {
+      throw const C139Exception('缺少 139 authorization');
+    }
     final json = await _cloudPost(
       batchTrashUrl,
       jsonEncode({'fileIds': fileIds}),
@@ -449,7 +637,9 @@ class C139Api {
     required String cookie,
   }) async {
     final authorization = _authorization(cookie);
-    if (authorization == null) throw const C139Exception('缺少 139 authorization');
+    if (authorization == null) {
+      throw const C139Exception('缺少 139 authorization');
+    }
     final json = await _cloudPost(
       downloadUrl,
       jsonEncode({'fileId': fileId}),
@@ -478,13 +668,22 @@ class C139Api {
     required String cookie,
   }) async {
     final authorization = _authorization(cookie);
-    if (authorization == null) throw const C139Exception('缺少 139 authorization');
-    final account = _accountFull(cookie) ?? _accountFromAuthorization(authorization);
+    if (authorization == null) {
+      throw const C139Exception('缺少 139 authorization');
+    }
+    final account =
+        _accountFull(cookie) ?? _accountFromAuthorization(authorization);
     if (account == null || account.isEmpty) {
       throw const C139Exception('无法解析 139 账号');
     }
-    final coIds = [for (final file in files) if (!file.isDir) file.fid];
-    final caIds = [for (final file in files) if (file.isDir) file.fid];
+    final coIds = [
+      for (final file in files)
+        if (!file.isDir) file.fid,
+    ];
+    final caIds = [
+      for (final file in files)
+        if (file.isDir) file.fid,
+    ];
     final req = {
       'getOutLinkReq': {
         'subLinkType': 0,
@@ -533,7 +732,9 @@ class C139Api {
 
   Future<QuotaInfo> getQuota({required String cookie}) async {
     final authorization = _authorization(cookie);
-    if (authorization == null) throw const C139Exception('缺少 139 authorization');
+    if (authorization == null) {
+      throw const C139Exception('缺少 139 authorization');
+    }
     final account = _accountFromAuthorization(authorization) ?? '';
     final json = await _cloudPost(
       quotaUrl,
@@ -666,10 +867,8 @@ class C139Api {
       'CMS-DEVICE': 'default',
       'x-m4c-src': '10002',
       'x-m4c-caller': 'PC',
-      'X-Deviceinfo':
-          '||9|7.17.9|chrome|116.0.0.0|2cdaf7ada9e353c70eba99092e177991||windows 10||zh-CN|||',
-      'x-yun-client-info':
-          '||9|7.17.9|chrome|116.0.0.0|2cdaf7ada9e353c70eba99092e177991||windows 10||zh-CN|||dW5kZWZpbmVk||',
+      'X-Deviceinfo': '||9|7.17.9|chrome|116.0.0.0|2cdaf7ada9e353c70eba99092e177991||windows 10||zh-CN|||',
+      'x-yun-client-info': '||9|7.17.9|chrome|116.0.0.0|2cdaf7ada9e353c70eba99092e177991||windows 10||zh-CN|||dW5kZWZpbmVk||',
       'INNER-HCY-ROUTER-HTTPS': '1',
       'Sec-Fetch-Site': 'same-site',
       'Sec-Fetch-Mode': 'cors',
@@ -710,15 +909,18 @@ class C139Api {
     final code = '${json['code'] ?? ''}';
     if (json['success'] != false && (code == '0000' || code == '0')) return;
     final msg = '${json['message'] ?? ''}';
-    throw C139Exception('${msg.isEmpty ? fallback : msg}${code.isEmpty ? '' : '（$code）'}');
+    throw C139Exception(
+      '${msg.isEmpty ? fallback : msg}${code.isEmpty ? '' : '（$code）'}',
+    );
   }
 
   String _signHeader(String plainBody) {
     final ts = _formatTime(DateTime.now());
     final rand = List.generate(
       16,
-      (_) => 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[
-          _random.nextInt(62)],
+      (_) =>
+          'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[_random
+              .nextInt(62)],
     ).join();
     return '$ts,$rand,${_calSign(plainBody, ts, rand)}';
   }
@@ -742,7 +944,8 @@ class C139Api {
     return encoded;
   }
 
-  static String _md5(String value) => md5.convert(utf8.encode(value)).toString();
+  static String _md5(String value) =>
+      md5.convert(utf8.encode(value)).toString();
 
   static String _formatTime(DateTime time) {
     String two(int v) => v.toString().padLeft(2, '0');
@@ -794,9 +997,11 @@ class C139Api {
     return _cookieValue(cookie, 'Login_UserNumber');
   }
 
-  static String? _cookieValue(String cookie, String name) => RegExp(
-        '(?:^|;\\s*)${RegExp.escape(name)}=([^;]+)',
-      ).firstMatch(cookie)?.group(1)?.trim();
+  static String? _cookieValue(String cookie, String name) =>
+      RegExp('(?:^|;\\s*)${RegExp.escape(name)}=([^;]+)')
+          .firstMatch(cookie)
+          ?.group(1)
+          ?.trim();
 
   static int _int(Object? value) {
     if (value is int) return value;

@@ -10,9 +10,12 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import 'http_client.dart';
 import 'quark_constants.dart';
 import 'quark_models.dart';
+import 'quark_upload.dart';
 import 'session_cookie.dart';
 
 /// 夸克网盘接口（对齐 Android 版 QuarkApi.kt）。
@@ -88,9 +91,7 @@ class QuarkApi {
 
     final response = await _dio.getUri(
       uri,
-      options: Options(
-        headers: _shareHeaders(cookie),
-      ),
+      options: Options(headers: _shareHeaders(cookie)),
     );
 
     final json = _decode(response);
@@ -169,23 +170,18 @@ class QuarkApi {
         'speedup_session': '',
         'token': '',
       },
-      options: Options(
-        headers: _jsonHeaders(cookie),
-      ),
+      options: Options(headers: _jsonHeaders(cookie)),
     );
     final json = _decode(response);
     final code = (json['code'] as num?)?.toInt() ?? 0;
     final status = (json['status'] as num?)?.toInt() ?? 0;
     if (status != 200 && code != 0) {
       final message = '${json['message'] ?? ''}'.trim();
-      throw QuarkApiException(
-        switch (code) {
-          31001 => '夸克登录已过期，请重新登录',
-          23018 => '服务端仍按游客大小限制，请转存后再下载',
-          _ => message.isEmpty ? '获取下载直链失败' : message,
-        },
-        code,
-      );
+      throw QuarkApiException(switch (code) {
+        31001 => '夸克登录已过期，请重新登录',
+        23018 => '服务端仍按游客大小限制，请转存后再下载',
+        _ => message.isEmpty ? '获取下载直链失败' : message,
+      }, code);
     }
     return _linkFromDownloadJson(json, fid);
   }
@@ -271,10 +267,7 @@ class QuarkApi {
     final status = (json['status'] as num?)?.toInt() ?? 0;
     if (status != 200 && code != 0) {
       final message = '${json['message'] ?? ''}'.trim();
-      throw QuarkApiException(
-        message.isEmpty ? '获取下载直链失败' : message,
-        code,
-      );
+      throw QuarkApiException(message.isEmpty ? '获取下载直链失败' : message, code);
     }
     return _linkFromDownloadJson(json, fid);
   }
@@ -285,16 +278,12 @@ class QuarkApi {
     required String parentFid,
     required String cookie,
   }) async {
-    final data = await _postJson(
-      QuarkConstants.fileUrl,
-      {
-        'pdir_fid': parentFid,
-        'file_name': name,
-        'dir_path': '',
-        'dir_init_lock': false,
-      },
-      cookie: cookie,
-    );
+    final data = await _postJson(QuarkConstants.fileUrl, {
+      'pdir_fid': parentFid,
+      'file_name': name,
+      'dir_path': '',
+      'dir_init_lock': false,
+    }, cookie: cookie);
     final fid = '${data['fid'] ?? ''}';
     if (fid.isEmpty) throw const QuarkApiException('创建文件夹失败');
     return fid;
@@ -326,16 +315,12 @@ class QuarkApi {
     required String toPdirFid,
     required String cookie,
   }) async {
-    final data = await _postJson(
-      QuarkConstants.moveUrl,
-      {
-        'action_type': 1,
-        'to_pdir_fid': toPdirFid,
-        'filelist': fids,
-        'exclude_fids': <String>[],
-      },
-      cookie: cookie,
-    );
+    final data = await _postJson(QuarkConstants.moveUrl, {
+      'action_type': 1,
+      'to_pdir_fid': toPdirFid,
+      'filelist': fids,
+      'exclude_fids': <String>[],
+    }, cookie: cookie);
     final taskId = '${data['task_id'] ?? ''}';
     if (taskId.isEmpty) throw const QuarkApiException('移动失败');
     return taskId;
@@ -346,15 +331,11 @@ class QuarkApi {
     required List<String> fids,
     required String cookie,
   }) async {
-    final data = await _postJson(
-      QuarkConstants.deleteUrl,
-      {
-        'action_type': 2,
-        'filelist': fids,
-        'exclude_fids': <String>[],
-      },
-      cookie: cookie,
-    );
+    final data = await _postJson(QuarkConstants.deleteUrl, {
+      'action_type': 2,
+      'filelist': fids,
+      'exclude_fids': <String>[],
+    }, cookie: cookie);
     final taskId = '${data['task_id'] ?? ''}';
     if (taskId.isEmpty) throw const QuarkApiException('删除失败');
     return taskId;
@@ -370,19 +351,15 @@ class QuarkApi {
     required String toPdirFid,
     required String cookie,
   }) async {
-    final data = await _postJson(
-      QuarkConstants.shareSaveUrl,
-      {
-        'pwd_id': shareId,
-        'stoken': stoken,
-        'pdir_fid': pdirFid,
-        'to_pdir_fid': toPdirFid,
-        'fid_list': [fid],
-        'fid_token_list': [fidToken],
-        'scene': 'link',
-      },
-      cookie: cookie,
-    );
+    final data = await _postJson(QuarkConstants.shareSaveUrl, {
+      'pwd_id': shareId,
+      'stoken': stoken,
+      'pdir_fid': pdirFid,
+      'to_pdir_fid': toPdirFid,
+      'fid_list': [fid],
+      'fid_token_list': [fidToken],
+      'scene': 'link',
+    }, cookie: cookie);
     final taskId = '${data['task_id'] ?? ''}';
     if (taskId.isEmpty) throw const QuarkApiException('转存失败');
     return taskId;
@@ -406,7 +383,8 @@ class QuarkApi {
         if (((json['status'] as num?)?.toInt() ?? 0) == 200) {
           final data = json['data'];
           if (data is Map<String, dynamic>) {
-            final finished = ((data['finished_at'] as num?)?.toInt() ?? 0) > 0 ||
+            final finished =
+                ((data['finished_at'] as num?)?.toInt() ?? 0) > 0 ||
                 ((data['status'] as num?)?.toInt() ?? 0) == 2 ||
                 ((data['task_status'] as num?)?.toInt() ?? 0) == 2;
             if (finished) {
@@ -438,18 +416,14 @@ class QuarkApi {
     required int expiredType,
     required String cookie,
   }) async {
-    final data = await _postJson(
-      QuarkConstants.shareCreateUrl,
-      {
-        'fid_list': fids,
-        'title': title.isEmpty ? '分享文件' : title,
-        'url_type': urlType,
-        if (passcode.isNotEmpty) 'passcode': passcode,
-        'expired_type': expiredType,
-        'support_error_code': ['41060'],
-      },
-      cookie: cookie,
-    );
+    final data = await _postJson(QuarkConstants.shareCreateUrl, {
+      'fid_list': fids,
+      'title': title.isEmpty ? '分享文件' : title,
+      'url_type': urlType,
+      if (passcode.isNotEmpty) 'passcode': passcode,
+      'expired_type': expiredType,
+      'support_error_code': ['41060'],
+    }, cookie: cookie);
     final taskId = '${data['task_id'] ?? ''}';
     if (taskId.isEmpty) throw const QuarkApiException('创建分享失败');
     return _pollShareTask(taskId, cookie);
@@ -469,7 +443,8 @@ class QuarkApi {
         if (((json['status'] as num?)?.toInt() ?? 0) == 200) {
           final data = json['data'];
           if (data is Map<String, dynamic>) {
-            final finished = ((data['finished_at'] as num?)?.toInt() ?? 0) > 0 ||
+            final finished =
+                ((data['finished_at'] as num?)?.toInt() ?? 0) > 0 ||
                 ((data['status'] as num?)?.toInt() ?? 0) == 2;
             if (finished) {
               final shareId = '${data['share_id'] ?? ''}';
@@ -490,11 +465,9 @@ class QuarkApi {
     required String shareId,
     required String cookie,
   }) async {
-    final data = await _postJson(
-      QuarkConstants.sharePasswordUrl,
-      {'share_id': shareId},
-      cookie: cookie,
-    );
+    final data = await _postJson(QuarkConstants.sharePasswordUrl, {
+      'share_id': shareId,
+    }, cookie: cookie);
     return ShareInfo(
       shareUrl: '${data['share_url'] ?? ''}',
       passcode: '${data['passcode'] ?? ''}',
@@ -503,7 +476,6 @@ class QuarkApi {
       expiredType: (data['expired_type'] as num?)?.toInt() ?? 0,
     );
   }
-
 
   /// 刷新会话 Cookie（`__puus` 约 3 小时过期）：剥离后请求 /config，服务端重下发。
   Future<String?> refreshSession({required String cookie}) async {
@@ -557,22 +529,40 @@ class QuarkApi {
     );
   }
 
+  // ---------- 上传 ----------
+
+  /// 上传单个文件（对齐 Android 版 QuarkApi.upload）。
+  Future<void> upload({
+    required UploadIo io,
+    required UploadSource source,
+    required String parentFid,
+    required String cookie,
+  }) async {
+    await QuarkUpload(
+      apiBase: QuarkConstants.apiBase,
+      product: 'ucpro',
+      origin: 'https://pan.quark.cn',
+      userAgent: QuarkConstants.apiUserAgent,
+      post: (url, body) => _postJsonRaw(url, body, cookie),
+    ).upload(io: io, source: source, parentFid: parentFid);
+  }
+
   void dispose() => _dio.close(force: true);
 
   // ---------- 内部 ----------
 
   Map<String, String> _shareHeaders(String cookie) => {
-        'User-Agent': QuarkConstants.apiUserAgent,
-        'Origin': 'https://pan.quark.cn',
-        'Referer': 'https://pan.quark.cn/',
-        if (cookie.isNotEmpty) 'Cookie': cookie,
-      };
+    'User-Agent': QuarkConstants.apiUserAgent,
+    'Origin': 'https://pan.quark.cn',
+    'Referer': 'https://pan.quark.cn/',
+    if (cookie.isNotEmpty) 'Cookie': cookie,
+  };
 
   Map<String, String> _jsonHeaders(String cookie) => {
-        'Content-Type': 'application/json',
-        'User-Agent': QuarkConstants.apiUserAgent,
-        if (cookie.isNotEmpty) 'Cookie': cookie,
-      };
+    'Content-Type': 'application/json',
+    'User-Agent': QuarkConstants.apiUserAgent,
+    if (cookie.isNotEmpty) 'Cookie': cookie,
+  };
 
   Future<Map<String, dynamic>> _postJson(
     String url,
@@ -597,6 +587,49 @@ class QuarkApi {
     final json = _decode(response);
     _mergeGuestCookie(response);
     return _unwrap(json);
+  }
+
+  /// 上传链路的原始 POST：不做游客 Cookie 合并，错误统一转成 [UploadException]。
+  Future<Map<String, dynamic>> _postJsonRaw(
+    String url,
+    Map<String, dynamic> body,
+    String cookie,
+  ) async {
+    final Response<dynamic> response;
+    try {
+      response = await _dio.postUri(
+        Uri.parse(url),
+        data: body,
+        options: Options(
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': QuarkConstants.apiUserAgent,
+            if (cookie.isNotEmpty) 'Cookie': cookie,
+          },
+        ),
+      );
+    } on DioException catch (e) {
+      throw UploadException('上传请求失败：${e.message ?? e.type.name}');
+    }
+    final raw = response.data;
+    if (raw == null || (raw is String && raw.isEmpty)) {
+      throw const UploadException('请求失败：响应为空');
+    }
+    final Map<String, dynamic> json;
+    try {
+      json = _decode(response);
+    } on QuarkApiException catch (e) {
+      throw UploadException(e.message);
+    }
+    final status = (json['status'] as num?)?.toInt() ?? 0;
+    if (status != 200) {
+      final message = '${json['message'] ?? ''}'.trim();
+      throw UploadException(message.isEmpty ? '上传请求失败' : message);
+    }
+    final data = json['data'];
+    if (data is Map<String, dynamic>) return data;
+    if (data is Map) return Map<String, dynamic>.from(data);
+    return <String, dynamic>{};
   }
 
   /// 解析响应体；非 JSON（风控页 / HTML 错误页）时带上状态码

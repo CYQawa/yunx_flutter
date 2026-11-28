@@ -12,6 +12,8 @@ import '../auth/account_repository.dart';
 import '../network/guangya_api.dart';
 import '../network/quark_models.dart';
 import '../network/share_platform.dart';
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import 'drive_provider.dart';
 
 /// 光鸭云盘：分享摘要/提取码令牌/游标翻页/分享直链 + 个人盘。
@@ -43,10 +45,12 @@ class GuangYaDriveProvider extends DriveProvider {
   bool get supportsShareSave => true;
 
   @override
+  bool get supportsUpload => true;
+
+  @override
   String get rootFid => '';
 
-  String _token(Account? account) =>
-      account?.credential['accessToken'] ?? '';
+  String _token(Account? account) => account?.credential['accessToken'] ?? '';
 
   void _useDevice(Account? account) {
     _api.businessDeviceId = account?.credential['deviceId'];
@@ -72,11 +76,7 @@ class GuangYaDriveProvider extends DriveProvider {
     _sharePwd[shareId] = code;
     final token = await _api.getShareAccessToken(shareId, code);
     final title = await _api.getShareSummary(shareId) ?? '光鸭分享';
-    return ShareSession(
-      shareId: shareId,
-      stoken: token,
-      title: title,
-    );
+    return ShareSession(shareId: shareId, stoken: token, title: title);
   }
 
   @override
@@ -205,9 +205,7 @@ class GuangYaDriveProvider extends DriveProvider {
       }
       final target = matches.isEmpty ? null : matches.first;
       if (target != null) {
-        if (source.size > 0 &&
-            target.size > 0 &&
-            source.size != target.size) {
+        if (source.size > 0 && target.size > 0 && source.size != target.size) {
           throw const GuangYaException('转存文件大小不一致');
         }
         return target;
@@ -239,10 +237,7 @@ class GuangYaDriveProvider extends DriveProvider {
     String dirFid = '',
   }) {
     _useDevice(account);
-    return _api.listCloudFiles(
-      accessToken: _token(account),
-      parentId: dirFid,
-    );
+    return _api.listCloudFiles(accessToken: _token(account), parentId: dirFid);
   }
 
   @override
@@ -251,10 +246,7 @@ class GuangYaDriveProvider extends DriveProvider {
     required ShareFile file,
   }) {
     _useDevice(account);
-    return _api.getDownloadLink(
-      accessToken: _token(account),
-      file: file,
-    );
+    return _api.getDownloadLink(accessToken: _token(account), file: file);
   }
 
   @override
@@ -305,10 +297,7 @@ class GuangYaDriveProvider extends DriveProvider {
     required List<ShareFile> files,
   }) {
     _useDevice(account);
-    return _api.deleteFiles(
-      accessToken: _token(account),
-      files: files,
-    );
+    return _api.deleteFiles(accessToken: _token(account), files: files);
   }
 
   @override
@@ -340,6 +329,23 @@ class GuangYaDriveProvider extends DriveProvider {
   Future<QuotaInfo?> getQuota({required Account account}) {
     _useDevice(account);
     return _api.getQuota(accessToken: _token(account));
+  }
+
+  @override
+  Future<void> uploadFile({
+    required Account account,
+    required String parentFid,
+    required List<String> parentPath,
+    required UploadSource source,
+    required UploadIo io,
+  }) async {
+    _useDevice(account);
+    await _api.upload(
+      io: io,
+      file: source,
+      parentId: parentFid,
+      accessToken: _token(account),
+    );
   }
 
   @override

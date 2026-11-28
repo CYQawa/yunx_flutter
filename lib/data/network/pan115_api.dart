@@ -10,6 +10,9 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import '../upload/upload_http.dart';
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import 'http_client.dart';
 import 'pan115_crypto.dart';
 import 'quark_models.dart';
@@ -64,6 +67,9 @@ class Pan115Api {
   static const String shareSendUrl = '$apiBase/share/send';
   static const String shareUpdateUrl = '$apiBase/share/updateshare';
   static const String rootCid = '0';
+  static const String uploadInitUrl =
+      'https://uplb.115.com/3.0/sampleinitupload.php';
+  static const int uploadMaxSize = 5 * 1024 * 1024 * 1024;
 
   // ---------- 分享 ----------
 
@@ -165,17 +171,12 @@ class Pan115Api {
     required String toCid,
     required String cookie,
   }) async {
-    final json = await _postForm(
-      shareReceiveUrl,
-      cookie,
-      referer,
-      {
-        'share_code': shareCode,
-        'receive_code': receiveCode,
-        'file_id': fileId,
-        'cid': toCid.isEmpty ? rootCid : toCid,
-      },
-    );
+    final json = await _postForm(shareReceiveUrl, cookie, referer, {
+      'share_code': shareCode,
+      'receive_code': receiveCode,
+      'file_id': fileId,
+      'cid': toCid.isEmpty ? rootCid : toCid,
+    });
     _checkState(json, '转存失败');
   }
 
@@ -220,10 +221,7 @@ class Pan115Api {
     final pickCode = file.fidToken;
     if (pickCode.isEmpty) throw const Pan115Exception('文件缺少 pickcode');
     try {
-      final link = await getAppDownloadLink(
-        pickCode: pickCode,
-        cookie: cookie,
-      );
+      final link = await getAppDownloadLink(pickCode: pickCode, cookie: cookie);
       return DownloadLink(
         fid: file.fid,
         fileName: link.fileName.isEmpty ? file.name : link.fileName,
@@ -312,12 +310,10 @@ class Pan115Api {
     required String name,
     required String cookie,
   }) async {
-    final json = await _postForm(
-      fileAddUrl,
-      cookie,
-      referer,
-      {'pid': pid.isEmpty ? rootCid : pid, 'cname': name},
-    );
+    final json = await _postForm(fileAddUrl, cookie, referer, {
+      'pid': pid.isEmpty ? rootCid : pid,
+      'cname': name,
+    });
     _checkState(json, '创建文件夹失败');
     final inner = json['data'];
     final cid = '${json['cid'] ?? (inner is Map ? inner['cid'] : '') ?? ''}';
@@ -325,21 +321,116 @@ class Pan115Api {
     return cid;
   }
 
+  // ---------- 上传 ----------
+
+  /// 网页端上传：init 拿 OSS policy，再以 multipart 直传 OSS，返回 file_id。
+  Future<String?> upload({
+    required UploadIo io,
+    required String pid,
+    required String cookie,
+  }) async {
+    final source = io.source;
+    if (source.size > uploadMaxSize) {
+      throw const Pan115Exception('115 网页端单文件最大 5 GB，更大的文件请用官方客户端上传');
+    }
+    io.progress(UploadPhase.preparing, 0);
+    final init = await _postForm(uploadInitUrl, cookie, referer, {
+      'filename': source.name,
+      'filesize': '${source.size}',
+      'target': 'U_1_${pid.isEmpty ? rootCid : pid}',
+      'path': '',
+    });
+    if (init.containsKey('state')) {
+      _checkState(init, '获取上传地址失败');
+    }
+
+    final host = '${init['host'] ?? ''}';
+    final object = '${init['object'] ?? ''}';
+    final policy = '${init['policy'] ?? ''}';
+    final accessId = '${init['accessid'] ?? ''}';
+    final signature = '${init['signature'] ?? ''}';
+    final callback = '${init['callback'] ?? ''}';
+    final uri = Uri.tryParse(host);
+    final hostName = uri?.host ?? '';
+    if (!hostName.endsWith('.aliyuncs.com')) {
+      throw const Pan115Exception('115 返回的上传服务器无效');
+    }
+    if (object.isEmpty ||
+        policy.isEmpty ||
+        accessId.isEmpty ||
+        signature.isEmpty ||
+        callback.isEmpty) {
+      throw const Pan115Exception('115 上传凭据不完整');
+    }
+
+    final boundary = UploadMultipart.boundary();
+    final fields = <String, String>{
+      'name': source.name,
+      'key': object,
+      'policy': policy,
+      'OSSAccessKeyId': accessId,
+      'success_action_status': '200',
+      'callback': callback,
+      'signature': signature,
+    };
+    final totalLength = UploadMultipart.length(
+      boundary: boundary,
+      fields: fields,
+      file: source,
+      fileField: 'file',
+    );
+    final overhead = totalLength - source.size;
+    final response = await const UploadHttp().send(
+      method: 'POST',
+      url: 'https://$hostName${uri?.path ?? ''}',
+      headers: {
+        'User-Agent': webUa,
+        'Content-Type': 'multipart/form-data; boundary=$boundary',
+      },
+      body: UploadMultipart.stream(
+        boundary: boundary,
+        fields: fields,
+        io: io,
+        fileField: 'file',
+      ),
+      contentLength: totalLength,
+      cancelToken: io.cancelToken,
+      onSent: (sent) => io.progress(UploadPhase.uploading, sent - overhead),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Pan115Exception('文件上传失败（HTTP ${response.statusCode}）');
+    }
+    io.progress(UploadPhase.finishing, source.size);
+
+    Map<String, dynamic>? json;
+    try {
+      final decoded = jsonDecode(response.text);
+      if (decoded is Map<String, dynamic>) json = decoded;
+    } catch (_) {
+      // 115 在部分成功场景会返回空/非 JSON，按 Kotlin 返回 null。
+    }
+    if (json == null) return null;
+    if (json.containsKey('state') && json['state'] != true) {
+      final error = '${json['error'] ?? ''}';
+      throw Pan115Exception(error.isEmpty ? '115 上传失败' : error);
+    }
+    final data = json['data'];
+    final inner = data is Map ? '${data['file_id'] ?? ''}' : '';
+    if (inner.isNotEmpty) return inner;
+    final top = '${json['file_id'] ?? ''}';
+    return top.isEmpty ? null : top;
+  }
+
   Future<void> rename({
     required String id,
     required String newName,
     required String cookie,
   }) async {
-    final json = await _postForm(
-      fileRenameUrl,
-      cookie,
-      referer,
-      {
-        'fid': id,
-        'file_name': newName,
-        'files_new_name[$id]': newName,
-      },
-    );
+    final json = await _postForm(fileRenameUrl, cookie, referer, {
+      'fid': id,
+      'file_name': newName,
+      'files_new_name[$id]': newName,
+    });
     _checkState(json, '重命名失败');
   }
 
@@ -381,26 +472,26 @@ class Pan115Api {
     if (ids.isEmpty) throw const Pan115Exception('请选择要分享的文件');
     // 首次分享协议确认（失败不阻塞）
     try {
-      await _postForm(allowProtocolUrl, cookie, referer, {'action': 'pubshare'});
+      await _postForm(allowProtocolUrl, cookie, referer, {
+        'action': 'pubshare',
+      });
     } catch (_) {
       // 忽略
     }
     try {
-      await _postForm(
-        shareSendUrl,
-        cookie,
-        referer,
-        {'user_id': userId, 'file_ids': ids, 'ignore_warn': '0'},
-      );
+      await _postForm(shareSendUrl, cookie, referer, {
+        'user_id': userId,
+        'file_ids': ids,
+        'ignore_warn': '0',
+      });
     } catch (_) {
       // 预检失败不阻塞真正创建
     }
-    final json = await _postForm(
-      shareSendUrl,
-      cookie,
-      referer,
-      {'user_id': userId, 'file_ids': ids, 'ignore_warn': '1'},
-    );
+    final json = await _postForm(shareSendUrl, cookie, referer, {
+      'user_id': userId,
+      'file_ids': ids,
+      'ignore_warn': '1',
+    });
     _checkState(json, '创建分享失败');
     final data = json['data'];
     String field(String name) {
@@ -413,12 +504,10 @@ class Pan115Api {
     String? warning;
     var expiredType = 0;
     try {
-      final update = await _postForm(
-        shareUpdateUrl,
-        cookie,
-        referer,
-        {'share_code': shareCode, 'share_duration': duration},
-      );
+      final update = await _postForm(shareUpdateUrl, cookie, referer, {
+        'share_code': shareCode,
+        'share_duration': duration,
+      });
       if (update['state'] == true) {
         expiredType = _durationCode(duration);
       } else {
@@ -555,8 +644,10 @@ class Pan115Api {
     String userAgent = webUa,
   }) async {
     final body = fields.entries
-        .map((entry) =>
-            '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(entry.value)}')
+        .map(
+          (entry) =>
+              '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(entry.value)}',
+        )
         .join('&');
     final response = await _dio.postUri(
       Uri.parse(url),
@@ -574,12 +665,12 @@ class Pan115Api {
   }
 
   Map<String, String> _headers(String cookie, String referer, String ua) => {
-        'User-Agent': ua,
-        'Accept': 'application/json, text/plain, */*',
-        'X-Requested-With': 'XMLHttpRequest',
-        'Referer': referer,
-        if (cookie.isNotEmpty) 'Cookie': cookie,
-      };
+    'User-Agent': ua,
+    'Accept': 'application/json, text/plain, */*',
+    'X-Requested-With': 'XMLHttpRequest',
+    'Referer': referer,
+    if (cookie.isNotEmpty) 'Cookie': cookie,
+  };
 
   Map<String, dynamic> _decode(Response<dynamic> response) {
     final data = response.data;
@@ -624,8 +715,10 @@ class Pan115Api {
         continue;
       }
       fallback ??= pair;
-      final match = RegExp(r'[;\s]path=([^;]+)', caseSensitive: false)
-          .firstMatch(raw);
+      final match = RegExp(
+        r'[;\s]path=([^;]+)',
+        caseSensitive: false,
+      ).firstMatch(raw);
       final path = match?.group(1)?.trim();
       if (path != null && path.isNotEmpty && path != '/') return pair;
     }
@@ -633,17 +726,19 @@ class Pan115Api {
   }
 
   static int _durationCode(String duration) => switch (duration) {
-        '-1' => 101,
-        '1' => 102,
-        '3' => 103,
-        '7' => 104,
-        '15' => 105,
-        _ => 0,
-      };
+    '-1' => 101,
+    '1' => 102,
+    '3' => 103,
+    '7' => 104,
+    '15' => 105,
+    _ => 0,
+  };
 
-  static String? _cookieValue(String cookie, String name) => RegExp(
-        '(?:^|;\\s*)${RegExp.escape(name)}=([^;]+)',
-      ).firstMatch(cookie)?.group(1)?.trim();
+  static String? _cookieValue(String cookie, String name) =>
+      RegExp('(?:^|;\\s*)${RegExp.escape(name)}=([^;]+)')
+          .firstMatch(cookie)
+          ?.group(1)
+          ?.trim();
 
   static int _int(Object? value) {
     if (value is int) return value;

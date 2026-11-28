@@ -10,6 +10,8 @@ import '../auth/account_repository.dart';
 import '../network/quark_models.dart';
 import '../network/share_platform.dart';
 import '../network/uc_api.dart';
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import 'drive_provider.dart';
 
 /// UC 网盘：游客/登录分享直链 + 个人网盘（与夸克同构，视频用 preview 取原画）。
@@ -53,6 +55,9 @@ class UCDriveProvider extends DriveProvider {
 
   @override
   bool get supportsShareSave => true;
+
+  @override
+  bool get supportsUpload => true;
 
   String _rawCookie(Account? account) {
     if (account == null) return '';
@@ -300,6 +305,22 @@ class UCDriveProvider extends DriveProvider {
   }) async {
     await _api.deleteFiles(
       fids: [for (final file in files) file.fid],
+      cookie: await _cookieFor(account),
+    );
+  }
+
+  @override
+  Future<void> uploadFile({
+    required Account account,
+    required String parentFid,
+    required List<String> parentPath,
+    required UploadSource source,
+    required UploadIo io,
+  }) async {
+    await _api.upload(
+      io: io,
+      source: source,
+      parentFid: parentFid,
       cookie: await _cookieFor(account),
     );
   }

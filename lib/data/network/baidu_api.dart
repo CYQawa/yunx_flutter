@@ -7,10 +7,15 @@
  */
 
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 
+import '../upload/upload_http.dart';
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
+import 'baidu_upload.dart';
 import 'http_client.dart';
 import 'quark_models.dart';
 
@@ -163,9 +168,7 @@ class BaiduApi {
     if (errno != 0) {
       if (sekey.isEmpty) {
         throw BaiduApiException(
-          errno == -6
-              ? '该分享需要登录或提取码（errno $errno）'
-              : '该分享需要提取码（errno $errno）',
+          errno == -6 ? '该分享需要登录或提取码（errno $errno）' : '该分享需要提取码（errno $errno）',
         );
       }
       _checkErrno(json, '获取分享文件列表失败');
@@ -220,7 +223,8 @@ class BaiduApi {
         : '$cookie; BDCLND=$sekey';
     final response = await _dio.postUri(
       uri,
-      data: 'fsidlist=${Uri.encodeQueryComponent('["$fsId"]')}'
+      data:
+          'fsidlist=${Uri.encodeQueryComponent('["$fsId"]')}'
           '&path=${Uri.encodeQueryComponent(toDir)}',
       options: Options(
         headers: {
@@ -292,14 +296,13 @@ class BaiduApi {
     if (candidates.isEmpty) {
       throw const BaiduApiException('没有可用的下载直链');
     }
-    final plain = candidates
-        .where((item) => _int(item['encrypt']) == 0)
-        .toList()
-      ..sort((a, b) {
-        final aHttps = '${a['url']}'.startsWith('https');
-        final bHttps = '${b['url']}'.startsWith('https');
-        return aHttps == bHttps ? 0 : (aHttps ? -1 : 1);
-      });
+    final plain =
+        candidates.where((item) => _int(item['encrypt']) == 0).toList()
+          ..sort((a, b) {
+            final aHttps = '${a['url']}'.startsWith('https');
+            final bHttps = '${b['url']}'.startsWith('https');
+            return aHttps == bHttps ? 0 : (aHttps ? -1 : 1);
+          });
     final https = candidates
         .where((item) => '${item['url']}'.startsWith('https'))
         .toList();
@@ -422,7 +425,8 @@ class BaiduApi {
   String _listPageUrl(String dir, String cookie, bool app, int page) {
     final encoded = Uri.encodeQueryComponent(dir);
     if (app) {
-      final uid = '${_md5(_cookieValue(cookie, 'BDUSS') ?? '').toUpperCase()}|0';
+      final uid =
+          '${_md5(_cookieValue(cookie, 'BDUSS') ?? '').toUpperCase()}|0';
       return 'https://pan.baidu.com/api/list?clienttype=1&app_id=$appId'
           '&version=$appVersion&channel=&bdstoken=${_md5(_cookieValue(cookie, 'BDUSS') ?? '')}'
           '&devuid=$uid&cuid=$uid&apn_id=0_0&freeisp=0&queryfree=2'
@@ -457,7 +461,8 @@ class BaiduApi {
         'https://pan.baidu.com/api/create?a=commit&channel=chunlei&web=1'
         '&app_id=$appId&clienttype=0&bdstoken=$bdstoken',
       ),
-      data: 'path=${Uri.encodeQueryComponent(path)}&isdir=1&size'
+      data:
+          'path=${Uri.encodeQueryComponent(path)}&isdir=1&size'
           '&block_list=%5B%5D&method=post&dataType=json',
       options: Options(
         headers: {
@@ -472,6 +477,240 @@ class BaiduApi {
     );
     final json = _decode(response);
     return _int(json['errno']) == 0 ? path : null;
+  }
+
+  // ---------- 上传 ----------
+
+  /// 上传单个文件（对齐 Android 版 BaiduApi.upload）。
+  ///
+  /// [parentPath] 是目标目录的完整路径（根目录为 `/`），不是 fid。
+  Future<void> upload({
+    required UploadIo io,
+    required UploadSource source,
+    required String parentPath,
+    required String cookie,
+  }) async {
+    if (source.size <= 0) {
+      throw const UploadException('百度网盘不支持上传空文件');
+    }
+    final bdstoken = await getBdstoken(cookie);
+    if (bdstoken == null) {
+      throw const UploadException('获取百度会话令牌失败，请重新登录');
+    }
+    io.cancelToken.throwIfCancelled();
+    io.progress(UploadPhase.preparing, 0);
+    final parent = parentPath.replaceAll(RegExp(r'/+$'), '');
+    final path = '$parent/${source.name}';
+
+    try {
+      final blocks = <String>[];
+      for (final (start, end) in BaiduUploadPlan.blockRanges(source.size)) {
+        io.cancelToken.throwIfCancelled();
+        blocks.add(await io.digest('MD5', start: start, end: end));
+        io.progress(UploadPhase.preparing, end);
+      }
+      final contentMd5 = await io.digest('MD5');
+      final sliceMd5 = await io.digest(
+        'MD5',
+        start: 0,
+        end: min(source.size, BaiduUploadPlan.sliceMd5Limit),
+      );
+      io.progress(UploadPhase.preparing, source.size);
+      io.cancelToken.throwIfCancelled();
+
+      final params = BaiduUploadPlan.params(bdstoken: bdstoken);
+      final pre = await _postUploadForm(
+        url: 'https://pan.baidu.com/api/precreate?$params',
+        body: BaiduUploadPlan.precreateBody(
+          path: path,
+          size: source.size,
+          blockMd5: blocks,
+          contentMd5: contentMd5,
+          sliceMd5: sliceMd5,
+        ),
+        cookie: cookie,
+      );
+      _checkErrno(pre, '创建上传任务失败');
+
+      // return_type == 2：服务端已有相同文件，秒传完成。
+      if (_int(pre['return_type']) == 2) {
+        io.progress(UploadPhase.finishing, source.size);
+        return;
+      }
+
+      final uploadId = '${pre['uploadid'] ?? ''}';
+      if (uploadId.isEmpty) {
+        throw const UploadException('百度未创建上传任务');
+      }
+      final rawNeeded = pre['block_list'];
+      if (rawNeeded is! List) {
+        throw const UploadException('百度未返回待上传分段');
+      }
+      final needed = rawNeeded;
+      var servers = const <String>[];
+      if (needed.isNotEmpty) {
+        servers = await _uploadServers(
+          cookie: cookie,
+          bdstoken: bdstoken,
+          uploadsign: '${pre['uploadsign'] ?? ''}',
+        );
+        if (servers.isEmpty) {
+          throw const UploadException('百度未返回可用上传节点，请稍后重试');
+        }
+      }
+
+      final uploaded = <int>{};
+      for (var position = 0; position < needed.length; position++) {
+        io.cancelToken.throwIfCancelled();
+        final rawIndex = needed[position];
+        final index = rawIndex is int
+            ? rawIndex
+            : (int.tryParse('$rawIndex') ?? -1);
+        if (index < 0 || index >= blocks.length || !uploaded.add(index)) {
+          throw const UploadException('百度返回的上传分段序号无效');
+        }
+        final start = index * BaiduUploadPlan.chunkSize;
+        final end = min(source.size, start + BaiduUploadPlan.chunkSize);
+        final response = await _sendUploadPart(
+          url: BaiduUploadPlan.superfileUrl(
+            server: servers.first,
+            params: params,
+            path: path,
+            uploadId: uploadId,
+            partSeq: index,
+          ),
+          cookie: cookie,
+          mimeType: source.mimeType,
+          io: io,
+          start: start,
+          end: end,
+        );
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          throw UploadException('文件上传失败（HTTP ${response.statusCode}）');
+        }
+        final Object? partJson;
+        try {
+          partJson = jsonDecode(response.text);
+        } catch (_) {
+          throw const UploadException('百度上传分段响应异常，请重试');
+        }
+        if (partJson is! Map) {
+          throw const UploadException('百度上传分段响应异常，请重试');
+        }
+        final remoteMd5 = '${partJson['md5'] ?? ''}';
+        if (remoteMd5.toLowerCase() != blocks[index].toLowerCase()) {
+          throw const UploadException('百度上传分段校验失败，请重试');
+        }
+      }
+
+      io.progress(UploadPhase.finishing, source.size);
+      io.cancelToken.throwIfCancelled();
+      final commit = await _postUploadForm(
+        url: 'https://pan.baidu.com/api/create?a=commit&$params',
+        body: BaiduUploadPlan.commitBody(
+          path: path,
+          size: source.size,
+          uploadId: uploadId,
+          blockMd5: blocks,
+          localMtime: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        ),
+        cookie: cookie,
+      );
+      _checkErrno(commit, '合并上传分段失败');
+    } on UploadException {
+      rethrow;
+    } on BaiduApiException catch (error) {
+      throw UploadException(error.message);
+    } on DioException catch (error) {
+      if (io.cancelToken.isCancelled) {
+        throw const UploadException('已取消上传', cancelled: true);
+      }
+      throw UploadException(error.message ?? '网络请求失败');
+    }
+  }
+
+  Future<Map<String, dynamic>> _postUploadForm({
+    required String url,
+    required String body,
+    required String cookie,
+  }) async {
+    final response = await _dio.postUri(
+      Uri.parse(url),
+      data: body,
+      options: Options(
+        headers: {
+          'Cookie': cookie,
+          'User-Agent': uaNetdisk,
+          'Referer': 'https://yun.baidu.com/disk/main',
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        },
+        validateStatus: (_) => true,
+        responseType: ResponseType.plain,
+      ),
+    );
+    return _decode(response);
+  }
+
+  Future<List<String>> _uploadServers({
+    required String cookie,
+    required String bdstoken,
+    required String uploadsign,
+  }) async {
+    try {
+      final response = await _dio.getUri(
+        Uri.parse(
+          BaiduUploadPlan.locateUploadUrl(
+            bdstoken: bdstoken,
+            uploadsign: uploadsign,
+          ),
+        ),
+        options: Options(
+          headers: {'Cookie': cookie, 'User-Agent': uaNetdisk},
+          validateStatus: (_) => true,
+          responseType: ResponseType.plain,
+        ),
+      );
+      return BaiduUploadPlan.uploadServers(_decode(response));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<UploadHttpResponse> _sendUploadPart({
+    required String url,
+    required String cookie,
+    required String mimeType,
+    required UploadIo io,
+    required int start,
+    required int end,
+  }) async {
+    var attempt = 0;
+    while (true) {
+      io.cancelToken.throwIfCancelled();
+      try {
+        return await const UploadHttp().send(
+          method: 'POST',
+          url: url,
+          headers: {
+            'Cookie': cookie,
+            'User-Agent': uaNetdisk,
+            'Content-Type': mimeType,
+          },
+          body: io.open(start: start, end: end),
+          contentLength: end - start,
+          cancelToken: io.cancelToken,
+          onSent: (sent) => io.progress(UploadPhase.uploading, start + sent),
+        );
+      } on UploadException catch (error) {
+        if (error.cancelled || io.cancelToken.isCancelled) {
+          throw const UploadException('已取消上传', cancelled: true);
+        }
+        // 与 Kotlin 一致：网络失败重试一次。
+        if (attempt >= 1) rethrow;
+        attempt++;
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    }
   }
 
   Future<void> renameFile({
@@ -510,10 +749,12 @@ class BaiduApi {
   }) async {
     final bdstoken = await getBdstoken(cookie);
     if (bdstoken == null) throw const BaiduApiException('获取 bdstoken 失败');
-    final items = paths.map((path) {
-      final name = path.split('/').last;
-      return '{"path":"$path","dest":"$dest","newname":"$name"}';
-    }).join(',');
+    final items = paths
+        .map((path) {
+          final name = path.split('/').last;
+          return '{"path":"$path","dest":"$dest","newname":"$name"}';
+        })
+        .join(',');
     final response = await _dio.postUri(
       Uri.parse(
         'https://pan.baidu.com/api/filemanager?async=2&onnest=fail&opera=move'
@@ -561,10 +802,7 @@ class BaiduApi {
     _checkErrno(_decode(response), '删除失败');
   }
 
-  Future<void> deleteFile({
-    required String path,
-    required String cookie,
-  }) =>
+  Future<void> deleteFile({required String path, required String cookie}) =>
       deleteFiles(paths: [path], cookie: cookie);
 
   Future<ShareInfo> createShare({
@@ -581,7 +819,8 @@ class BaiduApi {
         'https://pan.baidu.com/share/set?channel=chunlei&web=1'
         '&app_id=$appId&bdstoken=$bdstoken&clienttype=0',
       ),
-      data: 'fid_list=${Uri.encodeQueryComponent(fileIds)}'
+      data:
+          'fid_list=${Uri.encodeQueryComponent(fileIds)}'
           '&schannel=4&channel_list=%5B%5D&period=$period'
           '&pwd=${Uri.encodeQueryComponent(pwd)}',
       options: Options(
@@ -627,10 +866,7 @@ class BaiduApi {
     );
     final json = _decode(response);
     _checkErrno(json, '获取空间信息失败');
-    return QuotaInfo(
-      used: _int(json['used']),
-      total: _int(json['total']),
-    );
+    return QuotaInfo(used: _int(json['used']), total: _int(json['total']));
   }
 
   void dispose() => _dio.close(force: true);
@@ -675,9 +911,11 @@ class BaiduApi {
   static String _md5(String input) =>
       md5.convert(utf8.encode(input)).toString();
 
-  static String? _cookieValue(String cookie, String name) => RegExp(
-        '(?:^|;\\s*)${RegExp.escape(name)}=([^;]+)',
-      ).firstMatch(cookie)?.group(1)?.trim();
+  static String? _cookieValue(String cookie, String name) =>
+      RegExp('(?:^|;\\s*)${RegExp.escape(name)}=([^;]+)')
+          .firstMatch(cookie)
+          ?.group(1)
+          ?.trim();
 }
 
 /// 百度接口异常。

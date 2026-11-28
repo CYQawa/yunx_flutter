@@ -7,6 +7,8 @@
  */
 
 import '../auth/account_repository.dart';
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import '../network/quark_models.dart';
 import '../network/share_platform.dart';
 
@@ -32,6 +34,12 @@ abstract class DriveProvider {
   /// 支持把分享文件转存到个人网盘
   bool get supportsShareSave => false;
 
+  /// 支持上传文件到个人网盘
+  bool get supportsUpload => false;
+
+  /// 不支持上传时展示给用户的原因。
+  String? get uploadUnsupportedReason => null;
+
   /// 不支持转存时展示给用户的原因（例如蓝奏云分享只能先下载再上传）。
   String? get shareSaveUnsupportedReason => null;
 
@@ -43,8 +51,12 @@ abstract class DriveProvider {
   String cloudFolderId(ShareFile file) => file.fid;
 
   /// 分享有效期档位：整数为 UI 中性码，具体平台值由实现层转换
-  List<ShareExpireOption> get shareExpireOptions =>
-      const [ShareExpireOption.forever, ShareExpireOption.oneDay, ShareExpireOption.sevenDays, ShareExpireOption.thirtyDays];
+  List<ShareExpireOption> get shareExpireOptions => const [
+    ShareExpireOption.forever,
+    ShareExpireOption.oneDay,
+    ShareExpireOption.sevenDays,
+    ShareExpireOption.thirtyDays,
+  ];
 
   /// 创建分享时的提取码规则（对齐 Kotlin `PasscodeMode`）。
   SharePasscodeMode get sharePasscodeMode => SharePasscodeMode.optional;
@@ -70,49 +82,50 @@ abstract class DriveProvider {
   Future<List<ShareFile>> listCloudFiles({
     required Account account,
     String dirFid = '0',
-  }) =>
-      Future.error(const DriveApiException('该平台暂不支持个人网盘'));
+  }) => Future.error(const DriveApiException('该平台暂不支持个人网盘'));
 
   Future<DownloadLink> getCloudDownloadLink({
     required Account account,
     required ShareFile file,
-  }) =>
-      Future.error(const DriveApiException('该平台暂不支持个人网盘取链'));
+  }) => Future.error(const DriveApiException('该平台暂不支持个人网盘取链'));
 
   Future<void> createFolder({
     required Account account,
     required String parentFid,
     required String name,
-  }) =>
-      Future.error(const DriveApiException('该平台暂不支持新建文件夹'));
+  }) => Future.error(const DriveApiException('该平台暂不支持新建文件夹'));
 
   Future<void> renameFile({
     required Account account,
     required ShareFile file,
     required String newName,
-  }) =>
-      Future.error(const DriveApiException('该平台暂不支持重命名'));
+  }) => Future.error(const DriveApiException('该平台暂不支持重命名'));
 
   Future<void> moveFiles({
     required Account account,
     required List<ShareFile> files,
     required String toDirFid,
-  }) =>
-      Future.error(const DriveApiException('该平台暂不支持移动'));
+  }) => Future.error(const DriveApiException('该平台暂不支持移动'));
 
   Future<void> deleteFiles({
     required Account account,
     required List<ShareFile> files,
-  }) =>
-      Future.error(const DriveApiException('该平台暂不支持删除'));
+  }) => Future.error(const DriveApiException('该平台暂不支持删除'));
+
+  Future<void> uploadFile({
+    required Account account,
+    required String parentFid,
+    required List<String> parentPath,
+    required UploadSource source,
+    required UploadIo io,
+  }) => Future.error(const DriveApiException('该平台暂不支持上传'));
 
   Future<void> saveShareFile({
     required Account account,
     required ShareSession session,
     required ShareFile file,
     required String toDirFid,
-  }) =>
-      Future.error(const DriveApiException('该平台暂不支持转存'));
+  }) => Future.error(const DriveApiException('该平台暂不支持转存'));
 
   Future<ShareInfo> createShare({
     required Account account,
@@ -121,8 +134,7 @@ abstract class DriveProvider {
     required bool withPassword,
     required String passcode,
     required int expiredType,
-  }) =>
-      Future.error(const DriveApiException('该平台暂不支持创建分享'));
+  }) => Future.error(const DriveApiException('该平台暂不支持创建分享'));
 
   Future<QuotaInfo?> getQuota({required Account account}) async => null;
 

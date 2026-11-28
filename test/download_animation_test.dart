@@ -35,6 +35,28 @@ void main() {
     );
   });
 
+  testWidgets('速度行保持左对齐', (tester) async {
+    await tester.pumpWidget(
+      _host(
+        const DownloadLiveStatsLine(
+          text: '1.0 MB/s · 剩余 00:01 · 8 线程',
+          connecting: false,
+          color: Colors.blue,
+        ),
+      ),
+    );
+    final align = tester.widget<Align>(
+      find
+          .descendant(
+            of: find.byType(DownloadLiveStatsLine),
+            matching: find.byType(Align),
+          )
+          .first,
+    );
+    expect(align.alignment, AlignmentDirectional.topStart);
+    expect(align.widthFactor, 1);
+  });
+
   testWidgets('连接中且没有历史速度时显示正在连接', (tester) async {
     await tester.pumpWidget(
       _host(

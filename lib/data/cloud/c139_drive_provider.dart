@@ -12,6 +12,8 @@ import '../auth/account_repository.dart';
 import '../network/c139_api.dart';
 import '../network/quark_models.dart';
 import '../network/share_platform.dart';
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import 'drive_provider.dart';
 
 /// 139 网盘：匿名分享列表 + 登录后分享直链 + 个人网盘。
@@ -33,6 +35,9 @@ class C139DriveProvider extends DriveProvider {
 
   @override
   bool get supportsCloud => true;
+
+  @override
+  bool get supportsUpload => true;
 
   @override
   bool get supportsShareCreate => true;
@@ -58,11 +63,7 @@ class C139DriveProvider extends DriveProvider {
     final password = (pwd != null && pwd.isNotEmpty) ? pwd : (leaked ?? '');
     _passwords[shareId] = password;
     final title = await _api.getOutLinkTitle(shareId) ?? shareId;
-    return ShareSession(
-      shareId: shareId,
-      stoken: password,
-      title: title,
-    );
+    return ShareSession(shareId: shareId, stoken: password, title: title);
   }
 
   @override
@@ -158,11 +159,10 @@ class C139DriveProvider extends DriveProvider {
   Future<List<ShareFile>> listCloudFiles({
     required Account account,
     String dirFid = '/',
-  }) =>
-      _api.listCloudFiles(
-        parentFileId: _dir(dirFid),
-        cookie: account.cookie ?? '',
-      );
+  }) => _api.listCloudFiles(
+    parentFileId: _dir(dirFid),
+    cookie: account.cookie ?? '',
+  );
 
   @override
   Future<DownloadLink> getCloudDownloadLink({
@@ -200,34 +200,31 @@ class C139DriveProvider extends DriveProvider {
     required Account account,
     required ShareFile file,
     required String newName,
-  }) =>
-      _api.renameFile(
-        fileId: file.fid,
-        newName: newName,
-        cookie: account.cookie ?? '',
-      );
+  }) => _api.renameFile(
+    fileId: file.fid,
+    newName: newName,
+    cookie: account.cookie ?? '',
+  );
 
   @override
   Future<void> moveFiles({
     required Account account,
     required List<ShareFile> files,
     required String toDirFid,
-  }) =>
-      _api.moveFiles(
-        fileIds: [for (final file in files) file.fid],
-        toParentFileId: _dir(toDirFid),
-        cookie: account.cookie ?? '',
-      );
+  }) => _api.moveFiles(
+    fileIds: [for (final file in files) file.fid],
+    toParentFileId: _dir(toDirFid),
+    cookie: account.cookie ?? '',
+  );
 
   @override
   Future<void> deleteFiles({
     required Account account,
     required List<ShareFile> files,
-  }) =>
-      _api.deleteFiles(
-        fileIds: [for (final file in files) file.fid],
-        cookie: account.cookie ?? '',
-      );
+  }) => _api.deleteFiles(
+    fileIds: [for (final file in files) file.fid],
+    cookie: account.cookie ?? '',
+  );
 
   @override
   Future<ShareInfo> createShare({
@@ -255,6 +252,21 @@ class C139DriveProvider extends DriveProvider {
   @override
   Future<QuotaInfo?> getQuota({required Account account}) =>
       _api.getQuota(cookie: account.cookie ?? '');
+
+  @override
+  Future<void> uploadFile({
+    required Account account,
+    required String parentFid,
+    required List<String> parentPath,
+    required UploadSource source,
+    required UploadIo io,
+  }) async {
+    final cookie = account.cookie ?? '';
+    if (cookie.isEmpty) {
+      throw const C139Exception('请先登录移动云盘');
+    }
+    await _api.upload(io: io, parentFileId: _dir(parentFid), cookie: cookie);
+  }
 
   @override
   void dispose() => _api.dispose();

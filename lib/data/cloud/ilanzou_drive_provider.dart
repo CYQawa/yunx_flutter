@@ -10,6 +10,8 @@ import '../auth/account_repository.dart';
 import '../network/ilanzou_api.dart';
 import '../network/quark_models.dart';
 import '../network/share_platform.dart';
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import 'drive_provider.dart';
 
 /// 蓝奏云优享版：分享列表/匿名直链 + 个人盘（分享创建原版就不支持）。
@@ -37,6 +39,9 @@ class ILanzouDriveProvider extends DriveProvider {
   @override
   bool get supportsShareSave => true;
 
+  @override
+  bool get supportsUpload => true;
+
   String _token(Account? account) => account?.credential['appToken'] ?? '';
 
   Future<String> _uuid(Account? account) async {
@@ -51,9 +56,8 @@ class ILanzouDriveProvider extends DriveProvider {
 
   String _userId(Account? account) => account?.credential['userId'] ?? '';
 
-  String _folderNumeric(String fid) => fid.startsWith('d:')
-      ? fid.substring(2)
-      : (fid == '0' ? '0' : fid);
+  String _folderNumeric(String fid) =>
+      fid.startsWith('d:') ? fid.substring(2) : (fid == '0' ? '0' : fid);
 
   String _fileNumeric(String fid) =>
       fid.startsWith('f:') ? fid.substring(2) : fid;
@@ -63,12 +67,7 @@ class ILanzouDriveProvider extends DriveProvider {
     required String shareId,
     String? pwd,
     Account? account,
-  }) async =>
-      ShareSession(
-        shareId: shareId,
-        stoken: shareId,
-        title: '蓝奏云优享分享',
-      );
+  }) async => ShareSession(shareId: shareId, stoken: shareId, title: '蓝奏云优享分享');
 
   @override
   Future<List<ShareFile>> listShareFiles({
@@ -259,7 +258,22 @@ class ILanzouDriveProvider extends DriveProvider {
   @override
   Future<QuotaInfo?> getQuota({required Account account}) async {
     final uuid = await _uuid(account);
-    return _api.getQuota(
+    return _api.getQuota(appToken: _token(account), uuid: uuid);
+  }
+
+  @override
+  Future<void> uploadFile({
+    required Account account,
+    required String parentFid,
+    required List<String> parentPath,
+    required UploadSource source,
+    required UploadIo io,
+  }) async {
+    final uuid = await _uuid(account);
+    await _api.upload(
+      io: io,
+      file: source,
+      folderId: parentFid.isEmpty ? '0' : _folderNumeric(parentFid),
       appToken: _token(account),
       uuid: uuid,
     );
