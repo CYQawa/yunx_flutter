@@ -30,9 +30,12 @@ import 'log_page.dart';
 import 'theme_page.dart';
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, this.repository});
+  const SettingsPage({super.key, this.repository, this.onAuthImported});
 
   final AccountRepository? repository;
+
+  /// 认证导入完成后通知外层刷新网盘账号数据。
+  final VoidCallback? onAuthImported;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -96,6 +99,17 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         _Item(icon: Icons.system_update_alt, title: '检查更新'),
         _Item(icon: Icons.wifi_outlined, title: '网络与更新'),
+        _Item(
+          icon: Icons.visibility_off_outlined,
+          title: '隐藏未登录网盘',
+          subtitle: (settings?.hideUnloggedDrives ?? false)
+              ? '网盘页只显示已登录的平台'
+              : '网盘页显示全部平台，未登录的也可直接点按登录',
+          switchValue: settings?.hideUnloggedDrives ?? false,
+          onSwitch: settings == null
+              ? null
+              : (v) => unawaited(settings.setHideUnloggedDrives(v)),
+        ),
         _Item(
           icon: Icons.article_outlined,
           title: '运行日志',
@@ -264,20 +278,26 @@ class _SettingsPageState extends State<SettingsPage> {
         password = await showImportPasswordDialog(context);
         if (!mounted || password == null) return;
       }
+      unawaited(showAuthBackupLoading(context, '正在导入认证信息…'));
+      await settleAuthBackupLoading();
       final count = await service.restore(
         content: file.content,
         password: password,
       );
       if (!mounted) return;
+      dismissAuthBackupLoading(context);
+      widget.onAuthImported?.call();
       showYunxSnackBar(context, '已恢复 $count 个平台的认证信息');
     } on AuthBackupException catch (e) {
       if (!mounted) return;
+      dismissAuthBackupLoading(context);
       showYunxSnackBar(
         context,
         e.message == '密码错误，解密失败' ? e.message : '导入失败：${e.message}',
       );
     } catch (e) {
       if (!mounted) return;
+      dismissAuthBackupLoading(context);
       showYunxSnackBar(context, '导入失败：$e');
     }
   }

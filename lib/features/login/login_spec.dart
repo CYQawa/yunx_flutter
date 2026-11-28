@@ -19,7 +19,7 @@ enum CredentialSource { cookie, localStorage }
 /// - [ilanzou]：蓝奏云优享版账号密码（原版无网页登录）
 /// - [lanzou]：蓝奏云账号密码（原版无网页登录）
 /// - [xunlei]：迅雷账号密码 / 短信 / 安全验证，页面内另有「网页登录」入口
-enum LoginKind { web, guangya, ilanzou, lanzou, xunlei }
+enum LoginKind { web, pan123, guangya, ilanzou, lanzou, xunlei }
 
 /// 一个平台的登录配置。
 ///

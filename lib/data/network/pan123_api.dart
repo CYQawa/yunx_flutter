@@ -14,6 +14,7 @@ import 'dart:math';
 import 'package:dio/dio.dart';
 
 import 'http_client.dart';
+import 'pan123_device_id.dart';
 import 'quark_models.dart';
 
 /// 123 云盘接口（严格对齐 Android 版 Pan123Api.kt 的分享/个人盘部分）。
@@ -46,12 +47,13 @@ class Pan123Api {
       '$apiBase/b/api/file/upload_request';
   static const String shareCreateUrl = '$apiBase/b/api/share/create';
   static const String userInfoUrl = '$apiBase/b/api/user/info';
+  static const String signInUrl = 'https://user.123pan.cn/api/user/sign_in';
+  static const String signInOrigin = 'https://user.123pan.cn';
+  static const String signInReferer = 'https://user.123pan.cn/';
+  static const String appVersionSignIn = '132';
 
-  /// 123 的登录设备标识：32 位十六进制，不参与签名；同一实例内保持不变。
-  late final String loginUuid = List.generate(
-    32,
-    (_) => '0123456789abcdef'[_random.nextInt(16)],
-  ).join();
+  /// 123 的登录设备标识：32 位十六进制，不参与签名。
+  late final String loginUuid = Pan123DeviceId.value;
 
   // ---------- 签名 ----------
 
@@ -88,6 +90,120 @@ class Pan123Api {
   }
 
   static String _crc32Hex(String input) => _crc32(input).toRadixString(16);
+
+  // ---------- 账号密码登录 / 用户信息 ----------
+
+  /// 账号密码登录：POST user.123pan.cn/api/user/sign_in → data.token。
+  ///
+  /// 成功码是 200（不是其它接口的 0）；账号 trim，密码按原值提交。
+  Future<Pan123LoginResult> passwordLogin({
+    required String account,
+    required String password,
+  }) async {
+    final passport = account.trim();
+    if (passport.isEmpty || password.isEmpty) {
+      return const Pan123LoginResult.failure('请输入账号和密码');
+    }
+    if (passport.length > 254 || password.length > 256) {
+      return const Pan123LoginResult.failure('账号或密码过长');
+    }
+    try {
+      final response = await _dio.postUri(
+        Uri.parse(signInUrl),
+        data: jsonEncode({
+          'passport': passport,
+          'password': password,
+          'remember': false,
+        }),
+        options: Options(
+          headers: {
+            'platform': 'web',
+            'app-version': appVersionSignIn,
+            'loginuuid': loginUuid,
+            'Origin': signInOrigin,
+            'Referer': signInReferer,
+            'User-Agent': webUserAgent,
+            'Content-Type': 'application/json; charset=utf-8',
+            'Accept': 'application/json, text/plain, */*',
+          },
+          validateStatus: (_) => true,
+          responseType: ResponseType.plain,
+        ),
+      );
+      final json = _decode(response);
+      final code = _int(json['code']);
+      final data = json['data'];
+      final token = data is Map<String, dynamic>
+          ? '${data['token'] ?? ''}'.trim()
+          : '';
+      final httpStatus = response.statusCode ?? 0;
+      if (httpStatus >= 200 &&
+          httpStatus < 300 &&
+          code == 200 &&
+          _validToken(token)) {
+        return Pan123LoginResult.success(token);
+      }
+      return Pan123LoginResult.failure(
+        _describeLoginFailure(
+          httpStatus: httpStatus,
+          code: code,
+          serverMessage: '${json['message'] ?? ''}',
+        ),
+      );
+    } catch (_) {
+      return const Pan123LoginResult.failure('网络异常，无法连接 123 登录服务，请稍后重试');
+    }
+  }
+
+  /// 校验登录态并取昵称；失败返回 null。
+  Future<String?> fetchNickname(String token) async {
+    try {
+      final json = await _getAuth(userInfoUrl, '/b/api/user/info', token);
+      if (_int(json['code']) != 0) return null;
+      final data = json['data'];
+      if (data is! Map<String, dynamic>) return null;
+      final nickname = '${data['Nickname'] ?? ''}'.trim();
+      return nickname.isEmpty ? null : nickname;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static bool _validToken(String value) =>
+      value.isNotEmpty &&
+      value.length <= 16384 &&
+      !RegExp(r'[\x00-\x1f\x7f]').hasMatch(value);
+
+  static String _describeLoginFailure({
+    required int httpStatus,
+    required int code,
+    required String serverMessage,
+  }) {
+    final message = serverMessage.toLowerCase();
+    final tooFrequent =
+        code == 429 ||
+        (httpStatus == 429) ||
+        ['频繁', '频率', '次数', '稍后'].any(message.contains);
+    if (tooFrequent) return '123 登录请求过于频繁，请稍后重试';
+    if (httpStatus >= 300 && httpStatus < 400) {
+      return '123 登录接口发生变化，请稍后重试';
+    }
+    if (httpStatus >= 500) return '123 登录服务暂时不可用，请稍后重试';
+    if ([
+      '验证码',
+      '滑块',
+      '安全验证',
+      '验证失败',
+      'captcha',
+      'verify',
+    ].any(message.contains)) {
+      return '123 要求额外安全验证，请改用网页登录完成验证';
+    }
+    if (['冻结', '封禁', '封停', '注销', '禁用'].any(message.contains)) {
+      return '123 账号暂时不可登录，请先在官方客户端检查账号状态';
+    }
+    return '123 登录失败，请检查账号和密码后重试';
+  }
 
   // ---------- 分享列表（匿名） ----------
 
@@ -785,4 +901,18 @@ class Pan123Exception implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// 123 账号密码登录结果；失败文案由本地生成，不透传服务端原文。
+class Pan123LoginResult {
+  const Pan123LoginResult._({this.token, this.message});
+
+  const Pan123LoginResult.success(String value) : this._(token: value);
+
+  const Pan123LoginResult.failure(String message) : this._(message: message);
+
+  final String? token;
+  final String? message;
+
+  bool get isSuccess => token != null;
 }

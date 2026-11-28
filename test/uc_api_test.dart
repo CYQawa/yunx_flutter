@@ -361,4 +361,34 @@ void main() {
       contains('entry=ft'),
     );
   });
+
+  test('个人网盘视频播放：解析 video_list 原画地址并识别 HLS', () async {
+    final adapter = _FakeAdapter((options) {
+      expect(options.uri.path, contains('/file/v2/play/project'));
+      expect(options.headers['Cookie'], 'UC=1');
+      final body = _body(options);
+      expect(body['fid'], 'f1');
+      expect(body['resolutions'], contains('4k'));
+      return _json({
+        'status': 200,
+        'data': {
+          'video_list': [
+            {
+              'video_info': {
+                'url': 'https://vod.example.com/master.m3u8?token=x',
+                'resolution': '4k',
+                'format': 'm3u8',
+              },
+            },
+          ],
+        },
+      });
+    });
+    final api = UCApi(dio: _dioWith(adapter));
+    final link = await api.getPlayLink(fid: 'f1', cookie: 'UC=1');
+    expect(link, isNotNull);
+    expect(link!.url, 'https://vod.example.com/master.m3u8?token=x');
+    expect(link.isHls, isTrue);
+    expect(link.resolution, '4k');
+  });
 }

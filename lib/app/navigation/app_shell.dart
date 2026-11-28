@@ -41,11 +41,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     widget.repository.database,
   );
 
+  final ValueNotifier<int> _driveRefresh = ValueNotifier<int>(0);
+
   late final List<Widget> _pages = [
     ResolvePage(repository: widget.repository, bookmarks: _bookmarks),
-    DrivePage(repository: widget.repository),
+    DrivePage(repository: widget.repository, refreshListenable: _driveRefresh),
     const DownloadPage(),
-    SettingsPage(repository: widget.repository),
+    SettingsPage(
+      repository: widget.repository,
+      onAuthImported: () => _driveRefresh.value++,
+    ),
   ];
 
   late final XunleiTokenService _xunleiTokens = XunleiTokenService(
@@ -73,6 +78,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _announcements.removeListener(_onAnnouncementsChanged);
     _announcements.dispose();
+    _driveRefresh.dispose();
     super.dispose();
   }
 

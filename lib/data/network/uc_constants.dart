@@ -43,6 +43,9 @@ abstract final class UCConstants {
   static const String videoPreviewUrl =
       '$apiBase/1/clouddrive/share/sharepage/video_preview';
 
+  static const String playUrl =
+      '$apiBase/1/clouddrive/file/v2/play/project?pr=UCBrowser&fr=pc';
+
   static const String fileUrl = '$apiBase/1/clouddrive/file?pr=UCBrowser&fr=pc';
 
   static const String cloudFileSortUrl =
@@ -51,8 +54,7 @@ abstract final class UCConstants {
   static const String saveUrl =
       '$apiBase/1/clouddrive/share/sharepage/save?pr=UCBrowser&fr=pc';
 
-  static const String taskUrl =
-      '$apiBase/1/clouddrive/task?pr=UCBrowser&fr=pc';
+  static const String taskUrl = '$apiBase/1/clouddrive/task?pr=UCBrowser&fr=pc';
 
   static const String renameUrl =
       '$apiBase/1/clouddrive/file/rename?pr=UCBrowser&fr=pc';

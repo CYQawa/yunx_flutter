@@ -381,4 +381,41 @@ void main() {
     expect(info.pwdId, 'share-key');
     expect(info.passcode, 'a1B2');
   });
+
+  test('账号密码登录：请求体/请求头对齐 Kotlin，成功返回 token', () async {
+    final adapter = _FakeAdapter((options) {
+      expect(options.uri.toString(), Pan123Api.signInUrl);
+      expect(options.method, 'POST');
+      expect(options.headers['platform'], 'web');
+      expect(options.headers['app-version'], Pan123Api.appVersionSignIn);
+      expect(options.headers['loginuuid'], isNotEmpty);
+      final body = _body(options);
+      expect(body['passport'], '13800000000');
+      expect(body['password'], ' secret ');
+      expect(body['remember'], false);
+      return _json({
+        'code': 200,
+        'message': 'ok',
+        'data': {'token': 'eyJhbGciOiJIUzI1NiJ9.payload.sig'},
+      });
+    });
+    final api = Pan123Api(dio: _dioWith(adapter));
+    final result = await api.passwordLogin(
+      account: ' 13800000000 ',
+      password: ' secret ',
+    );
+    expect(result.isSuccess, isTrue);
+    expect(result.token, 'eyJhbGciOiJIUzI1NiJ9.payload.sig');
+  });
+
+  test('账号密码登录：验证码提示改用网页登录，不暴露原始错误', () async {
+    final adapter = _FakeAdapter(
+      (_) => _json({'code': 400, 'message': '请完成滑块验证码后重试'}),
+    );
+    final api = Pan123Api(dio: _dioWith(adapter));
+    final result = await api.passwordLogin(account: 'a', password: 'b');
+    expect(result.isSuccess, isFalse);
+    expect(result.message, contains('网页登录'));
+    expect(result.message, isNot(contains('滑块验证码')));
+  });
 }

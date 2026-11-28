@@ -119,9 +119,9 @@ class _WebLoginPageState extends State<WebLoginPage> {
           },
         ),
       )
-      ..loadRequest(Uri.parse(spec.loginUrl))
       ..enableZoom(true);
     _timer = Timer.periodic(_pollInterval, (_) => _poll());
+    unawaited(_prepareAndLoad());
     WidgetsBinding.instance.addPostFrameCallback((_) => _showIntroDialogs());
   }
 
@@ -129,6 +129,24 @@ class _WebLoginPageState extends State<WebLoginPage> {
   void dispose() {
     _timer?.cancel();
     super.dispose();
+  }
+
+  /// 网页登录会复用同一个 WebView 配置；如果不先清掉上一个账号的 Cookie
+  /// 和 localStorage，站点会直接进入已登录状态，导致永远登录不到第二个账号。
+  Future<void> _prepareAndLoad() async {
+    try {
+      await _cookieChannel.invokeMethod<void>('clearCookies');
+    } catch (_) {
+      // 某些平台没有原生 CookieManager；继续尝试 WebView 自身清理。
+    }
+    try {
+      await _controller.clearLocalStorage();
+      await _controller.clearCache();
+    } catch (_) {
+      // 清理失败不阻断登录；至少保证 Cookie 已尝试清除。
+    }
+    if (!mounted) return;
+    await _controller.loadRequest(Uri.parse(spec.loginUrl));
   }
 
   /// 进入页面先弹风控提示（百度），确认后再弹登录教程（避免两个弹窗叠层）。

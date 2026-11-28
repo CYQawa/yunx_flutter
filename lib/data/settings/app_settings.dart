@@ -47,6 +47,8 @@ class AppSettings extends ChangeNotifier {
   ];
   static const downloadDirectoryUriKey = 'download_directory_uri';
   static const downloadDirectoryNameKey = 'download_directory_name';
+  static const driveOrderKey = 'drive_order';
+  static const hideUnloggedDrivesKey = 'hide_unlogged_drives';
 
   final AppDatabase _db;
 
@@ -62,6 +64,8 @@ class AppSettings extends ChangeNotifier {
   final Map<String, int> _platformDownloadThreads = <String, int>{};
   String _downloadDirectoryUri = '';
   String _downloadDirectoryName = 'Download';
+  List<String> _driveOrder = const <String>[];
+  bool _hideUnloggedDrives = false;
   int _systemSeedColor = 0;
   bool _loaded = false;
 
@@ -77,6 +81,8 @@ class AppSettings extends ChangeNotifier {
   String get downloadDirectoryUri => _downloadDirectoryUri;
   String get downloadDirectoryName => _downloadDirectoryName;
   bool get hasCustomDownloadDirectory => _downloadDirectoryUri.isNotEmpty;
+  List<String> get driveOrder => _driveOrder;
+  bool get hideUnloggedDrives => _hideUnloggedDrives;
 
   int downloadThreadsFor(String platform) =>
       _platformDownloadThreads[platform] ?? _downloadThreads;
@@ -102,6 +108,12 @@ class AppSettings extends ChangeNotifier {
       _clipboardSuggestEnabled = values[clipboardSuggestEnabledKey] != 'false';
       _downloadThreads = _parseThreads(values[downloadThreadsKey]);
       _downloadDirectoryUri = values[downloadDirectoryUriKey] ?? '';
+      _driveOrder = (values[driveOrderKey] ?? '')
+          .split(',')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList(growable: false);
+      _hideUnloggedDrives = values[hideUnloggedDrivesKey] == 'true';
       final directoryName = values[downloadDirectoryNameKey] ?? '';
       _downloadDirectoryName = directoryName.isEmpty
           ? 'Download'
@@ -180,6 +192,31 @@ class AppSettings extends ChangeNotifier {
   }
 
   Future<void> clearDownloadDirectory() => setDownloadDirectory('', 'Download');
+
+  Future<void> setDriveOrder(List<String> order) async {
+    final next = order
+        .where((e) => e.trim().isNotEmpty)
+        .toList(growable: false);
+    if (_listEquals(_driveOrder, next)) return;
+    _driveOrder = next;
+    notifyListeners();
+    await _write(driveOrderKey, next.join(','));
+  }
+
+  Future<void> setHideUnloggedDrives(bool value) async {
+    if (_hideUnloggedDrives == value) return;
+    _hideUnloggedDrives = value;
+    notifyListeners();
+    await _write(hideUnloggedDrivesKey, value ? 'true' : 'false');
+  }
+
+  static bool _listEquals(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 
   Future<void> setCloudThumbnails(bool value) async {
     if (_cloudThumbnails == value) return;

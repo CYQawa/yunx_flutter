@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme/app_shapes.dart';
 import '../../data/network/share_platform.dart';
 import '../../data/settings/app_settings.dart';
+import '../../ui/platform_logo.dart';
 
 /// 设置里的“下载线程”页：通用线程数与各平台覆盖值。
 class DownloadThreadsPage extends StatelessWidget {
@@ -37,6 +38,7 @@ class DownloadThreadsPage extends StatelessWidget {
             _SettingsCard(
               children: [
                 _ThreadRow(
+                  icon: Icons.tune,
                   title: '通用',
                   subtitle: '未单独设置的平台使用这个线程数',
                   value: settings.downloadThreads,
@@ -51,6 +53,7 @@ class DownloadThreadsPage extends StatelessWidget {
                 for (final platform in SharePlatform.values)
                   if (platform != SharePlatform.github)
                     _ThreadRow(
+                      logo: platformLogo(platform.name),
                       title: platform.displayName,
                       subtitle: platform == SharePlatform.xunlei
                           ? '建议保持 8 线程，过高可能被 CDN 拒绝 Range'
@@ -165,7 +168,7 @@ class _SettingsCard extends StatelessWidget {
     return Card(
       margin: EdgeInsets.zero,
       color: Theme.of(context).colorScheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: AppShapes.of(context).medium),
+      shape: RoundedRectangleBorder(borderRadius: AppShapes.of(context).large),
       child: Column(children: children),
     );
   }
@@ -173,12 +176,16 @@ class _SettingsCard extends StatelessWidget {
 
 class _ThreadRow extends StatelessWidget {
   const _ThreadRow({
+    this.icon,
+    this.logo,
     required this.title,
     required this.subtitle,
     required this.value,
     required this.onTap,
   });
 
+  final IconData? icon;
+  final String? logo;
   final String title;
   final String subtitle;
   final int value;
@@ -187,14 +194,39 @@ class _ThreadRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final leading = logo != null
+        ? Image.asset(logo!, width: 24, height: 24, fit: BoxFit.contain)
+        : Icon(
+            icon ?? Icons.download_outlined,
+            size: 22,
+            color: theme.colorScheme.onSurfaceVariant,
+          );
     return ListTile(
-      title: Text(title),
-      subtitle: Text(subtitle),
-      trailing: Text(
-        '$value 线程',
-        style: theme.textTheme.bodyMedium?.copyWith(
-          color: theme.colorScheme.primary,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      leading: SizedBox(width: 24, height: 24, child: Center(child: leading)),
+      title: Text(title, style: theme.textTheme.bodyLarge),
+      subtitle: Text(
+        subtitle,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
         ),
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '$value 线程',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Icon(
+            Icons.chevron_right,
+            size: 20,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ],
       ),
       onTap: onTap,
     );

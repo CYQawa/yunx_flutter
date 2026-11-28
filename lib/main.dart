@@ -17,6 +17,7 @@ import 'data/auth/legacy_migrator.dart';
 import 'data/auth/xunlei_token_service.dart';
 import 'data/db/app_database.dart';
 import 'data/log/app_log.dart';
+import 'data/network/pan123_device_id.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -36,9 +37,10 @@ Future<void> main() async {
   };
 
   runZonedGuarded(
-    () {
+    () async {
       final database = AppDatabase.open();
       final repository = AccountRepository(database);
+      await Pan123DeviceId.install(database);
 
       // 旧版（Kotlin）数据库一次性导入，后台执行、失败不影响启动；
       // 导入完成后再检查迅雷 token 是否临期并自动续期（未临期不会发请求）。

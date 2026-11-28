@@ -14,8 +14,7 @@ import 'drive_provider.dart';
 
 /// UC 网盘：游客/登录分享直链 + 个人网盘（与夸克同构，视频用 preview 取原画）。
 class UCDriveProvider extends DriveProvider {
-  UCDriveProvider({UCApi? api, this.repository})
-      : _api = api ?? UCApi();
+  UCDriveProvider({UCApi? api, this.repository}) : _api = api ?? UCApi();
 
   final UCApi _api;
   final AccountRepository? repository;
@@ -25,7 +24,16 @@ class UCDriveProvider extends DriveProvider {
   final Map<String, DateTime> _lastRefresh = {};
 
   static const _videoExts = {
-    'mp4', 'mkv', 'mov', 'avi', 'webm', 'flv', 'ts', 'm3u8', 'wmv', 'rmvb',
+    'mp4',
+    'mkv',
+    'mov',
+    'avi',
+    'webm',
+    'flv',
+    'ts',
+    'm3u8',
+    'wmv',
+    'rmvb',
   };
 
   @override
@@ -82,13 +90,12 @@ class UCDriveProvider extends DriveProvider {
     required ShareSession session,
     required String dirFid,
     Account? account,
-  }) async =>
-      _api.listShareFiles(
-        shareId: session.shareId,
-        stoken: session.stoken,
-        dirFid: dirFid,
-        cookie: await _cookieFor(account),
-      );
+  }) async => _api.listShareFiles(
+    shareId: session.shareId,
+    stoken: session.stoken,
+    dirFid: dirFid,
+    cookie: await _cookieFor(account),
+  );
 
   @override
   Future<DownloadLink> getShareDownloadLink({
@@ -178,12 +185,76 @@ class UCDriveProvider extends DriveProvider {
     required ShareFile file,
   }) async {
     final cookie = await _cookieFor(account);
-    // 与 Kotlin 版 UCCoudViewModel.ucDownloadLink 的顺序一致：
-    // 先走分享同款 entry=ft 高速通道，失败再回退个人云盘通道。
+    // 视频不能直接取个人云盘直链：非会员会被替换成 UC 的 VIP 宣传片。
+    // 与 Kotlin 版一致，先走「创建分享 → 分享解析 → video_preview 原画」，
+    // 再回退转码播放流，最后才是普通文件直链。
+    if (_isVideo(file.name)) {
+      final viaShare = await _videoCloudLinkViaShare(file, cookie);
+      if (viaShare != null) return viaShare;
+      final play = await _api.getPlayLink(fid: file.fid, cookie: cookie);
+      if (play != null) {
+        return DownloadLink(
+          fid: file.fid,
+          fileName: file.name,
+          url: play.url,
+          size: 0,
+          cookie: '',
+          isHls: play.isHls,
+        );
+      }
+    }
     try {
       return await _api.getDownloadLink(fid: file.fid, cookie: cookie);
     } catch (_) {
       return _api.getCloudDownloadLink(fid: file.fid, cookie: cookie);
+    }
+  }
+
+  Future<DownloadLink?> _videoCloudLinkViaShare(
+    ShareFile file,
+    String cookie,
+  ) async {
+    try {
+      final shareId = await _api.createShare(
+        fids: [file.fid],
+        title: file.name,
+        urlType: 1,
+        passcode: '',
+        // UC 的 2 等于 1 天有效期。
+        expiredType: 2,
+        cookie: cookie,
+      );
+      final info = await _api.getShareInfo(shareId: shareId, cookie: cookie);
+      final pwdId = info.pwdId.trim().isEmpty ? shareId : info.pwdId;
+      final session = await _api.getShareToken(pwdId, null, cookie: cookie);
+      final files = await _api.listShareFiles(
+        shareId: pwdId,
+        stoken: session.stoken,
+        dirFid: '0',
+        cookie: cookie,
+      );
+      if (files.isEmpty) return null;
+      final target = files.firstWhere(
+        (item) => item.fid == file.fid,
+        orElse: () => files.first,
+      );
+      final preview = await _api.getVideoPreview(
+        pwdId: pwdId,
+        stoken: session.stoken,
+        fid: target.fid,
+        fidToken: target.fidToken,
+        cookie: cookie,
+      );
+      if (preview == null) return null;
+      return DownloadLink(
+        fid: preview.fid,
+        fileName: file.name,
+        url: preview.url,
+        size: preview.size == 0 ? file.size : preview.size,
+        cookie: '',
+      );
+    } catch (_) {
+      return null;
     }
   }
 
@@ -192,24 +263,22 @@ class UCDriveProvider extends DriveProvider {
     required Account account,
     required String parentFid,
     required String name,
-  }) async =>
-      _api.createFolder(
-        name: name,
-        parentFid: parentFid,
-        cookie: await _cookieFor(account),
-      );
+  }) async => _api.createFolder(
+    name: name,
+    parentFid: parentFid,
+    cookie: await _cookieFor(account),
+  );
 
   @override
   Future<void> renameFile({
     required Account account,
     required ShareFile file,
     required String newName,
-  }) async =>
-      _api.renameFile(
-        fid: file.fid,
-        newName: newName,
-        cookie: await _cookieFor(account),
-      );
+  }) async => _api.renameFile(
+    fid: file.fid,
+    newName: newName,
+    cookie: await _cookieFor(account),
+  );
 
   @override
   Future<void> moveFiles({

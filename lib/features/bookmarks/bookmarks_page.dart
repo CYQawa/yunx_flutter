@@ -15,9 +15,20 @@ import '../../ui/section_label.dart';
 import '../../ui/snackbar.dart';
 
 class BookmarksPage extends StatefulWidget {
-  const BookmarksPage({super.key, required this.repository});
+  const BookmarksPage({
+    super.key,
+    required this.repository,
+    this.onClose,
+    this.onOpenLink,
+  });
 
   final BookmarkRepository repository;
+
+  /// 容器转场由外部打开时，用它关闭当前页。
+  final VoidCallback? onClose;
+
+  /// 返回链接；为空时兼容旧的 Navigator.pop(link) 调用。
+  final ValueChanged<String>? onOpenLink;
 
   @override
   State<BookmarksPage> createState() => _BookmarksPageState();
@@ -73,7 +84,12 @@ class _BookmarksPageState extends State<BookmarksPage> {
                 title: const Text('解析此链接'),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
-                  Navigator.of(context).pop(bookmark.link);
+                  final onOpenLink = widget.onOpenLink;
+                  if (onOpenLink != null) {
+                    onOpenLink(bookmark.link);
+                  } else {
+                    Navigator.of(context).pop(bookmark.link);
+                  }
                 },
               ),
               ListTile(
@@ -101,9 +117,7 @@ class _BookmarksPageState extends State<BookmarksPage> {
                 ),
               ListTile(
                 leading: Icon(
-                  bookmark.homePinned
-                      ? Icons.home
-                      : Icons.add_home_outlined,
+                  bookmark.homePinned ? Icons.home : Icons.add_home_outlined,
                 ),
                 title: Text(bookmark.homePinned ? '从主页移除' : '添加到主页快捷方式'),
                 onTap: () async {
@@ -126,7 +140,10 @@ class _BookmarksPageState extends State<BookmarksPage> {
                 title: const Text('修改分类'),
                 onTap: () async {
                   Navigator.of(sheetContext).pop();
-                  final category = await _pickCategory(context, bookmark.category);
+                  final category = await _pickCategory(
+                    context,
+                    bookmark.category,
+                  );
                   if (category == null) return;
                   await widget.repository.setCategory(bookmark.id, category);
                   _reload();
@@ -165,6 +182,9 @@ class _BookmarksPageState extends State<BookmarksPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('收藏'),
+        leading: BackButton(
+          onPressed: widget.onClose ?? () => Navigator.maybePop(context),
+        ),
         actions: [
           IconButton(
             tooltip: '添加收藏',
@@ -196,7 +216,10 @@ class _BookmarksPageState extends State<BookmarksPage> {
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   children: [
-                    for (final category in ['全部', ...BookmarkRepository.categories])
+                    for (final category in [
+                      '全部',
+                      ...BookmarkRepository.categories,
+                    ])
                       Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: FilterChip(
@@ -239,8 +262,7 @@ class _BookmarksPageState extends State<BookmarksPage> {
                                     theme.colorScheme.secondaryContainer,
                                 child: Icon(
                                   Icons.bookmark_outline,
-                                  color:
-                                      theme.colorScheme.onSecondaryContainer,
+                                  color: theme.colorScheme.onSecondaryContainer,
                                 ),
                               ),
                               title: Text(
@@ -253,7 +275,8 @@ class _BookmarksPageState extends State<BookmarksPage> {
                                   if (bookmark.platform.isNotEmpty)
                                     bookmark.platform,
                                   bookmark.category,
-                                  if (bookmark.pwd.isNotEmpty) '提取码 ${bookmark.pwd}',
+                                  if (bookmark.pwd.isNotEmpty)
+                                    '提取码 ${bookmark.pwd}',
                                 ].join(' · '),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,

@@ -251,12 +251,27 @@ class _TaskCard extends StatelessWidget {
     final live = _liveStats;
     final failed = _isFailed && task.error.isNotEmpty;
 
-    return Card(
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      color: scheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: shapes.large),
-      child: Padding(
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, child) => Opacity(
+        opacity: value,
+        child: Transform.translate(
+          offset: Offset(0, (1 - value) * -8),
+          child: child,
+        ),
+      ),
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.topCenter,
+        child: Card(
+          elevation: 0,
+          margin: EdgeInsets.zero,
+          color: scheme.surfaceContainerLow,
+          shape: RoundedRectangleBorder(borderRadius: shapes.large),
+          child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -314,15 +329,23 @@ class _TaskCard extends StatelessWidget {
               ],
             ),
             if (!_isDone) ...[
-              if (live != null) ...[
-                Text(
-                  live,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.primary,
-                  ),
-                ),
-                const SizedBox(height: 6),
-              ],
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                child: live == null
+                    ? const SizedBox.shrink(key: ValueKey('no-live'))
+                    : Padding(
+                        key: const ValueKey('live'),
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text(
+                          live,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: scheme.primary,
+                          ),
+                        ),
+                      ),
+              ),
               WavyProgress(
                 value: _progress,
                 color: scheme.primary,
@@ -370,6 +393,8 @@ class _TaskCard extends StatelessWidget {
           ],
         ),
       ),
+    ),
+  ),
     );
   }
 

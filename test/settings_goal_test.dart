@@ -355,4 +355,19 @@ void main() {
       ),
     );
   });
+
+  test('网盘排序与隐藏未登录开关持久化', () async {
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    final settings = AppSettings(db);
+    await settings.load();
+
+    await settings.setDriveOrder(['quark', 'pan123', 'video:bilibili']);
+    await settings.setHideUnloggedDrives(true);
+
+    final reloaded = AppSettings(db);
+    await reloaded.load();
+    expect(reloaded.driveOrder, ['quark', 'pan123', 'video:bilibili']);
+    expect(reloaded.hideUnloggedDrives, isTrue);
+  });
 }

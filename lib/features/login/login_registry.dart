@@ -73,10 +73,12 @@ final List<LoginSpec> loginSpecs = [
     source: CredentialSource.cookie,
     // 路径 A：Os_SSo_Sid + RMKEY；路径 B：authorization（网页版直接下发）
     plausible: (credential) {
-      final pairs = (credential['cookie'] ?? '').split(';').map((e) => e.trim());
+      final pairs = (credential['cookie'] ?? '')
+          .split(';')
+          .map((e) => e.trim());
       bool has(String name) => pairs.any(
-            (pair) => pair.startsWith('$name=') && pair.length > name.length + 1,
-          );
+        (pair) => pair.startsWith('$name=') && pair.length > name.length + 1,
+      );
       return has('authorization') || (has('Os_SSo_Sid') && has('RMKEY'));
     },
   ),
@@ -87,6 +89,7 @@ final List<LoginSpec> loginSpecs = [
     loginUrl: 'https://yun.123pan.cn/',
     source: CredentialSource.localStorage,
     storageKey: 'authorToken',
+    kind: LoginKind.pan123,
   ),
   LoginSpec(
     platformId: 'pan115',
@@ -133,7 +136,8 @@ final LoginSpec xunleiWebSpec = LoginSpec(
   source: CredentialSource.localStorage,
   sampleScript: XunleiWebCredential.readScript,
   parseSample: XunleiWebCredential.parse,
-  userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+  userAgent:
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   // 落库前必须打一次真实云盘接口（登录过程中网页会写入中间态 token）
   validate: (credential) async {
@@ -169,17 +173,17 @@ const _videoPlatforms = <(String, String, String, String)>[
 ];
 
 List<LoginSpec> get videoLoginSpecs => [
-      for (final (id, name, url, cookie) in _videoPlatforms)
-        LoginSpec(
-          platformId: 'video:$id',
-          displayName: name,
-          pageTitle: '$name 登录',
-          copy: id == 'pixiv' ? pixivLoginCopy : videoLoginCopy,
-          loginUrl: url,
-          source: CredentialSource.cookie,
-          requiredCookies: [cookie],
-        ),
-    ];
+  for (final (id, name, url, cookie) in _videoPlatforms)
+    LoginSpec(
+      platformId: 'video:$id',
+      displayName: name,
+      pageTitle: '$name 登录',
+      copy: id == 'pixiv' ? pixivLoginCopy : videoLoginCopy,
+      loginUrl: url,
+      source: CredentialSource.cookie,
+      requiredCookies: [cookie],
+    ),
+];
 
 List<LoginSpec> get allLoginSpecs => [...loginSpecs, ...videoLoginSpecs];
 
@@ -202,17 +206,14 @@ Future<String?> _accountInfoNickname(
   try {
     final response = await _dio.getUri(
       Uri.parse(url),
-      options: Options(headers: {
-        'Cookie': cookie,
-        'User-Agent': userAgent,
-      }),
+      options: Options(headers: {'Cookie': cookie, 'User-Agent': userAgent}),
     );
     final raw = response.data;
     final json = raw is Map<String, dynamic>
         ? raw
         : raw is String
-            ? jsonDecode(raw) as Map<String, dynamic>
-            : null;
+        ? jsonDecode(raw) as Map<String, dynamic>
+        : null;
     if (json == null) return null;
     if (json['success'] != true) return null;
     final data = json['data'];

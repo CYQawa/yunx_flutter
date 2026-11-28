@@ -20,6 +20,7 @@ import '../../data/cloud/drive_providers.dart';
 import '../../data/network/share_link_parser.dart';
 import 'share_detail_page.dart';
 import '../../ui/section_label.dart';
+import '../../ui/transitions/yunx_open_container.dart';
 
 class ResolvePage extends StatefulWidget {
   const ResolvePage({
@@ -129,12 +130,25 @@ class _ResolvePageState extends State<ResolvePage> with WidgetsBindingObserver {
     setState(() => _parsed = ShareLinkParser.parse(text));
   }
 
-  Future<void> _openBookmarks() async {
-    final link = await Navigator.of(context).push<String>(
-      MaterialPageRoute(
-        builder: (_) => BookmarksPage(repository: widget.bookmarks),
+  Widget _bookmarksContainer({
+    required Widget Function(VoidCallback open) closedBuilder,
+    required ShapeBorder closedShape,
+  }) {
+    return YunXOpenContainer<String>(
+      closedColor: Colors.transparent,
+      openColor: Theme.of(context).colorScheme.surface,
+      closedShape: closedShape,
+      closedBuilder: (context, open) => closedBuilder(open),
+      openBuilder: (context, action) => BookmarksPage(
+        repository: widget.bookmarks,
+        onClose: () => action(),
+        onOpenLink: (link) => action(returnValue: link),
       ),
+      onClosed: _handleBookmarkLink,
     );
+  }
+
+  Future<void> _handleBookmarkLink(String? link) async {
     if (!mounted) return;
     setState(() => _homeFuture = widget.bookmarks.homePinned());
     if (link == null || link.trim().isEmpty) return;
@@ -206,10 +220,13 @@ class _ResolvePageState extends State<ResolvePage> with WidgetsBindingObserver {
         buildTopBar(
           tab: MainTab.resolve,
           actions: [
-            IconButton(
-              icon: const Icon(Icons.bookmarks_outlined),
-              tooltip: '收藏',
-              onPressed: _openBookmarks,
+            _bookmarksContainer(
+              closedShape: const CircleBorder(),
+              closedBuilder: (open) => IconButton(
+                icon: const Icon(Icons.bookmarks_outlined),
+                tooltip: '收藏',
+                onPressed: open,
+              ),
             ),
           ],
         ),
@@ -294,10 +311,13 @@ class _ResolvePageState extends State<ResolvePage> with WidgetsBindingObserver {
               ),
               SectionLabel(
                 '快捷方式',
-                trailing: TextButton.icon(
-                  onPressed: _openBookmarks,
-                  icon: const Icon(Icons.bookmark_border, size: 16),
-                  label: const Text('管理'),
+                trailing: _bookmarksContainer(
+                  closedShape: const StadiumBorder(),
+                  closedBuilder: (open) => TextButton.icon(
+                    onPressed: open,
+                    icon: const Icon(Icons.bookmark_border, size: 16),
+                    label: const Text('管理'),
+                  ),
                 ),
               ),
               FutureBuilder<List<Bookmark>>(

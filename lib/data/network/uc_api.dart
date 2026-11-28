@@ -31,15 +31,11 @@ class UCApi {
     String? pwd, {
     String cookie = '',
   }) async {
-    final data = await _postJson(
-      UCConstants.shareTokenUrl,
-      {
-        'pwd_id': shareId,
-        'passcode': pwd ?? '',
-        'share_for_transfer': true,
-      },
-      cookie: cookie,
-    );
+    final data = await _postJson(UCConstants.shareTokenUrl, {
+      'pwd_id': shareId,
+      'passcode': pwd ?? '',
+      'share_for_transfer': true,
+    }, cookie: cookie);
     final session = ShareSession(
       shareId: shareId,
       stoken: '${data['stoken'] ?? ''}',
@@ -206,6 +202,72 @@ class UCApi {
     }
   }
 
+  /// 转码播放流：绕过非会员视频被下载成宣传片的问题。
+  Future<UcPlayLink?> getPlayLink({
+    required String fid,
+    required String cookie,
+  }) async {
+    for (final url in [
+      UCConstants.playUrl,
+      '${UCConstants.apiBase}/1/clouddrive/file/v2/play/project',
+    ]) {
+      final result = await _playProject(url, fid, cookie);
+      if (result != null) return result;
+    }
+    return null;
+  }
+
+  Future<UcPlayLink?> _playProject(
+    String url,
+    String fid,
+    String cookie,
+  ) async {
+    try {
+      final response = await _dio.postUri(
+        Uri.parse(url),
+        data: jsonEncode({
+          'fid': fid,
+          'resolutions': 'low,normal,high,super,2k,4k',
+          'supports': 'fmp4_av,m3u8,dolby_vision',
+        }),
+        options: Options(
+          headers: {
+            if (cookie.isNotEmpty) 'Cookie': cookie,
+            'User-Agent': UCConstants.userAgent,
+            'Content-Type': 'application/json;charset=UTF-8',
+            'Origin': UCConstants.webOrigin,
+            'Referer': UCConstants.downloadReferer,
+          },
+        ),
+      );
+      final json = _decode(response);
+      if (((json['status'] as num?)?.toInt() ?? 0) != 200 &&
+          ((json['code'] as num?)?.toInt() ?? 0) != 0) {
+        return null;
+      }
+      final data = json['data'];
+      if (data is! Map<String, dynamic>) return null;
+      final list = data['video_list'];
+      if (list is! List) return null;
+      for (final raw in list) {
+        if (raw is! Map) continue;
+        final info = raw['video_info'];
+        if (info is! Map) continue;
+        final url = '${info['url'] ?? ''}';
+        if (url.isEmpty) continue;
+        final format = '${info['format'] ?? ''}';
+        return UcPlayLink(
+          url: url,
+          resolution: '${info['resolution'] ?? ''}',
+          isHls: url.contains('.m3u8') || format.toLowerCase().contains('m3u8'),
+        );
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   // ---------- 个人网盘 ----------
 
   Future<List<ShareFile>> listCloudFiles({
@@ -326,16 +388,12 @@ class UCApi {
     required String parentFid,
     required String cookie,
   }) async {
-    final data = await _postJson(
-      UCConstants.fileUrl,
-      {
-        'pdir_fid': parentFid,
-        'file_name': name,
-        'dir_path': '',
-        'dir_init_lock': false,
-      },
-      cookie: cookie,
-    );
+    final data = await _postJson(UCConstants.fileUrl, {
+      'pdir_fid': parentFid,
+      'file_name': name,
+      'dir_path': '',
+      'dir_init_lock': false,
+    }, cookie: cookie);
     final fid = '${data['fid'] ?? ''}';
     if (fid.isEmpty) throw const QuarkApiException('创建文件夹失败');
     return fid;
@@ -371,16 +429,12 @@ class UCApi {
     required String toPdirFid,
     required String cookie,
   }) async {
-    final data = await _postJson(
-      UCConstants.moveUrl,
-      {
-        'action_type': 1,
-        'to_pdir_fid': toPdirFid,
-        'filelist': fids,
-        'exclude_fids': <String>[],
-      },
-      cookie: cookie,
-    );
+    final data = await _postJson(UCConstants.moveUrl, {
+      'action_type': 1,
+      'to_pdir_fid': toPdirFid,
+      'filelist': fids,
+      'exclude_fids': <String>[],
+    }, cookie: cookie);
     final taskId = '${data['task_id'] ?? ''}';
     if (taskId.isEmpty) throw const QuarkApiException('移动失败');
     return taskId;
@@ -390,15 +444,11 @@ class UCApi {
     required List<String> fids,
     required String cookie,
   }) async {
-    final data = await _postJson(
-      UCConstants.deleteUrl,
-      {
-        'action_type': 2,
-        'filelist': fids,
-        'exclude_fids': <String>[],
-      },
-      cookie: cookie,
-    );
+    final data = await _postJson(UCConstants.deleteUrl, {
+      'action_type': 2,
+      'filelist': fids,
+      'exclude_fids': <String>[],
+    }, cookie: cookie);
     final taskId = '${data['task_id'] ?? ''}';
     if (taskId.isEmpty) throw const QuarkApiException('删除失败');
     return taskId;
@@ -413,19 +463,15 @@ class UCApi {
     required String toPdirFid,
     required String cookie,
   }) async {
-    final data = await _postJson(
-      UCConstants.saveUrl,
-      {
-        'pwd_id': shareId,
-        'stoken': stoken,
-        'pdir_fid': pdirFid,
-        'to_pdir_fid': toPdirFid,
-        'fid_list': [fid],
-        'fid_token_list': [fidToken],
-        'scene': 'link',
-      },
-      cookie: cookie,
-    );
+    final data = await _postJson(UCConstants.saveUrl, {
+      'pwd_id': shareId,
+      'stoken': stoken,
+      'pdir_fid': pdirFid,
+      'to_pdir_fid': toPdirFid,
+      'fid_list': [fid],
+      'fid_token_list': [fidToken],
+      'scene': 'link',
+    }, cookie: cookie);
     final taskId = '${data['task_id'] ?? ''}';
     if (taskId.isEmpty) throw const QuarkApiException('转存失败');
     return taskId;
@@ -443,17 +489,15 @@ class UCApi {
         final response = await _dio.getUri(
           uri,
           options: Options(
-            headers: {
-              'Cookie': cookie,
-              'User-Agent': UCConstants.userAgent,
-            },
+            headers: {'Cookie': cookie, 'User-Agent': UCConstants.userAgent},
           ),
         );
         final json = _decode(response);
         if (((json['status'] as num?)?.toInt() ?? 0) == 200) {
           final data = json['data'];
           if (data is Map<String, dynamic>) {
-            final finished = ((data['finished_at'] as num?)?.toInt() ?? 0) > 0 ||
+            final finished =
+                ((data['finished_at'] as num?)?.toInt() ?? 0) > 0 ||
                 ((data['status'] as num?)?.toInt() ?? 0) == 2 ||
                 ((data['task_status'] as num?)?.toInt() ?? 0) == 2;
             if (finished) {
@@ -484,18 +528,14 @@ class UCApi {
     required int expiredType,
     required String cookie,
   }) async {
-    final data = await _postJson(
-      UCConstants.shareCreateUrl,
-      {
-        'fid_list': fids,
-        'title': title.isEmpty ? '分享文件' : title,
-        'url_type': urlType,
-        'expired_type': expiredType,
-        'public_search': passcode.isNotEmpty ? 0 : 1,
-        if (passcode.isNotEmpty) 'passcode': passcode,
-      },
-      cookie: cookie,
-    );
+    final data = await _postJson(UCConstants.shareCreateUrl, {
+      'fid_list': fids,
+      'title': title.isEmpty ? '分享文件' : title,
+      'url_type': urlType,
+      'expired_type': expiredType,
+      'public_search': passcode.isNotEmpty ? 0 : 1,
+      if (passcode.isNotEmpty) 'passcode': passcode,
+    }, cookie: cookie);
     final taskId = '${data['task_id'] ?? ''}';
     if (taskId.isEmpty) throw const QuarkApiException('创建分享失败');
     return _pollShareTask(taskId, cookie);
@@ -510,17 +550,15 @@ class UCApi {
         final response = await _dio.getUri(
           uri,
           options: Options(
-            headers: {
-              'Cookie': cookie,
-              'User-Agent': UCConstants.userAgent,
-            },
+            headers: {'Cookie': cookie, 'User-Agent': UCConstants.userAgent},
           ),
         );
         final json = _decode(response);
         if (((json['status'] as num?)?.toInt() ?? 0) == 200) {
           final data = json['data'];
           if (data is Map<String, dynamic>) {
-            final finished = ((data['finished_at'] as num?)?.toInt() ?? 0) > 0 ||
+            final finished =
+                ((data['finished_at'] as num?)?.toInt() ?? 0) > 0 ||
                 ((data['status'] as num?)?.toInt() ?? 0) == 2;
             if (finished) {
               final shareId = '${data['share_id'] ?? ''}';
@@ -540,11 +578,9 @@ class UCApi {
     required String shareId,
     required String cookie,
   }) async {
-    final data = await _postJson(
-      UCConstants.shareInfoUrl,
-      {'share_id': shareId},
-      cookie: cookie,
-    );
+    final data = await _postJson(UCConstants.shareInfoUrl, {
+      'share_id': shareId,
+    }, cookie: cookie);
     return ShareInfo(
       shareUrl: '${data['share_url'] ?? ''}',
       passcode: '${data['passcode'] ?? ''}',
@@ -553,7 +589,6 @@ class UCApi {
       expiredType: (data['expired_type'] as num?)?.toInt() ?? 0,
     );
   }
-
 
   /// 刷新会话 Cookie（`__puus` 约 3 小时过期）：剥离后请求 /config，服务端重下发。
   Future<String?> refreshSession({required String cookie}) async {
@@ -665,10 +700,7 @@ class UCApi {
     final code = (json['code'] as num?)?.toInt() ?? 0;
     if (status != 200 && code != 0) {
       final message = '${json['message'] ?? ''}'.trim();
-      throw QuarkApiException(
-        message.isEmpty ? '获取下载直链失败' : message,
-        code,
-      );
+      throw QuarkApiException(message.isEmpty ? '获取下载直链失败' : message, code);
     }
     return _linkFromJson(json, fid);
   }
@@ -714,4 +746,17 @@ class UCApi {
     }
     return null;
   }
+}
+
+/// UC 转码播放地址。
+class UcPlayLink {
+  const UcPlayLink({
+    required this.url,
+    required this.resolution,
+    required this.isHls,
+  });
+
+  final String url;
+  final String resolution;
+  final bool isHls;
 }

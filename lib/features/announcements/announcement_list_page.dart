@@ -102,11 +102,6 @@ class _AnnouncementListPageState extends State<AnnouncementListPage> {
               );
             },
           ),
-          IconButton(
-            tooltip: '刷新',
-            onPressed: () => unawaited(controller.refresh()),
-            icon: const Icon(Icons.refresh),
-          ),
         ],
       ),
       body: AnimatedBuilder(
