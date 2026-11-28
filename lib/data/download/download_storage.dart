@@ -10,6 +10,8 @@ import 'package:flutter/services.dart';
 
 import 'download_models.dart';
 
+enum ApkInstallResult { opened, permissionRequired, failed }
+
 class DownloadStorage {
   const DownloadStorage();
 
@@ -68,5 +70,22 @@ class DownloadStorage {
       'path': path,
       'mimeType': mimeType,
     });
+  }
+
+  Future<ApkInstallResult> installApk({
+    String uri = '',
+    String path = '',
+    String fileName = '',
+  }) async {
+    final result = await _channel.invokeMethod<String>('installApk', {
+      'uri': uri,
+      'path': path,
+      'fileName': fileName,
+    });
+    return switch (result) {
+      'ok' => ApkInstallResult.opened,
+      'permission_required' => ApkInstallResult.permissionRequired,
+      _ => ApkInstallResult.failed,
+    };
   }
 }

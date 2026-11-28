@@ -120,7 +120,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('下载引擎'), findsNothing);
-    expect(find.text('下载设置'), findsOneWidget);
+    expect(find.text('其他下载设置'), findsOneWidget);
     expect(find.text('下载目录'), findsOneWidget);
 
     await tester.tap(find.text('下载线程'));

@@ -277,6 +277,29 @@ class DownloadController extends ChangeNotifier {
     await storage.open(uri: row.saveUri, mimeType: row.mimeType);
   }
 
+  Future<ApkInstallResult> installApk(int id) async {
+    final row = await repository.byId(id);
+    if (row == null) return ApkInstallResult.failed;
+    return storage.installApk(
+      uri: row.saveUri,
+      path: p.join(row.workDir, row.fileName),
+      fileName: row.fileName,
+    );
+  }
+
+  Future<GopeedRuntimeStatus> engineStatus() async {
+    if (!_engineReady) {
+      return _engineError == null
+          ? const GopeedRuntimeStatus.stopped()
+          : GopeedRuntimeStatus.stopped(error: _engineError);
+    }
+    try {
+      return await gopeed.runtimeStatus();
+    } catch (error) {
+      return GopeedRuntimeStatus.stopped(error: '$error');
+    }
+  }
+
   Future<void> _run(DownloadTaskRow initial) async {
     if (_disposed || _active.containsKey(initial.id)) return;
     final row = await repository.byId(initial.id);

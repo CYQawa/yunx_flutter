@@ -15,6 +15,43 @@ class GopeedException implements Exception {
   String toString() => message;
 }
 
+class GopeedRuntimeStatus {
+  const GopeedRuntimeStatus({
+    required this.started,
+    this.port,
+    this.maxRunning = 0,
+    this.total = 0,
+    this.running = 0,
+    this.waiting = 0,
+    this.paused = 0,
+    this.completed = 0,
+    this.failed = 0,
+    this.error,
+  });
+
+  const GopeedRuntimeStatus.stopped({this.error})
+    : started = false,
+      port = null,
+      maxRunning = 0,
+      total = 0,
+      running = 0,
+      waiting = 0,
+      paused = 0,
+      completed = 0,
+      failed = 0;
+
+  final bool started;
+  final int? port;
+  final int maxRunning;
+  final int total;
+  final int running;
+  final int waiting;
+  final int paused;
+  final int completed;
+  final int failed;
+  final String? error;
+}
+
 class GopeedTaskStatus {
   const GopeedTaskStatus({
     required this.status,
@@ -241,6 +278,47 @@ class GopeedEngine {
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
+  }
+
+  /// 设置页诊断信息：只暴露本机端口和任务计数，不暴露 API Token。
+  Future<GopeedRuntimeStatus> runtimeStatus() async {
+    if (!_started || _port == null) return const GopeedRuntimeStatus.stopped();
+    var maxRunning = 0;
+    try {
+      final config = await _config();
+      maxRunning = _asInt(config['maxRunning']);
+    } catch (_) {}
+    final all = await tasks();
+    var running = 0;
+    var waiting = 0;
+    var paused = 0;
+    var completed = 0;
+    var failed = 0;
+    for (final task in all) {
+      switch ('${task['status'] ?? ''}') {
+        case 'running':
+          running++;
+        case 'wait' || 'ready':
+          waiting++;
+        case 'pause':
+          paused++;
+        case 'done':
+          completed++;
+        case 'error':
+          failed++;
+      }
+    }
+    return GopeedRuntimeStatus(
+      started: true,
+      port: _port,
+      maxRunning: maxRunning,
+      total: all.length,
+      running: running,
+      waiting: waiting,
+      paused: paused,
+      completed: completed,
+      failed: failed,
+    );
   }
 
   Future<void> _put(String path) async {

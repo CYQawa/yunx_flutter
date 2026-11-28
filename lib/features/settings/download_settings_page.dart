@@ -11,12 +11,11 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/app_shapes.dart';
-import '../../data/download/download_storage.dart';
+import '../../data/download/gopeed_engine.dart';
 import '../../data/settings/app_settings.dart';
 import '../../data/system/permissions_client.dart';
 import '../../features/download/download_controller.dart';
 import '../../ui/snackbar.dart';
-import 'download_threads_page.dart';
 
 /// 下载引擎运行设置：并发任务、通知栏与后台保活。
 class DownloadSettingsPage extends StatefulWidget {
@@ -55,7 +54,7 @@ class _DownloadSettingsPageState extends State<DownloadSettingsPage> {
     final settings = AppSettingsScope.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('下载设置'),
+        title: const Text('其他下载设置'),
         leading: BackButton(
           onPressed: widget.onClose ?? () => Navigator.maybePop(context),
         ),
@@ -74,17 +73,6 @@ class _DownloadSettingsPageState extends State<DownloadSettingsPage> {
                   subtitle: '超出的任务由引擎排队，已完成的任务会自动补位',
                   value: '${settings.maxConcurrentDownloads} 个',
                   onTap: () => _chooseMaxConcurrent(settings),
-                ),
-                _ValueRow(
-                  icon: Icons.grain,
-                  title: '下载线程',
-                  subtitle: '按平台设置并发分片数',
-                  value: '${settings.downloadThreads} 线程',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const DownloadThreadsPage(),
-                    ),
-                  ),
                 ),
               ],
             ),
@@ -126,17 +114,15 @@ class _DownloadSettingsPageState extends State<DownloadSettingsPage> {
               ],
             ),
             const SizedBox(height: 20),
-            const _SectionLabel('保存位置'),
+            const _SectionLabel('引擎与诊断'),
             _SettingsCard(
               children: [
                 _ValueRow(
-                  icon: Icons.folder_outlined,
-                  title: '下载目录',
-                  subtitle: settings.hasCustomDownloadDirectory
-                      ? '下载完成后保存到自定义文件夹'
-                      : '文件保存到系统 Download 目录',
-                  value: settings.downloadDirectoryName,
-                  onTap: () => _pickDirectory(settings),
+                  icon: Icons.monitor_heart_outlined,
+                  title: '查看引擎状态',
+                  subtitle: 'Gopeed 内核端口、并发上限与任务队列',
+                  value: '查看',
+                  onTap: _showEngineStatus,
                 ),
               ],
             ),
@@ -150,6 +136,61 @@ class _DownloadSettingsPageState extends State<DownloadSettingsPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Future<void> _showEngineStatus() async {
+    final controller = DownloadScope.maybeOf(context);
+    GopeedRuntimeStatus status;
+    if (controller == null) {
+      status = const GopeedRuntimeStatus.stopped();
+    } else {
+      status = await controller.engineStatus();
+    }
+    if (!mounted) return;
+    final scheme = Theme.of(context).colorScheme;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('引擎状态'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _StatusLine('内核', 'Gopeed'),
+            _StatusLine(
+              '状态',
+              status.error != null
+                  ? '异常：${status.error}'
+                  : status.started
+                  ? '运行中'
+                  : '未启动',
+              color: status.error != null
+                  ? scheme.error
+                  : status.started
+                  ? scheme.primary
+                  : null,
+            ),
+            if (status.started) ...[
+              _StatusLine('API 端口', '${status.port ?? '-'}'),
+              _StatusLine('并发上限', '${status.maxRunning} 个任务'),
+              const Divider(height: 20),
+              _StatusLine('任务总数', '${status.total}'),
+              _StatusLine(
+                '运行 / 等待 / 暂停',
+                '${status.running} / ${status.waiting} / ${status.paused}',
+              ),
+              _StatusLine('完成 / 失败', '${status.completed} / ${status.failed}'),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('关闭'),
+          ),
+        ],
       ),
     );
   }
@@ -194,68 +235,40 @@ class _DownloadSettingsPageState extends State<DownloadSettingsPage> {
     if (!mounted) return;
     showYunxSnackBar(context, '已设置为 $selected 个并发任务');
   }
+}
 
-  Future<void> _pickDirectory(AppSettings settings) async {
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(24, 4, 24, 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text('下载目录'),
-              ),
+class _StatusLine extends StatelessWidget {
+  const _StatusLine(this.label, this.value, {this.color});
+
+  final String label;
+  final String value;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 116,
+          child: Text(
+            label,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
-            ListTile(
-              leading: const Icon(Icons.download_outlined),
-              title: const Text('系统下载目录'),
-              subtitle: const Text('保存到系统 Download 文件夹'),
-              trailing: !settings.hasCustomDownloadDirectory
-                  ? Icon(
-                      Icons.check,
-                      color: Theme.of(context).colorScheme.primary,
-                    )
-                  : null,
-              onTap: () => Navigator.of(context).pop('system'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.create_new_folder_outlined),
-              title: const Text('选择文件夹'),
-              subtitle: Text(
-                settings.hasCustomDownloadDirectory
-                    ? '当前：${settings.downloadDirectoryName}'
-                    : '使用系统文件选择器指定保存位置',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).pop('pick'),
-            ),
-            const SizedBox(height: 12),
-          ],
+          ),
         ),
-      ),
-    );
-    if (action == null) return;
-    if (action == 'system') {
-      await settings.clearDownloadDirectory();
-      if (mounted) showYunxSnackBar(context, '已恢复系统下载目录');
-      return;
-    }
-    try {
-      final directory = await const DownloadStorage().pickDirectory();
-      if (directory == null) return;
-      await settings.setDownloadDirectory(directory.uri, directory.name);
-      if (mounted) {
-        showYunxSnackBar(context, '下载目录已更新为 ${directory.name}');
-      }
-    } catch (error) {
-      if (mounted) showYunxSnackBar(context, '选择下载目录失败：$error');
-    }
-  }
+        Expanded(
+          child: Text(
+            value,
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(color: color),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _SectionLabel extends StatelessWidget {

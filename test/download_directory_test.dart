@@ -54,6 +54,9 @@ void main() {
           if (call.method == 'pickDirectory') {
             return {'uri': 'content://tree/two', 'name': '自定义目录'};
           }
+          if (call.method == 'installApk') {
+            return 'permission_required';
+          }
           return {'uri': 'content://downloads/1', 'fileName': '文件.bin'};
         });
     addTearDown(
@@ -75,5 +78,12 @@ void main() {
     expect(directory?.uri, 'content://tree/two');
     expect(directory?.name, '自定义目录');
     expect(calls.last.method, 'pickDirectory');
+
+    final install = await storage.installApk(
+      uri: 'content://downloads/1',
+      fileName: '更新.apk',
+    );
+    expect(install, ApkInstallResult.permissionRequired);
+    expect(calls.last.method, 'installApk');
   });
 }

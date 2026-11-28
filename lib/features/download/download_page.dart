@@ -15,6 +15,7 @@ import '../../app/navigation/main_tab.dart';
 import '../../app/theme/app_shapes.dart';
 import '../../data/db/app_database.dart';
 import '../../data/download/download_models.dart';
+import '../../data/download/download_storage.dart';
 import '../../ui/download_live_stats.dart';
 import '../../ui/format.dart';
 import '../../ui/snackbar.dart';
@@ -234,6 +235,19 @@ class _TaskCard extends StatelessWidget {
       ? '打开'
       : '继续';
 
+  Future<void> _installApk(BuildContext context) async {
+    final result = await controller.installApk(task.id);
+    if (!context.mounted) return;
+    switch (result) {
+      case ApkInstallResult.permissionRequired:
+        showYunxSnackBar(context, '请先允许安装未知来源应用');
+      case ApkInstallResult.failed:
+        showYunxSnackBar(context, '无法打开安装器');
+      case ApkInstallResult.opened:
+        break;
+    }
+  }
+
   void _onAction(BuildContext context) {
     if (_isRunning) {
       unawaited(controller.pause(task.id));
@@ -319,6 +333,12 @@ class _TaskCard extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (_isDone && task.fileName.toLowerCase().endsWith('.apk'))
+                      IconButton(
+                        onPressed: () => _installApk(context),
+                        icon: Icon(Icons.system_update, color: scheme.primary),
+                        tooltip: '安装',
+                      ),
                     IconButton(
                       onPressed: () => _onAction(context),
                       icon: Icon(

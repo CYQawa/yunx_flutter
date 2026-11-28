@@ -293,6 +293,18 @@ class MainActivity : FlutterActivity() {
                             result.error("open_failed", e.message, null)
                         }
                     }
+                    "installApk" -> {
+                        try {
+                            result.success(
+                                installDownloadedApk(
+                                    call.argument<String>("uri") ?: "",
+                                    call.argument<String>("path") ?: "",
+                                ),
+                            )
+                        } catch (e: Exception) {
+                            result.error("install_failed", e.message, null)
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -475,6 +487,45 @@ class MainActivity : FlutterActivity() {
         val dot = name.lastIndexOf('.')
         return if (dot <= 0) "$name ($index)" else
             name.substring(0, dot) + " ($index)" + name.substring(dot)
+    }
+
+
+    /** 安装已下载 APK，处理 Android 8+ 的未知来源安装权限。 */
+    private fun installDownloadedApk(uriString: String, path: String): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName"),
+                    ),
+                )
+            } catch (_: Exception) {
+                return "failed"
+            }
+            return "permission_required"
+        }
+        val uri = when {
+            uriString.startsWith("content://") -> Uri.parse(uriString)
+            path.isNotBlank() -> FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                File(path),
+            )
+            else -> return "failed"
+        }
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        return try {
+            startActivity(Intent.createChooser(intent, "安装应用"))
+            "ok"
+        } catch (_: ActivityNotFoundException) {
+            "failed"
+        }
     }
 
     private fun saveDownloadFile(

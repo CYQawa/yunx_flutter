@@ -61,12 +61,6 @@ class _SettingsPageState extends State<SettingsPage> {
     final groups = <_Group>[
       _Group('下载', [
         _Item(
-          icon: Icons.tune,
-          title: '下载设置',
-          subtitle: '并发任务、通知与后台下载',
-          openPage: (context, close) => DownloadSettingsPage(onClose: close),
-        ),
-        _Item(
           icon: Icons.grain,
           title: '下载线程',
           subtitle: '按平台设置并发分片数',
@@ -81,6 +75,12 @@ class _SettingsPageState extends State<SettingsPage> {
               : '文件保存到系统 Download 目录',
           value: settings?.downloadDirectoryName ?? 'Download',
           onTap: _pickDownloadDirectory,
+        ),
+        _Item(
+          icon: Icons.tune,
+          title: '其他下载设置',
+          subtitle: '并发任务、通知与后台下载',
+          openPage: (context, close) => DownloadSettingsPage(onClose: close),
         ),
       ]),
       _Group('外观', [
