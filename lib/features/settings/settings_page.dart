@@ -28,6 +28,7 @@ import '../../ui/snackbar.dart';
 import '../../ui/transitions/yunx_open_container.dart';
 import 'about_page.dart';
 import 'auth_backup_dialogs.dart';
+import 'download_settings_page.dart';
 import 'download_threads_page.dart';
 import 'log_page.dart';
 import 'theme_page.dart';
@@ -59,6 +60,12 @@ class _SettingsPageState extends State<SettingsPage> {
     final thumbnails = settings?.cloudThumbnails ?? true;
     final groups = <_Group>[
       _Group('下载', [
+        _Item(
+          icon: Icons.tune,
+          title: '下载设置',
+          subtitle: '并发任务、通知与后台下载',
+          openPage: (context, close) => DownloadSettingsPage(onClose: close),
+        ),
         _Item(
           icon: Icons.grain,
           title: '下载线程',

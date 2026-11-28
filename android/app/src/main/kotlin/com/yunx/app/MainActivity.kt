@@ -8,6 +8,8 @@ import android.content.pm.PackageManager
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
+import com.yunx.app.crash.CrashActivity
+import com.yunx.app.crash.CrashReport
 import com.yunx.libgopeed.Libgopeed
 import android.net.Uri
 import android.os.Build
@@ -16,6 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Environment
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import android.util.Base64
 import android.util.Log
@@ -741,23 +744,32 @@ class MainActivity : FlutterActivity() {
 
 
     /**
-     * 捕获 Java/Kotlin 线程未捕获异常，写入 files/logs/native_crash.log。
+     * 捕获 Java/Kotlin 线程未捕获异常：先落盘完整报告，再交给 :crash 进程展示。
      * NDK 的 SIGSEGV 不在 JVM handler 范围内，日志页仍会显示最后一条 Flutter 日志。
      */
     private fun installCrashLogger() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            var launched = false
             try {
-                val dir = File(filesDir, "logs")
-                dir.mkdirs()
-                File(dir, "native_crash.log").appendText(
-                    "[${java.util.Date()}] ${thread.name}\n" +
-                        Log.getStackTraceString(error) + "\n",
-                )
+                val report = CrashReport.write(applicationContext, thread, error)
+                val intent = Intent(this, CrashActivity::class.java).apply {
+                    putExtra(CrashReport.EXTRA_PATH, report.absolutePath)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                }
+                startActivity(intent)
+                launched = true
             } catch (_: Throwable) {
-                // 崩溃日志失败不能遮住原始崩溃
+                // 崩溃页启动失败不能遮住原始崩溃
             }
-            previous?.uncaughtException(thread, error)
+            if (launched) {
+                // CrashActivity 运行在独立 :crash 进程，留出启动时间后结束当前进程。
+                Handler(Looper.getMainLooper()).postDelayed({
+                    Process.killProcess(Process.myPid())
+                }, 700)
+            } else {
+                previous?.uncaughtException(thread, error)
+            }
         }
     }
 

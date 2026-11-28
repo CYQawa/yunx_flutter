@@ -97,6 +97,15 @@ class DownloadController extends ChangeNotifier {
       try {
         await gopeed.start();
         _engineReady = true;
+        try {
+          await gopeed.applyRuntimeConfig(
+            maxRunning:
+                settings?.maxConcurrentDownloads ??
+                AppSettings.defaultMaxConcurrentDownloads,
+          );
+        } catch (_) {
+          // 配置下发失败不阻断下载；下一次 applyDownloadSettings 会重试。
+        }
       } catch (error) {
         _engineError = '$error';
         rethrow;
@@ -111,6 +120,26 @@ class DownloadController extends ChangeNotifier {
   }
 
   Future<void> reload() => _reloadTasks();
+
+  /// 设置页修改下载选项后立即应用（并发上限、后台保活）。
+  Future<void> applyDownloadSettings() async {
+    if (settings?.keepDownloadWhenLocked == false) {
+      try {
+        await foreground.stop();
+      } catch (_) {}
+    } else if (_active.isNotEmpty) {
+      await _safeForegroundStart();
+    }
+    if (!_engineReady) return;
+    try {
+      await gopeed.applyMaxRunning(
+        settings?.maxConcurrentDownloads ??
+            AppSettings.defaultMaxConcurrentDownloads,
+      );
+    } catch (_) {
+      // 设置已持久化；引擎下次启动时会再次下发。
+    }
+  }
 
   Future<void> _reloadTasks() async {
     final rows = await repository.all();
@@ -254,24 +283,21 @@ class DownloadController extends ChangeNotifier {
     if (row == null) return;
     final active = _GopeedActive();
     _active[row.id] = active;
-    await repository.updateStatus(row.id, DownloadStatus.downloading);
+    final chunks = _chunksFor(row.platform);
+    _stats[row.id] = DownloadStats(
+      phase: DownloadPhase.probing,
+      downloadedBytes: row.downloadedSize,
+      totalBytes: row.totalSize,
+      connections: chunks,
+    );
+    await repository.updateStatus(row.id, DownloadStatus.queued);
     await _reloadTasks();
     await _safeForegroundStart();
     _ensureTicker();
-    final chunks = _chunksFor(row.platform);
+    _notify();
     var startedAt = DateTime.now();
     try {
       await _ensureEngine();
-      final existing = await gopeed.tasks();
-      for (final task in existing) {
-        final id = '${task['id'] ?? ''}';
-        if (id.isEmpty || id == row.engineTaskId) continue;
-        final status = '${(task['status'] as Object?) ?? ''}';
-        if (status == 'done' || status == 'error') continue;
-        try {
-          await gopeed.pause(id);
-        } catch (_) {}
-      }
       var taskId = row.engineTaskId;
       if (taskId.isEmpty) {
         taskId = await gopeed.createTask(
@@ -302,6 +328,7 @@ class DownloadController extends ChangeNotifier {
       }
       active.taskId = taskId;
       var lastPersist = DateTime.now();
+      var lastDbStatus = DownloadStatus.queued;
       while (!_disposed && !active.cancelled && !active.paused) {
         final status = await gopeed.taskStatus(taskId);
         final total = status.total > 0 ? status.total : row.totalSize;
@@ -309,16 +336,25 @@ class DownloadController extends ChangeNotifier {
         final now = DateTime.now();
         final speed = status.speed.toDouble();
         final remaining = total > downloaded ? total - downloaded : 0;
+        final waiting = status.isWaiting;
+        final nextDbStatus = waiting
+            ? DownloadStatus.queued
+            : DownloadStatus.downloading;
         _stats[row.id] = DownloadStats(
-          bytesPerSecond: speed <= 0 ? 0 : speed,
-          eta: speed > 1
+          bytesPerSecond: waiting || speed <= 0 ? 0 : speed,
+          eta: !waiting && speed > 1
               ? Duration(seconds: (remaining / speed).round())
               : null,
           connections: chunks,
-          phase: DownloadPhase.downloading,
+          phase: waiting ? DownloadPhase.probing : DownloadPhase.downloading,
           downloadedBytes: downloaded,
           totalBytes: total,
         );
+        if (nextDbStatus != lastDbStatus) {
+          lastDbStatus = nextDbStatus;
+          await repository.updateStatus(row.id, nextDbStatus);
+          await _reloadTasks();
+        }
         _notify();
         if (now.difference(lastPersist) >= const Duration(seconds: 1)) {
           lastPersist = now;
@@ -512,13 +548,18 @@ class DownloadController extends ChangeNotifier {
         title: row.fileName,
         progress: progress.clamp(0, 100),
         text: total > 0
-            ? '${_formatSpeed(speed)} · $progress%'
-            : _formatSpeed(speed),
+            ? (settings?.notificationShowSpeed == false
+                  ? '$progress%'
+                  : '${_formatSpeed(speed)} · $progress%')
+            : (settings?.notificationShowSpeed == false
+                  ? ''
+                  : _formatSpeed(speed)),
       );
     } catch (_) {}
   }
 
   Future<void> _safeForegroundStart() async {
+    if (settings?.keepDownloadWhenLocked == false) return;
     try {
       await foreground.start();
     } catch (_) {}

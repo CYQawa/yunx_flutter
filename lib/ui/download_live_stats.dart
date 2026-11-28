@@ -14,11 +14,13 @@ class DownloadLiveStatsLine extends StatefulWidget {
     super.key,
     required this.text,
     required this.connecting,
+    this.retainLast = false,
     required this.color,
   });
 
   final String? text;
   final bool connecting;
+  final bool retainLast;
   final Color color;
 
   @override
@@ -43,9 +45,13 @@ class _DownloadLiveStatsLineState extends State<DownloadLiveStatsLine> {
 
   @override
   Widget build(BuildContext context) {
-    final text = widget.text ?? _lastText;
-    final show = widget.text != null || widget.connecting;
-    final display = text ?? '正在连接…';
+    final hasText = widget.text != null && widget.text!.isNotEmpty;
+    final text = hasText ? widget.text : _lastText;
+    final show =
+        hasText || widget.connecting || (widget.retainLast && text != null);
+    final display = hasText
+        ? widget.text!
+        : text ?? (widget.retainLast ? '已暂停' : '正在连接引擎…');
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(end: show ? 1 : 0),
       duration: const Duration(milliseconds: 220),

@@ -31,6 +31,7 @@ class GopeedTaskStatus {
   bool get isDone => status == 'done';
   bool get isRunning =>
       status == 'running' || status == 'ready' || status == 'wait';
+  bool get isWaiting => status == 'wait' || status == 'ready';
   bool get isPaused => status == 'pause';
   bool get isError => status == 'error';
 }
@@ -174,6 +175,62 @@ class GopeedEngine {
       '/tasks/$id',
       queryParameters: {'force': true},
     );
+  }
+
+  Future<Map<String, dynamic>> _config() async {
+    final response = await _dio.get<Map<String, dynamic>>('/config');
+    final data = _unwrap(response.data);
+    if (data is! Map) throw GopeedException('Gopeed 配置格式异常');
+    return Map<String, dynamic>.from(data);
+  }
+
+  /// 下发运行期配置：并发上限 + 关闭 BT 做种。
+  Future<void> applyRuntimeConfig({required int maxRunning}) async {
+    final data = await _config();
+    data['maxRunning'] = maxRunning.clamp(1, 8);
+    final protocols = Map<String, dynamic>.from(
+      (data['protocolConfig'] as Map?) ?? const {},
+    );
+    final bt = Map<String, dynamic>.from((protocols['bt'] as Map?) ?? const {});
+    bt['seedKeep'] = false;
+    bt['seedRatio'] = 0;
+    bt['seedTime'] = 1;
+    protocols['bt'] = bt;
+    data['protocolConfig'] = protocols;
+    await _dio.put<Map<String, dynamic>>('/config', data: data);
+  }
+
+  /// 设置页修改并发上限后立即生效。
+  /// 引擎只在任务结束时补位，因此这里按空位主动唤醒 wait 任务；
+  /// 调小时不打断正在下载的任务。
+  Future<int?> applyMaxRunning(int maxRunning) async {
+    if (!_started) return null;
+    final value = maxRunning.clamp(1, 8);
+    final data = await _config();
+    data['maxRunning'] = value;
+    await _dio.put<Map<String, dynamic>>('/config', data: data);
+
+    final all = await tasks();
+    var running = 0;
+    final waiting = <String>[];
+    for (final task in all) {
+      final status = '${task['status'] ?? ''}';
+      if (status == 'running') {
+        running++;
+      } else if (status == 'wait') {
+        final id = '${task['id'] ?? ''}';
+        if (id.isNotEmpty) waiting.add(id);
+      }
+    }
+    var free = value - running;
+    for (final id in waiting) {
+      if (free <= 0) break;
+      try {
+        await resume(id);
+      } catch (_) {}
+      free--;
+    }
+    return value;
   }
 
   Future<List<Map<String, dynamic>>> tasks() async {

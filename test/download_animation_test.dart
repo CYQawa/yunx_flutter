@@ -57,7 +57,7 @@ void main() {
     expect(align.widthFactor, 1);
   });
 
-  testWidgets('连接中且没有历史速度时显示正在连接', (tester) async {
+  testWidgets('连接中且没有历史速度时显示正在连接引擎', (tester) async {
     await tester.pumpWidget(
       _host(
         const DownloadLiveStatsLine(
@@ -67,7 +67,7 @@ void main() {
         ),
       ),
     );
-    expect(find.text('正在连接…'), findsOneWidget);
+    expect(find.text('正在连接引擎…'), findsOneWidget);
   });
 
   testWidgets('WavyProgress 数值变化有平滑过渡而不是瞬移', (tester) async {

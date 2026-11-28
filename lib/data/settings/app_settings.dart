@@ -45,6 +45,11 @@ class AppSettings extends ChangeNotifier {
     256,
     512,
   ];
+  static const maxConcurrentDownloadsKey = 'max_concurrent_downloads';
+  static const defaultMaxConcurrentDownloads = 3;
+  static const maxConcurrentDownloadOptions = <int>[1, 2, 3, 5, 8];
+  static const notificationShowSpeedKey = 'notification_show_speed';
+  static const keepDownloadWhenLockedKey = 'keep_download_when_locked';
   static const downloadDirectoryUriKey = 'download_directory_uri';
   static const downloadDirectoryNameKey = 'download_directory_name';
   static const driveOrderKey = 'drive_order';
@@ -60,6 +65,9 @@ class AppSettings extends ChangeNotifier {
   bool _fileNameMultiLine = false;
   int _appIconVariant = 0;
   bool _clipboardSuggestEnabled = true;
+  int _maxConcurrentDownloads = defaultMaxConcurrentDownloads;
+  bool _notificationShowSpeed = true;
+  bool _keepDownloadWhenLocked = true;
   int _downloadThreads = defaultDownloadThreads;
   final Map<String, int> _platformDownloadThreads = <String, int>{};
   String _downloadDirectoryUri = '';
@@ -77,6 +85,9 @@ class AppSettings extends ChangeNotifier {
   bool get fileNameMultiLine => _fileNameMultiLine;
   int get appIconVariant => _appIconVariant;
   bool get clipboardSuggestEnabled => _clipboardSuggestEnabled;
+  int get maxConcurrentDownloads => _maxConcurrentDownloads;
+  bool get notificationShowSpeed => _notificationShowSpeed;
+  bool get keepDownloadWhenLocked => _keepDownloadWhenLocked;
   int get downloadThreads => _downloadThreads;
   String get downloadDirectoryUri => _downloadDirectoryUri;
   String get downloadDirectoryName => _downloadDirectoryName;
@@ -106,6 +117,11 @@ class AppSettings extends ChangeNotifier {
       _fileNameMultiLine = values[fileNameMultiLineKey] == 'true';
       _appIconVariant = int.tryParse(values[appIconVariantKey] ?? '') ?? 0;
       _clipboardSuggestEnabled = values[clipboardSuggestEnabledKey] != 'false';
+      _maxConcurrentDownloads =
+          int.tryParse(values[maxConcurrentDownloadsKey] ?? '') ??
+          defaultMaxConcurrentDownloads;
+      _notificationShowSpeed = values[notificationShowSpeedKey] != 'false';
+      _keepDownloadWhenLocked = values[keepDownloadWhenLockedKey] != 'false';
       _downloadThreads = _parseThreads(values[downloadThreadsKey]);
       _downloadDirectoryUri = values[downloadDirectoryUriKey] ?? '';
       _driveOrder = (values[driveOrderKey] ?? '')
@@ -133,6 +149,9 @@ class AppSettings extends ChangeNotifier {
       if (_darkMode < 0 || _darkMode > 2) _darkMode = 0;
       if (_themeColorMode < 0 || _themeColorMode > 2) _themeColorMode = 0;
       if (_appIconVariant != 0 && _appIconVariant != 1) _appIconVariant = 0;
+      if (!maxConcurrentDownloadOptions.contains(_maxConcurrentDownloads)) {
+        _maxConcurrentDownloads = defaultMaxConcurrentDownloads;
+      }
     } catch (_) {
       // 设置读失败时保持默认值，不阻断启动
     }
@@ -160,6 +179,28 @@ class AppSettings extends ChangeNotifier {
     if (value < 1) return 1;
     if (value > maxDownloadThreads) return maxDownloadThreads;
     return value;
+  }
+
+  Future<void> setMaxConcurrentDownloads(int value) async {
+    final next = value.clamp(1, 8).toInt();
+    if (_maxConcurrentDownloads == next) return;
+    _maxConcurrentDownloads = next;
+    notifyListeners();
+    await _write(maxConcurrentDownloadsKey, '$next');
+  }
+
+  Future<void> setNotificationShowSpeed(bool value) async {
+    if (_notificationShowSpeed == value) return;
+    _notificationShowSpeed = value;
+    notifyListeners();
+    await _write(notificationShowSpeedKey, value ? 'true' : 'false');
+  }
+
+  Future<void> setKeepDownloadWhenLocked(bool value) async {
+    if (_keepDownloadWhenLocked == value) return;
+    _keepDownloadWhenLocked = value;
+    notifyListeners();
+    await _write(keepDownloadWhenLockedKey, value ? 'true' : 'false');
   }
 
   Future<void> setDownloadThreads(String? platform, int value) async {

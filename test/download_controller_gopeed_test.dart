@@ -85,6 +85,22 @@ class _RunningGopeed extends _FakeGopeed {
   }
 }
 
+class _ConfigGopeed extends _FakeGopeed {
+  int? runtimeMax;
+  int? appliedMax;
+
+  @override
+  Future<void> applyRuntimeConfig({required int maxRunning}) async {
+    runtimeMax = maxRunning;
+  }
+
+  @override
+  Future<int?> applyMaxRunning(int maxRunning) async {
+    appliedMax = maxRunning;
+    return maxRunning;
+  }
+}
+
 class _DeletingStorage extends DownloadStorage {
   String? lastTreeUri;
 
@@ -242,5 +258,40 @@ void main() {
       }
     }
     expect(storage.lastTreeUri, 'content://tree/downloads');
+  });
+
+  test('并发任务设置会下发到内核并可即时调整', () async {
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    final temp = await Directory.systemTemp.createTemp('yunx-max-running');
+    addTearDown(() => temp.delete(recursive: true));
+    final repository = DownloadRepository(db);
+    final settings = AppSettings(db);
+    await settings.load();
+    await settings.setDownloadThreads(null, 4);
+    final gopeed = _ConfigGopeed();
+    final controller = DownloadController(
+      repository: repository,
+      storage: _DeletingStorage(),
+      foreground: const _FakeForeground(),
+      gopeed: gopeed,
+      settings: settings,
+      downloadRoot: () async => temp,
+    );
+    addTearDown(controller.dispose);
+    await controller.start();
+
+    final row = await controller.enqueue(
+      const DownloadRequest(
+        url: 'https://example.com/d.bin',
+        fileName: 'd.bin',
+      ),
+    );
+    expect(row, isNotNull);
+    expect(gopeed.runtimeMax, AppSettings.defaultMaxConcurrentDownloads);
+
+    await settings.setMaxConcurrentDownloads(5);
+    await controller.applyDownloadSettings();
+    expect(gopeed.appliedMax, 5);
   });
 }

@@ -340,7 +340,11 @@ class _TaskCard extends StatelessWidget {
                           children: [
                             DownloadLiveStatsLine(
                               text: live,
-                              connecting: task.status == DownloadStatus.queued,
+                              connecting:
+                                  task.status == DownloadStatus.queued ||
+                                  (task.status == DownloadStatus.downloading &&
+                                      (stats?.bytesPerSecond ?? 0) <= 0),
+                              retainLast: task.status == DownloadStatus.paused,
                               color: scheme.primary,
                             ),
                             WavyProgress(
