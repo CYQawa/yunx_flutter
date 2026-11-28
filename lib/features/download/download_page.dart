@@ -236,7 +236,14 @@ class _TaskCard extends StatelessWidget {
       : '继续';
 
   Future<void> _installApk(BuildContext context) async {
-    final result = await controller.installApk(task.id);
+    ApkInstallResult result;
+    try {
+      result = await controller.installApk(task.id);
+    } catch (error) {
+      if (!context.mounted) return;
+      showYunxSnackBar(context, '无法打开安装器：$error');
+      return;
+    }
     if (!context.mounted) return;
     switch (result) {
       case ApkInstallResult.permissionRequired:
