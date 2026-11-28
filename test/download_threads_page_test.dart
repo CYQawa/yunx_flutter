@@ -19,6 +19,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    final cards = tester.widgetList<Card>(find.byType(Card));
+    expect(cards, isNotEmpty);
+    expect(cards.every((card) => card.elevation == 0), isTrue);
     expect(find.text('Gopeed'), findsNothing);
     expect(find.text('Download'), findsNothing);
     expect(find.text('通用'), findsOneWidget);

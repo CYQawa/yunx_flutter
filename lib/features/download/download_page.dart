@@ -15,6 +15,7 @@ import '../../app/navigation/main_tab.dart';
 import '../../app/theme/app_shapes.dart';
 import '../../data/db/app_database.dart';
 import '../../data/download/download_models.dart';
+import '../../ui/download_live_stats.dart';
 import '../../ui/format.dart';
 import '../../ui/snackbar.dart';
 import '../../ui/wavy_progress.dart';
@@ -272,129 +273,127 @@ class _TaskCard extends StatelessWidget {
           color: scheme.surfaceContainerLow,
           shape: RoundedRectangleBorder(borderRadius: shapes.large),
           child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainerHighest,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.insert_drive_file_outlined,
-                    size: 20,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        task.fileName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyLarge?.copyWith(
-                          fontWeight: FontWeight.w500,
-                        ),
+                Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHighest,
+                        shape: BoxShape.circle,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _statusLine,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: failed
-                              ? scheme.error
-                              : scheme.onSurfaceVariant,
-                        ),
+                      child: Icon(
+                        Icons.insert_drive_file_outlined,
+                        size: 20,
+                        color: scheme.onSurfaceVariant,
                       ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => _onAction(context),
-                  icon: Icon(
-                    _actionIcon,
-                    color: _isFailed ? scheme.error : scheme.primary,
-                  ),
-                  tooltip: _actionTooltip,
-                ),
-              ],
-            ),
-            if (!_isDone) ...[
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                child: live == null
-                    ? const SizedBox.shrink(key: ValueKey('no-live'))
-                    : Padding(
-                        key: const ValueKey('live'),
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Text(
-                          live,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: scheme.primary,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            task.fileName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
-                        ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _statusLine,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: failed
+                                  ? scheme.error
+                                  : scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ),
-              ),
-              WavyProgress(
-                value: _progress,
-                color: scheme.primary,
-                trackColor: scheme.surfaceContainerHighest,
-                waving: _isRunning,
-              ),
-              const SizedBox(height: 8),
-            ],
-            if (failed) ...[
-              Text(
-                task.error,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: scheme.error,
+                    ),
+                    IconButton(
+                      onPressed: () => _onAction(context),
+                      icon: Icon(
+                        _actionIcon,
+                        color: _isFailed ? scheme.error : scheme.primary,
+                      ),
+                      tooltip: _actionTooltip,
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 4),
-            ],
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _footer,
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 240),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: _isDone
+                      ? const SizedBox(width: double.infinity)
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            DownloadLiveStatsLine(
+                              text: live,
+                              connecting: task.status == DownloadStatus.queued,
+                              color: scheme.primary,
+                            ),
+                            WavyProgress(
+                              value: _progress,
+                              color: scheme.primary,
+                              trackColor: scheme.surfaceContainerHighest,
+                              waving: _isRunning,
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                        ),
+                ),
+                if (failed) ...[
+                  Text(
+                    task.error,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelSmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
+                      color: scheme.error,
                     ),
                   ),
-                ),
-                TextButton.icon(
-                  onPressed: () => _confirmDelete(context),
-                  icon: Icon(
-                    Icons.delete_outline,
-                    size: 14,
-                    color: scheme.error,
-                  ),
-                  label: Text('删除', style: TextStyle(color: scheme.error)),
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                  ),
+                  const SizedBox(height: 4),
+                ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _footer,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _confirmDelete(context),
+                      icon: Icon(
+                        Icons.delete_outline,
+                        size: 14,
+                        color: scheme.error,
+                      ),
+                      label: Text('删除', style: TextStyle(color: scheme.error)),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
-          ],
+          ),
         ),
       ),
-    ),
-  ),
     );
   }
 

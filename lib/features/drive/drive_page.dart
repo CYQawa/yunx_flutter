@@ -6,6 +6,8 @@
  * 详见项目根目录 LICENSE。
  */
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,6 +15,7 @@ import '../../app/navigation/app_top_bar.dart';
 import '../../app/navigation/main_tab.dart';
 import '../../app/theme/app_shapes.dart';
 import '../../data/auth/account_repository.dart';
+import '../../data/cloud/drive_provider.dart';
 import '../../data/cloud/drive_providers.dart';
 import '../../data/network/quark_models.dart';
 import '../../data/network/share_platform.dart';
@@ -56,6 +59,11 @@ class _DrivePageState extends State<DrivePage> {
 
   late Future<List<Account>> _accountsFuture = _repo.all();
 
+  final Map<String, QuotaInfo?> _quotaCache = {};
+  final Set<String> _quotaLoading = {};
+  String? _quotaAccountsSignature;
+  int _quotaGeneration = 0;
+
   @override
   void initState() {
     super.initState();
@@ -70,32 +78,169 @@ class _DrivePageState extends State<DrivePage> {
 
   void _reload() {
     if (!mounted) return;
-    setState(() => _accountsFuture = _repo.all());
+    setState(() {
+      _accountsFuture = _repo.all();
+      _quotaGeneration++;
+      _quotaCache.clear();
+      _quotaLoading.clear();
+      _quotaAccountsSignature = null;
+    });
+  }
+
+  static String _accountsSignature(List<Account> accounts) => accounts
+      .map((a) => '${a.id}:${a.updatedAt.millisecondsSinceEpoch}')
+      .join('|');
+
+  static String? _quotaKey(LoginSpec spec, List<Account> accounts) {
+    final list = accounts
+        .where((a) => a.platform == spec.platformId)
+        .toList(growable: false);
+    if (list.isEmpty) return null;
+    final primary = list.firstWhere(
+      (a) => a.isPrimary,
+      orElse: () => list.first,
+    );
+    return '${spec.platformId}|${primary.id}|'
+        '${primary.updatedAt.millisecondsSinceEpoch}';
+  }
+
+  List<LoginSpec> _visibleSpecs(
+    List<LoginSpec> specs,
+    List<Account> accounts,
+    AppSettings? settings,
+  ) {
+    final ordered = _orderSpecs(specs, settings);
+    final hide = settings?.hideUnloggedDrives ?? false;
+    if (!hide) return ordered;
+    return ordered
+        .where((spec) => _hasAccount(accounts, spec))
+        .toList(growable: false);
+  }
+
+  String _quotaSignature(List<Account> accounts, AppSettings? settings) {
+    final visible = [
+      ..._visibleSpecs(
+        loginSpecs,
+        accounts,
+        settings,
+      ).map((spec) => 'd:${spec.platformId}'),
+      ..._visibleSpecs(
+        videoLoginSpecs,
+        accounts,
+        settings,
+      ).map((spec) => 'v:${spec.platformId}'),
+    ];
+    return '${_accountsSignature(accounts)}#${visible.join(',')}';
+  }
+
+  void _scheduleQuotaLoad(List<Account> accounts, AppSettings? settings) {
+    final signature = _quotaSignature(accounts, settings);
+    if (signature == _quotaAccountsSignature) return;
+    _quotaAccountsSignature = signature;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_loadQuotas(accounts, settings));
+    });
+  }
+
+  Future<void> _loadQuotas(
+    List<Account> accounts,
+    AppSettings? settings, {
+    bool force = false,
+  }) async {
+    final specs = [
+      ..._visibleSpecs(loginSpecs, accounts, settings),
+      ..._visibleSpecs(videoLoginSpecs, accounts, settings),
+    ];
+    final generation = _quotaGeneration;
+    final futures = <Future<void>>[];
+    for (final spec in specs) {
+      final key = _quotaKey(spec, accounts);
+      if (key == null) continue;
+      if (!force && _quotaCache.containsKey(key)) continue;
+      if (!_quotaLoading.add(key)) continue;
+      futures.add(_fetchQuota(spec, accounts, key, generation));
+    }
+    if (futures.isEmpty) return;
+    if (mounted) setState(() {});
+    await Future.wait(futures);
+  }
+
+  Future<void> _fetchQuota(
+    LoginSpec spec,
+    List<Account> accounts,
+    String key,
+    int generation,
+  ) async {
+    QuotaInfo? quota;
+    DriveProvider? provider;
+    try {
+      final platform = SharePlatform.values
+          .where((p) => p.name == spec.platformId)
+          .firstOrNull;
+      final list = accounts
+          .where((a) => a.platform == spec.platformId)
+          .toList(growable: false);
+      if (platform == null || list.isEmpty) return;
+      final account = list.firstWhere(
+        (a) => a.isPrimary,
+        orElse: () => list.first,
+      );
+      provider = createDriveProvider(platform, repository: _repo);
+      if (provider == null) return;
+      quota = await provider.getQuota(account: account);
+    } catch (_) {
+      quota = null;
+    } finally {
+      provider?.dispose();
+      if (mounted && generation == _quotaGeneration) {
+        setState(() {
+          _quotaCache[key] = quota;
+          _quotaLoading.remove(key);
+        });
+      }
+    }
+  }
+
+  Future<void> _refresh() async {
+    final accounts = await _repo.all();
+    if (!mounted) return;
+    _quotaGeneration++;
+    _quotaCache.clear();
+    _quotaLoading.clear();
+    _quotaAccountsSignature = _quotaSignature(
+      accounts,
+      AppSettingsScope.maybeOf(context),
+    );
+    setState(() => _accountsFuture = Future.value(accounts));
+    await _loadQuotas(accounts, AppSettingsScope.maybeOf(context), force: true);
   }
 
   Future<void> _login(LoginSpec spec, {bool newAccount = false}) async {
     final page = switch (spec.kind) {
       LoginKind.pan123 => Pan123LoginPage(spec: spec),
       LoginKind.guangya => ApiLoginPage(
-          platformId: spec.platformId,
-          displayName: spec.displayName,
-        ),
+        platformId: spec.platformId,
+        displayName: spec.displayName,
+      ),
       LoginKind.ilanzou => ILanzouLoginPage(repository: _repo),
       LoginKind.lanzou => const LanzouLoginPage(),
       LoginKind.xunlei => XunleiApiLoginPage(repository: _repo),
-      LoginKind.web => spec.copy.manualOnly
-          ? ManualCookiePage(spec: spec)
-          : WebLoginPage(spec: spec),
+      LoginKind.web =>
+        spec.copy.manualOnly
+            ? ManualCookiePage(spec: spec)
+            : WebLoginPage(spec: spec),
     };
-    final result = await Navigator.of(context).push<LoginResult>(
-      MaterialPageRoute(builder: (_) => page),
-    );
+    final result = await Navigator.of(context)
+        .push<LoginResult>(MaterialPageRoute(builder: (_) => page));
     if (result == null) return;
     final existing = await _repo.byPlatform(spec.platformId);
     // 与原版一致：已有账号时新登录覆盖主账号那一行，只有点「添加账号」才落成新行
     final id = newAccount || existing.isEmpty
         ? '${spec.platformId}:${DateTime.now().millisecondsSinceEpoch}'
-        : existing.firstWhere((a) => a.isPrimary, orElse: () => existing.first).id;
+        : existing
+              .firstWhere((a) => a.isPrimary, orElse: () => existing.first)
+              .id;
     await _repo.upsert(
       id: id,
       platform: spec.platformId,
@@ -158,76 +303,28 @@ class _DrivePageState extends State<DrivePage> {
       builder: (context, snapshot) {
         final accounts = snapshot.data ?? const <Account>[];
         final settings = AppSettingsScope.maybeOf(context);
-        final drives = _orderSpecs(loginSpecs, settings);
-        final videos = _orderSpecs(videoLoginSpecs, settings);
-        final hide = settings?.hideUnloggedDrives ?? false;
-        final visibleDrives = hide
-            ? drives.where((spec) => _hasAccount(accounts, spec)).toList()
-            : drives;
-        final visibleVideos = hide
-            ? videos.where((spec) => _hasAccount(accounts, spec)).toList()
-            : videos;
-        return CustomScrollView(
-          slivers: [
-            buildTopBar(tab: MainTab.drive),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              sliver: SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SectionLabel('网盘账号'),
-                    Text(
-                      '登录后即可自动携带凭证解析与下载　长按卡片可拖动排序',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              sliver: SliverReorderableList(
-                itemCount: visibleDrives.length,
-                onReorderItem: (oldIndex, newIndex) {
-                  final reordered = [...visibleDrives];
-                  reordered.insert(newIndex, reordered.removeAt(oldIndex));
-                  _saveOrder(reordered, visibleVideos, settings);
-                },
-                itemBuilder: (context, index) {
-                  final spec = visibleDrives[index];
-                  return Padding(
-                    key: ValueKey(spec.platformId),
-                    padding: const EdgeInsets.only(bottom: _gap),
-                    child: ReorderableDelayedDragStartListener(
-                      index: index,
-                      child: _PlatformCard(
-                        spec: spec,
-                        repository: _repo,
-                        accounts: accounts
-                            .where((a) => a.platform == spec.platformId)
-                            .toList(),
-                        onLogin: () => _login(spec),
-                        onOpen: (items) => _openCloud(spec, items),
-                        onManage: () => _openAccounts(spec),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-            if (visibleVideos.isNotEmpty) ...[
+        final visibleDrives = _visibleSpecs(loginSpecs, accounts, settings);
+        final visibleVideos = _visibleSpecs(
+          videoLoginSpecs,
+          accounts,
+          settings,
+        );
+        _scheduleQuotaLoad(accounts, settings);
+        return RefreshIndicator(
+          onRefresh: _refresh,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              buildTopBar(tab: MainTab.drive),
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 sliver: SliverToBoxAdapter(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const SectionLabel('视频解析'),
+                      const SectionLabel('网盘账号'),
                       Text(
-                        '登录后可解析更高清晰度的视频链接',
+                        '登录后即可自动携带凭证解析与下载　长按卡片可拖动排序',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -239,14 +336,14 @@ class _DrivePageState extends State<DrivePage> {
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 sliver: SliverReorderableList(
-                  itemCount: visibleVideos.length,
+                  itemCount: visibleDrives.length,
                   onReorderItem: (oldIndex, newIndex) {
-                    final reordered = [...visibleVideos];
+                    final reordered = [...visibleDrives];
                     reordered.insert(newIndex, reordered.removeAt(oldIndex));
-                    _saveOrder(visibleDrives, reordered, settings);
+                    _saveOrder(reordered, visibleVideos, settings);
                   },
                   itemBuilder: (context, index) {
-                    final spec = visibleVideos[index];
+                    final spec = visibleDrives[index];
                     return Padding(
                       key: ValueKey(spec.platformId),
                       padding: const EdgeInsets.only(bottom: _gap),
@@ -254,10 +351,13 @@ class _DrivePageState extends State<DrivePage> {
                         index: index,
                         child: _PlatformCard(
                           spec: spec,
-                          repository: _repo,
                           accounts: accounts
                               .where((a) => a.platform == spec.platformId)
                               .toList(),
+                          quota: _quotaCache[_quotaKey(spec, accounts)],
+                          quotaLoading: _quotaLoading.contains(
+                            _quotaKey(spec, accounts),
+                          ),
                           onLogin: () => _login(spec),
                           onOpen: (items) => _openCloud(spec, items),
                           onManage: () => _openAccounts(spec),
@@ -267,16 +367,69 @@ class _DrivePageState extends State<DrivePage> {
                   },
                 ),
               ),
-            ],
-            if (visibleDrives.isEmpty && visibleVideos.isEmpty)
-              const SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(24, 48, 24, 48),
-                  child: Center(child: Text('未登录的网盘已隐藏')),
+              if (visibleVideos.isNotEmpty) ...[
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SectionLabel('视频解析'),
+                        Text(
+                          '登录后可解析更高清晰度的视频链接',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-            const SliverToBoxAdapter(child: SizedBox(height: 32)),
-          ],
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  sliver: SliverReorderableList(
+                    itemCount: visibleVideos.length,
+                    onReorderItem: (oldIndex, newIndex) {
+                      final reordered = [...visibleVideos];
+                      reordered.insert(newIndex, reordered.removeAt(oldIndex));
+                      _saveOrder(visibleDrives, reordered, settings);
+                    },
+                    itemBuilder: (context, index) {
+                      final spec = visibleVideos[index];
+                      return Padding(
+                        key: ValueKey(spec.platformId),
+                        padding: const EdgeInsets.only(bottom: _gap),
+                        child: ReorderableDelayedDragStartListener(
+                          index: index,
+                          child: _PlatformCard(
+                            spec: spec,
+                            accounts: accounts
+                                .where((a) => a.platform == spec.platformId)
+                                .toList(),
+                            quota: _quotaCache[_quotaKey(spec, accounts)],
+                            quotaLoading: _quotaLoading.contains(
+                              _quotaKey(spec, accounts),
+                            ),
+                            onLogin: () => _login(spec),
+                            onOpen: (items) => _openCloud(spec, items),
+                            onManage: () => _openAccounts(spec),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+              if (visibleDrives.isEmpty && visibleVideos.isEmpty)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(24, 48, 24, 48),
+                    child: Center(child: Text('未登录的网盘已隐藏')),
+                  ),
+                ),
+              const SliverToBoxAdapter(child: SizedBox(height: 32)),
+            ],
+          ),
         );
       },
     );
@@ -325,30 +478,24 @@ class _DrivePageState extends State<DrivePage> {
 }
 
 /// 平台卡：显示登录态、空间配额，点按登录或管理账号。
-class _PlatformCard extends StatefulWidget {
+class _PlatformCard extends StatelessWidget {
   const _PlatformCard({
     required this.spec,
-    required this.repository,
     required this.accounts,
+    required this.quota,
+    required this.quotaLoading,
     required this.onLogin,
     required this.onOpen,
     required this.onManage,
   });
 
   final LoginSpec spec;
-  final AccountRepository repository;
   final List<Account> accounts;
+  final QuotaInfo? quota;
+  final bool quotaLoading;
   final VoidCallback onLogin;
   final ValueChanged<List<Account>> onOpen;
   final VoidCallback onManage;
-
-  @override
-  State<_PlatformCard> createState() => _PlatformCardState();
-}
-
-class _PlatformCardState extends State<_PlatformCard> {
-  QuotaInfo? _quota;
-  bool _quotaLoading = false;
 
   static String _logoId(String platformId) {
     final index = platformId.indexOf(':');
@@ -356,61 +503,18 @@ class _PlatformCardState extends State<_PlatformCard> {
   }
 
   @override
-  void initState() {
-    super.initState();
-    _loadQuota();
-  }
-
-  @override
-  void didUpdateWidget(covariant _PlatformCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.accounts != widget.accounts) _loadQuota();
-  }
-
-  Future<void> _loadQuota() async {
-    if (widget.accounts.isEmpty) {
-      if (_quota != null) setState(() => _quota = null);
-      return;
-    }
-    final platform = SharePlatform.values
-        .where((p) => p.name == widget.spec.platformId)
-        .firstOrNull;
-    if (platform == null) return;
-    final account = widget.accounts.firstWhere(
-      (a) => a.isPrimary,
-      orElse: () => widget.accounts.first,
-    );
-    final provider = createDriveProvider(platform, repository: widget.repository);
-    if (provider == null) return;
-    if (mounted) setState(() => _quotaLoading = true);
-    QuotaInfo? quota;
-    try {
-      quota = await provider.getQuota(account: account);
-    } catch (_) {
-      quota = null;
-    } finally {
-      provider.dispose();
-    }
-    if (!mounted) return;
-    setState(() {
-      _quota = quota;
-      _quotaLoading = false;
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final loggedIn = widget.accounts.isNotEmpty;
-    final logo = platformLogo(_logoId(widget.spec.platformId));
-    final primary = loggedIn ? widget.accounts.first : null;
+    final loggedIn = accounts.isNotEmpty;
+    final quota = this.quota;
+    final logo = platformLogo(_logoId(spec.platformId));
+    final primary = loggedIn ? accounts.first : null;
     final status = !loggedIn
         ? '未登录'
-        : widget.accounts.length == 1
-            ? primary!.displayName
-            : '${primary!.displayName} 等 ${widget.accounts.length} 个账号';
-    final quota = _quota;
+        : accounts.length == 1
+        ? primary!.displayName
+        : '${primary!.displayName} 等 ${accounts.length} 个账号';
     final ratio = quota != null && quota.total > 0
         ? (quota.used / quota.total).clamp(0.0, 1.0)
         : 0.0;
@@ -419,12 +523,10 @@ class _PlatformCardState extends State<_PlatformCard> {
       elevation: 0,
       margin: EdgeInsets.zero,
       color: scheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppShapes.of(context).large,
-      ),
+      shape: RoundedRectangleBorder(borderRadius: AppShapes.of(context).large),
       child: InkWell(
         borderRadius: AppShapes.of(context).large,
-        onTap: loggedIn ? () => widget.onOpen(widget.accounts) : widget.onLogin,
+        onTap: loggedIn ? () => onOpen(accounts) : onLogin,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -454,7 +556,7 @@ class _PlatformCardState extends State<_PlatformCard> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            widget.spec.displayName,
+                            spec.displayName,
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.w500,
                             ),
@@ -473,7 +575,7 @@ class _PlatformCardState extends State<_PlatformCard> {
                     ),
                   ),
                   TextButton(
-                    onPressed: loggedIn ? widget.onManage : widget.onLogin,
+                    onPressed: loggedIn ? onManage : onLogin,
                     child: Text(loggedIn ? '管理' : '登录'),
                   ),
                 ],
@@ -483,12 +585,12 @@ class _PlatformCardState extends State<_PlatformCard> {
                 curve: Curves.easeOutCubic,
                 alignment: Alignment.topCenter,
                 child: quota == null
-                    ? (_quotaLoading
-                        ? const Padding(
-                            padding: EdgeInsets.only(top: 10),
-                            child: LinearProgressIndicator(minHeight: 2),
-                          )
-                        : const SizedBox.shrink())
+                    ? (quotaLoading
+                          ? const Padding(
+                              padding: EdgeInsets.only(top: 10),
+                              child: LinearProgressIndicator(minHeight: 2),
+                            )
+                          : const SizedBox.shrink())
                     : Padding(
                         padding: const EdgeInsets.only(top: 12),
                         child: Column(
@@ -519,8 +621,7 @@ class _PlatformCardState extends State<_PlatformCard> {
                               child: LinearProgressIndicator(
                                 value: ratio,
                                 minHeight: 5,
-                                backgroundColor:
-                                    scheme.surfaceContainerHighest,
+                                backgroundColor: scheme.surfaceContainerHighest,
                               ),
                             ),
                           ],

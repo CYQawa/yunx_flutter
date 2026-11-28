@@ -94,17 +94,7 @@ class _AnnouncementDetailPageState extends State<AnnouncementDetailPage> {
     final item = _detail ?? widget.summary;
     final gallery = _galleryOf(item);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('公告详情'),
-        actions: [
-          if (_detail != null)
-            IconButton(
-              tooltip: '刷新',
-              onPressed: () => unawaited(_load(refresh: true)),
-              icon: const Icon(Icons.refresh),
-            ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('公告详情')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [

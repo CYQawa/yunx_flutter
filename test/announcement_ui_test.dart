@@ -111,6 +111,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('公告详情'), findsOneWidget);
+    expect(find.byTooltip('刷新'), findsNothing);
     expect(find.textContaining('这是公告正文。', findRichText: true), findsOneWidget);
     expect(controller.isRead('a'), isTrue);
     expect(controller.unreadCount, 1);

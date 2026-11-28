@@ -31,22 +31,52 @@ class WavyProgress extends StatefulWidget {
   final double height;
 
   @override
-  State<WavyProgress> createState() => _WavyProgressState();
+  State<WavyProgress> createState() => WavyProgressState();
 }
 
-class _WavyProgressState extends State<WavyProgress>
-    with SingleTickerProviderStateMixin {
+class WavyProgressState extends State<WavyProgress>
+    with TickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1200),
   );
+  late final AnimationController _progressController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 400),
+  );
+  late double _fromValue = widget.value.clamp(0, 1).toDouble();
+  late double _toValue = _fromValue;
+  late double _displayValue = _fromValue;
+
+  double get animatedValue => _displayValue;
 
   bool _animationsDisabled = false;
 
   @override
   void initState() {
     super.initState();
+    _progressController.addListener(_onProgressTick);
     _syncAnimation();
+  }
+
+  void _onProgressTick() {
+    _displayValue =
+        _fromValue +
+        (_toValue - _fromValue) *
+            Curves.easeOutCubic.transform(_progressController.value);
+  }
+
+  void _animateProgressTo(double value) {
+    if (_animationsDisabled) {
+      _progressController.stop();
+      _displayValue = value;
+      _fromValue = value;
+      _toValue = value;
+      return;
+    }
+    _fromValue = _displayValue;
+    _toValue = value;
+    _progressController.forward(from: 0);
   }
 
   @override
@@ -55,17 +85,28 @@ class _WavyProgressState extends State<WavyProgress>
     // 系统开启「减弱动画」时不做循环动画
     _animationsDisabled =
         MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (_animationsDisabled) {
+      _progressController.stop();
+      _displayValue = widget.value.clamp(0, 1).toDouble();
+      _fromValue = _displayValue;
+      _toValue = _displayValue;
+    }
     _syncAnimation();
   }
 
   @override
   void didUpdateWidget(covariant WavyProgress oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final next = widget.value.clamp(0, 1).toDouble();
+    if (next != _toValue) {
+      _animateProgressTo(next);
+    }
     _syncAnimation();
   }
 
   void _syncAnimation() {
-    final shouldWave = widget.waving &&
+    final shouldWave =
+        widget.waving &&
         !_animationsDisabled &&
         widget.value > 0 &&
         widget.value < 1;
@@ -79,6 +120,7 @@ class _WavyProgressState extends State<WavyProgress>
   @override
   void dispose() {
     _controller.dispose();
+    _progressController.dispose();
     super.dispose();
   }
 
@@ -88,10 +130,10 @@ class _WavyProgressState extends State<WavyProgress>
       height: widget.height,
       width: double.infinity,
       child: AnimatedBuilder(
-        animation: _controller,
+        animation: Listenable.merge([_controller, _progressController]),
         builder: (context, _) => CustomPaint(
           painter: _WavyPainter(
-            value: widget.value.clamp(0, 1),
+            value: _displayValue,
             color: widget.color,
             trackColor: widget.trackColor,
             amplitude: widget.waving ? 2.5 : 0,
@@ -152,8 +194,10 @@ class _WavyPainter extends CustomPainter {
 
     final path = Path()..moveTo(0, centerY);
     for (var x = 0.0; x <= filled; x += 1) {
-      final y = centerY +
-          amplitude * math.sin(2 * math.pi * (x / _wavelength) - phase * 2 * math.pi);
+      final y =
+          centerY +
+          amplitude *
+              math.sin(2 * math.pi * (x / _wavelength) - phase * 2 * math.pi);
       path.lineTo(x, y);
     }
     canvas.drawPath(path, paint);
