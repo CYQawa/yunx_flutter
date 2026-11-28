@@ -12,12 +12,14 @@ import '../auth/account_repository.dart';
 import '../network/quark_api.dart';
 import '../network/quark_models.dart';
 import '../network/share_platform.dart';
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import 'drive_provider.dart';
 
 /// 夸克网盘：游客分享直链 + 登录态免转存取链（失败自动回退转存）+ 个人网盘。
 class QuarkDriveProvider extends DriveProvider {
   QuarkDriveProvider({QuarkApi? api, this.repository})
-      : _api = api ?? QuarkApi();
+    : _api = api ?? QuarkApi();
 
   final QuarkApi _api;
   final AccountRepository? repository;
@@ -46,6 +48,9 @@ class QuarkDriveProvider extends DriveProvider {
   @override
   bool get supportsShareSave => true;
 
+  @override
+  bool get supportsUpload => true;
+
   String _rawCookie(Account? account) {
     if (account == null) return '';
     return _cookies[account.id] ?? account.cookie ?? '';
@@ -56,8 +61,7 @@ class QuarkDriveProvider extends DriveProvider {
     final current = _rawCookie(account);
     if (account == null || current.isEmpty) return current;
     final last = _lastRefresh[account.id];
-    if (last != null &&
-        DateTime.now().difference(last) < _refreshInterval) {
+    if (last != null && DateTime.now().difference(last) < _refreshInterval) {
       return current;
     }
     final refreshed = await _api.refreshSession(cookie: current);
@@ -77,24 +81,19 @@ class QuarkDriveProvider extends DriveProvider {
     String? pwd,
     Account? account,
   }) async =>
-      _api.getShareToken(
-        shareId,
-        pwd,
-        cookie: await _cookieFor(account),
-      );
+      _api.getShareToken(shareId, pwd, cookie: await _cookieFor(account));
 
   @override
   Future<List<ShareFile>> listShareFiles({
     required ShareSession session,
     required String dirFid,
     Account? account,
-  }) async =>
-      _api.getShareFiles(
-        shareId: session.shareId,
-        stoken: session.stoken,
-        pdirFid: dirFid,
-        cookie: await _cookieFor(account),
-      );
+  }) async => _api.getShareFiles(
+    shareId: session.shareId,
+    stoken: session.stoken,
+    pdirFid: dirFid,
+    cookie: await _cookieFor(account),
+  );
 
   @override
   Future<DownloadLink> getShareDownloadLink({
@@ -184,44 +183,38 @@ class QuarkDriveProvider extends DriveProvider {
     required Account account,
     String dirFid = '0',
   }) async =>
-      _api.listCloudFiles(
-        cookie: await _cookieFor(account),
-        pdirFid: dirFid,
-      );
+      _api.listCloudFiles(cookie: await _cookieFor(account), pdirFid: dirFid);
 
   @override
   Future<DownloadLink> getCloudDownloadLink({
     required Account account,
     required ShareFile file,
-  }) async =>
-      _api.getCloudDownloadLink(
-        fid: file.fid,
-        cookie: await _cookieFor(account),
-      );
+  }) async => _api.getCloudDownloadLink(
+    fid: file.fid,
+    cookie: await _cookieFor(account),
+  );
 
   @override
   Future<void> createFolder({
     required Account account,
     required String parentFid,
     required String name,
-  }) async =>
-      _api.createFolder(
-        name: name,
-        parentFid: parentFid,
-        cookie: await _cookieFor(account),
-      );
+  }) async => _api.createFolder(
+    name: name,
+    parentFid: parentFid,
+    cookie: await _cookieFor(account),
+  );
 
   @override
   Future<void> renameFile({
     required Account account,
     required ShareFile file,
     required String newName,
-  }) async =>
-      _api.renameFile(
-        fid: file.fid,
-        newName: newName,
-        cookie: await _cookieFor(account),
-      );
+  }) async => _api.renameFile(
+    fid: file.fid,
+    newName: newName,
+    cookie: await _cookieFor(account),
+  );
 
   @override
   Future<void> moveFiles({
@@ -243,6 +236,22 @@ class QuarkDriveProvider extends DriveProvider {
   }) async {
     await _api.deleteFiles(
       fids: [for (final file in files) file.fid],
+      cookie: await _cookieFor(account),
+    );
+  }
+
+  @override
+  Future<void> uploadFile({
+    required Account account,
+    required String parentFid,
+    required List<String> parentPath,
+    required UploadSource source,
+    required UploadIo io,
+  }) async {
+    await _api.upload(
+      io: io,
+      source: source,
+      parentFid: parentFid,
       cookie: await _cookieFor(account),
     );
   }

@@ -7,9 +7,13 @@
  */
 
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:dio/dio.dart';
 
+import '../upload/upload_http.dart';
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import 'aes_ecb.dart';
 import 'quark_models.dart';
 import 'http_client.dart';
@@ -67,8 +71,14 @@ class ILanzouApi {
   static const String fileDeletePath = '$apiBase/proved/file/delete';
   static const String fileRedirectPath = '$apiBase/unproved/file/redirect';
   static const String shareApiBase = 'https://apix.ilanzou.com';
+  static const String uploadTokenPath = '$apiBase/proved/7n/getUpToken';
+  static const String uploadResultPath = '$apiBase/unproved/7n/results';
+  static const String qiniuUpload = 'https://upload.qiniup.com';
+  static const String qiniuBucket = 'wpanstore-lanzou';
+  static const int uploadPartSize = 8 * 1024 * 1024;
   static const String shareListPath = '$shareApiBase/unproved/share/list';
-  static const String shareRedirectPath = '$shareApiBase/unproved/file/redirect';
+  static const String shareRedirectPath =
+      '$shareApiBase/unproved/file/redirect';
   static const String fileTransferPath = '$apiBase/proved/file/transfer';
   static const String fileTransferNumPath = '$apiBase/proved/file/transfer/num';
   static const String rootFolderId = '0';
@@ -76,25 +86,24 @@ class ILanzouApi {
   static const String filePrefix = 'f:';
 
   static final RegExp _uuidPattern = RegExp(r'^[A-Za-z0-9_-]{8,128}$');
-  static final RegExp _tokenPattern =
-      RegExp(r'^[A-Za-z0-9._~+/=:!%&?\-]+$');
+  static final RegExp _tokenPattern = RegExp(r'^[A-Za-z0-9._~+/=:!%&?\-]+$');
 
   Map<String, String> _commonHeaders({bool json = false}) => {
-        'User-Agent': webUa,
-        'Origin': webSite,
-        'Referer': '$webSite/',
-        'Accept': 'application/json, text/plain, */*',
-        'Accept-Language': 'zh-CN,zh;q=0.9',
-        // 该站 CDN/WAF（ESA + acw_tc）会对浏览器式请求放行、对「裸」HTTP 客户端返回空列表
-        'sec-ch-ua':
-            '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
-        'sec-ch-ua-mobile': '?0',
-        'sec-ch-ua-platform': '"Windows"',
-        'sec-fetch-dest': 'empty',
-        'sec-fetch-mode': 'cors',
-        'sec-fetch-site': 'same-site',
-        if (json) 'Content-Type': 'application/json; charset=utf-8',
-      };
+    'User-Agent': webUa,
+    'Origin': webSite,
+    'Referer': '$webSite/',
+    'Accept': 'application/json, text/plain, */*',
+    'Accept-Language': 'zh-CN,zh;q=0.9',
+    // 该站 CDN/WAF（ESA + acw_tc）会对浏览器式请求放行、对「裸」HTTP 客户端返回空列表
+    'sec-ch-ua':
+        '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
+    'sec-ch-ua-mobile': '?0',
+    'sec-ch-ua-platform': '"Windows"',
+    'sec-fetch-dest': 'empty',
+    'sec-fetch-mode': 'cors',
+    'sec-fetch-site': 'same-site',
+    if (json) 'Content-Type': 'application/json; charset=utf-8',
+  };
 
   String _encodeToken(String value) {
     // Java URLEncoder 把 %3A 保留成 %3A，随后被替换回字面冒号
@@ -127,8 +136,10 @@ class ILanzouApi {
     return '$path?$query';
   }
 
-  String _timestamp() =>
-      AesEcb.encryptHex(DateTime.now().millisecondsSinceEpoch.toString(), aesKey);
+  String _timestamp() => AesEcb.encryptHex(
+    DateTime.now().millisecondsSinceEpoch.toString(),
+    aesKey,
+  );
 
   /// 获取设备标识：首次登录时生成，之后随账号一起持久化。
   Future<String> getUuid() async {
@@ -158,10 +169,10 @@ class ILanzouApi {
       throw const ILanzouException('蓝奏优享密码过长');
     }
     final url = _buildUrl(path: loginPath, uuid: uuid);
-    final json = await _execLogin(
-      url,
-      {'loginName': name, 'loginPwd': password},
-    );
+    final json = await _execLogin(url, {
+      'loginName': name,
+      'loginPwd': password,
+    });
     final data = json['data'];
     final token = data is Map ? _str(data['appToken']) : '';
     if (token.length < 16 || !_tokenPattern.hasMatch(token)) {
@@ -176,7 +187,11 @@ class ILanzouApi {
     String uuid,
   ) async {
     try {
-      final url = _buildUrl(path: accountMapPath, uuid: uuid, appToken: appToken);
+      final url = _buildUrl(
+        path: accountMapPath,
+        uuid: uuid,
+        appToken: appToken,
+      );
       final json = await _exec(url);
       final map = json['map'];
       if (map is! Map) return null;
@@ -201,6 +216,345 @@ class ILanzouApi {
     }
   }
 
+  /// 该接口的 fileSize 单位是 KiB，向上取整且最小 1。
+  static int uploadSizeKiB(int size) => max(1, (size + 1023) ~/ 1024);
+
+  /// 上传文件（对齐 Android `ILanzouApi.upload`）。
+  ///
+  /// 预请求登记 MD5 换七牛 upToken（`-1` 为秒传命中）；小文件走表单上传，
+  /// 大文件按 8 MiB 分段直传后合并；最后轮询结果拿 fileId。
+  /// 返回的 fileId 带 `f:` 前缀。
+  Future<String> upload({
+    required UploadIo io,
+    required UploadSource file,
+    required String folderId,
+    required String appToken,
+    required String uuid,
+  }) async {
+    io.progress(UploadPhase.preparing, 0);
+    final md5 = await io.digest('MD5');
+    final preUrl = _buildUrl(
+      path: uploadTokenPath,
+      uuid: uuid,
+      appToken: appToken,
+    );
+    final pre = _uploadJson(
+      await _uploadSendBytes(
+        io: io,
+        method: 'POST',
+        url: preUrl,
+        headers: _commonHeaders(json: true),
+        body: jsonEncode({
+          'fileId': '',
+          'fileName': file.name,
+          'fileSize': uploadSizeKiB(file.size),
+          'folderId': folderId.trim().isEmpty ? rootFolderId : folderId,
+          'md5': md5,
+          'type': 1,
+        }),
+      ),
+    );
+    final upToken = _str(pre['upToken']);
+    if (upToken.isEmpty) {
+      throw const UploadException('蓝奏优享未返回上传授权');
+    }
+    if (upToken == '-1') {
+      final map = pre['map'];
+      final id = map is Map ? _str(map['fileId']) : '';
+      if (id.isEmpty) {
+        throw const UploadException('蓝奏优享未确认秒传文件');
+      }
+      io.progress(UploadPhase.finishing, file.size);
+      return '$filePrefix$id';
+    }
+
+    final account = (await fetchAccountInfo(appToken, uuid))?.account ?? '';
+    if (account.trim().isEmpty) {
+      throw const UploadException('蓝奏优享未返回上传账号信息，请重新登录后再试');
+    }
+    final now = DateTime.now();
+    final key =
+        'disk/${now.year}/'
+        '${now.month.toString().padLeft(2, '0')}/'
+        '${now.day.toString().padLeft(2, '0')}/$account/'
+        '${now.millisecondsSinceEpoch}.rar';
+    const headers = <String, String>{
+      'User-Agent': webUa,
+      'Origin': webSite,
+      'Referer': '$webSite/',
+    };
+
+    String token;
+    if (file.size <= uploadPartSize) {
+      final boundary = UploadMultipart.boundary();
+      final fields = <String, String>{
+        'token': upToken,
+        'key': key,
+        'fname': file.name,
+      };
+      final formIo = _multipartIo(io);
+      final formFile = formIo.source;
+      final total = UploadMultipart.length(
+        boundary: boundary,
+        fields: fields,
+        file: formFile,
+        fileField: 'file',
+      );
+      final openLength = _multipartOpenLength(
+        boundary: boundary,
+        fields: fields,
+        file: formFile,
+        fileField: 'file',
+      );
+      final response = await const UploadHttp().send(
+        method: 'POST',
+        url: qiniuUpload,
+        headers: {
+          ...headers,
+          'Content-Type': 'multipart/form-data; boundary=$boundary',
+        },
+        body: UploadMultipart.stream(
+          boundary: boundary,
+          fields: fields,
+          io: formIo,
+          fileField: 'file',
+        ),
+        contentLength: total,
+        cancelToken: io.cancelToken,
+        onSent: (sent) => io.progress(
+          UploadPhase.uploading,
+          max(0, min(file.size, sent - openLength)),
+        ),
+      );
+      io.progress(UploadPhase.uploading, file.size);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw UploadException('文件上传失败（HTTP ${response.statusCode}）');
+      }
+      token = _str(_tryJson(response.text)?['token']);
+    } else {
+      final auth = <String, String>{
+        ...headers,
+        'Authorization': 'UpToken $upToken',
+      };
+      final objectKey = base64Url.encode(utf8.encode(key));
+      final base =
+          '$qiniuUpload/buckets/$qiniuBucket/objects/'
+          '$objectKey/uploads';
+      final init = await _uploadSendBytes(
+        io: io,
+        method: 'POST',
+        url: base,
+        headers: auth,
+        contentType: 'application/octet-stream',
+      );
+      if (init.statusCode < 200 || init.statusCode >= 300) {
+        throw const UploadException('蓝奏优享无法创建分段上传');
+      }
+      final uploadId = _str(_tryJson(init.text)?['uploadId']);
+      if (uploadId.isEmpty) {
+        throw const UploadException('蓝奏优享未返回分段上传标识');
+      }
+      final parts = <Map<String, dynamic>>[];
+      var offset = 0;
+      while (offset < file.size) {
+        final stop = min(file.size, offset + uploadPartSize);
+        final number = parts.length + 1;
+        final part = await _uploadPart(
+          io: io,
+          file: file,
+          url: '$base/$uploadId/$number',
+          headers: auth,
+          start: offset,
+          end: stop,
+        );
+        if (part.statusCode < 200 || part.statusCode >= 300) {
+          throw UploadException('文件上传失败（HTTP ${part.statusCode}）');
+        }
+        final etag = _str(_tryJson(part.text)?['etag']);
+        if (etag.isEmpty) {
+          throw const UploadException('蓝奏优享未确认上传分段');
+        }
+        parts.add({'partNumber': number, 'etag': etag});
+        offset = stop;
+      }
+      io.progress(UploadPhase.finishing, file.size);
+      final commit = await _uploadSendBytes(
+        io: io,
+        method: 'POST',
+        url: '$base/$uploadId',
+        headers: auth,
+        body: jsonEncode({'fname': file.name, 'parts': parts}),
+        contentType: 'application/json',
+      );
+      if (commit.statusCode < 200 || commit.statusCode >= 300) {
+        throw const UploadException('蓝奏优享无法合并上传分段');
+      }
+      token = _str(_tryJson(commit.text)?['token']);
+    }
+    if (token.isEmpty) {
+      throw const UploadException('蓝奏优享未返回上传结果');
+    }
+    io.progress(UploadPhase.finishing, file.size);
+    for (var poll = 0; poll < 30; poll++) {
+      io.cancelToken.throwIfCancelled();
+      final url = _buildUrl(
+        path: uploadResultPath,
+        uuid: uuid,
+        appToken: null,
+        extra: true,
+        params: [('tokenList', token), ('tokenTime', _uploadTokenTime())],
+      );
+      final result = _uploadJson(
+        await _uploadSendBytes(
+          io: io,
+          method: 'POST',
+          url: url,
+          headers: _commonHeaders(),
+        ),
+      );
+      final list = result['list'];
+      if (list is List && list.isNotEmpty && list.first is Map) {
+        final first = Map<String, dynamic>.from(list.first as Map);
+        if (_uploadInt(first['status'], 0) == 1) {
+          final id = _str(first['fileId']);
+          if (id.isEmpty) {
+            throw const UploadException('蓝奏优享未确认上传文件标识');
+          }
+          return '$filePrefix$id';
+        }
+      }
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+    throw const UploadException('蓝奏优享仍在处理上传，请稍后刷新列表');
+  }
+
+  Future<UploadHttpResponse> _uploadSendBytes({
+    required UploadIo io,
+    required String method,
+    required String url,
+    required Map<String, String> headers,
+    String body = '',
+    String? contentType,
+  }) {
+    final payload = utf8.encode(body);
+    final requestHeaders = <String, String>{...headers};
+    if (contentType != null) {
+      requestHeaders['Content-Type'] = contentType;
+    }
+    return const UploadHttp().send(
+      method: method,
+      url: url,
+      headers: requestHeaders,
+      body: Stream<List<int>>.value(payload),
+      contentLength: payload.length,
+      cancelToken: io.cancelToken,
+    );
+  }
+
+  Future<UploadHttpResponse> _uploadPart({
+    required UploadIo io,
+    required UploadSource file,
+    required String url,
+    required Map<String, String> headers,
+    required int start,
+    required int end,
+  }) async {
+    var attempt = 0;
+    while (true) {
+      io.cancelToken.throwIfCancelled();
+      try {
+        return await const UploadHttp().send(
+          method: 'PUT',
+          url: url,
+          headers: {...headers, 'Content-Type': file.mimeType},
+          body: io.open(start: start, end: end),
+          contentLength: end - start,
+          cancelToken: io.cancelToken,
+          onSent: (sent) => io.progress(UploadPhase.uploading, start + sent),
+        );
+      } on UploadException catch (error) {
+        if (error.cancelled || io.cancelToken.isCancelled) rethrow;
+        final retryable =
+            error.message.startsWith('网络错误：') ||
+            error.message.startsWith('上传请求失败：') ||
+            error.message == '上传响应超时';
+        if (attempt >= 1 || !retryable) rethrow;
+        attempt++;
+        await Future<void>.delayed(Duration(milliseconds: 500 * attempt));
+      }
+    }
+  }
+
+  Map<String, dynamic> _uploadJson(UploadHttpResponse response) {
+    final status = response.statusCode;
+    if (status < 200 || status >= 300) {
+      if (status == 401 || status == 403) {
+        throw const UploadException('蓝奏优享登录已过期，请重新登录');
+      }
+      throw UploadException('蓝奏优享请求失败（$status），请检查登录信息或稍后重试');
+    }
+    final json = _tryJson(response.text);
+    if (json == null) {
+      throw UploadException('蓝奏优享请求失败（$status），请检查登录信息或稍后重试');
+    }
+    final code = _int(json['code']);
+    if (code != 200) {
+      if (code == -1 || code == -2) {
+        throw const UploadException('蓝奏优享登录已过期，请重新登录');
+      }
+      throw UploadException('蓝奏优享请求失败（$code），请检查登录信息或稍后重试');
+    }
+    return json;
+  }
+
+  static UploadIo _multipartIo(UploadIo io) {
+    final name = io.source.name.replaceAll('"', '');
+    if (name == io.source.name) return io;
+    return UploadIo(
+      source: UploadSource(
+        path: io.source.path,
+        name: name,
+        size: io.source.size,
+        mimeType: io.source.mimeType,
+      ),
+      cancelToken: io.cancelToken,
+      onProgress: io.onProgress,
+    );
+  }
+
+  static int _multipartOpenLength({
+    required String boundary,
+    required Map<String, String> fields,
+    required UploadSource file,
+    required String fileField,
+  }) {
+    final empty = UploadMultipart.length(
+      boundary: boundary,
+      fields: fields,
+      file: UploadSource(
+        path: file.path,
+        name: file.name,
+        size: 0,
+        mimeType: file.mimeType,
+      ),
+      fileField: fileField,
+    );
+    return empty - (boundary.length + 8);
+  }
+
+  static String _uploadTokenTime() {
+    final now = DateTime.now();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${now.year}-${two(now.month)}-${two(now.day)}T'
+        '${two(now.hour)}:${two(now.minute)}:${two(now.second)}.'
+        '${now.millisecond.toString().padLeft(3, '0')}';
+  }
+
+  static int _uploadInt(Object? value, int fallback) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse('$value') ?? fallback;
+  }
 
   // ---------------------------------------------------------------- 分享与个人盘
 
@@ -313,7 +667,10 @@ class ILanzouApi {
     );
     final status = response.statusCode ?? 0;
     final location = response.headers.value('location');
-    if (status >= 300 && status < 400 && location != null && location.isNotEmpty) {
+    if (status >= 300 &&
+        status < 400 &&
+        location != null &&
+        location.isNotEmpty) {
       final resolved = Uri.tryParse(location)?.hasScheme == true
           ? location
           : Uri.parse(apiOrigin).resolve(location).toString();
@@ -335,17 +692,9 @@ class ILanzouApi {
     ]);
     if (link.isEmpty) {
       final message = _str(json['msg']);
-      throw ILanzouException(
-        message.isEmpty ? '蓝奏优享未返回下载地址或没有下载权限' : message,
-      );
+      throw ILanzouException(message.isEmpty ? '蓝奏优享未返回下载地址或没有下载权限' : message);
     }
-    return DownloadLink(
-      fid: '',
-      fileName: '',
-      url: link,
-      size: 0,
-      cookie: '',
-    );
+    return DownloadLink(fid: '', fileName: '', url: link, size: 0, cookie: '');
   }
 
   /// 个人盘文件列表（自动翻页）。
@@ -422,10 +771,7 @@ class ILanzouApi {
       size: _int(item['fileSize']) * 1024,
       isDir: false,
       fidToken: '',
-      updatedAt: _firstNonBlank([
-        _str(item['updTime']),
-        _str(item['addTime']),
-      ]),
+      updatedAt: _firstNonBlank([_str(item['updTime']), _str(item['addTime'])]),
       parentFid: '$folderPrefix${_str(item['folderId'])}',
     );
   }
@@ -444,7 +790,8 @@ class ILanzouApi {
     final map = json['map'];
     if (map is! Map) throw const ILanzouException('蓝奏优享未返回容量信息');
     final used = _int(map['usedSize']) * 1024;
-    final total = (_int(map['totalSize']) +
+    final total =
+        (_int(map['totalSize']) +
             _int(map['vipSize']) +
             _int(map['rewardSize'])) *
         1024;
@@ -471,10 +818,7 @@ class ILanzouApi {
     final list = json['list'];
     final first = list is List && list.isNotEmpty ? list.first : null;
     final id = first is Map
-        ? _firstNonBlank([
-            _str(first['id']),
-            '${_int(first['id'])}',
-          ])
+        ? _firstNonBlank([_str(first['id']), '${_int(first['id'])}'])
         : '';
     if (id.isEmpty || id == '0') {
       throw const ILanzouException('蓝奏优享未返回新文件夹信息');
@@ -594,8 +938,7 @@ class ILanzouApi {
     var page = 1;
     while (page <= 1000) {
       final params = <(String, String)>[
-        if (folderId != null && folderId.isNotEmpty)
-          ('folderId', folderId),
+        if (folderId != null && folderId.isNotEmpty) ('folderId', folderId),
         ('offset', '$page'),
         ('limit', '60'),
       ];
@@ -759,9 +1102,7 @@ class ILanzouApi {
     }
     if (_int(json['code']) != 200) {
       final message = _str(json['msg']);
-      throw ILanzouException(
-        message.isEmpty ? '蓝奏优享登录失败，请检查账号密码' : message,
-      );
+      throw ILanzouException(message.isEmpty ? '蓝奏优享登录失败，请检查账号密码' : message);
     }
     return json;
   }

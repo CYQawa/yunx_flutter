@@ -12,6 +12,8 @@ import com.yunx.libgopeed.Libgopeed
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
@@ -364,6 +366,12 @@ class MainActivity : FlutterActivity() {
                             0xFF415F91.toInt()
                         }
                         result.success(color)
+                    }
+                    "testCrash" -> {
+                        result.success(null)
+                        Handler(Looper.getMainLooper()).post {
+                            throw RuntimeException("YunX manual crash capture test")
+                        }
                     }
                     "openUrl" -> {
                         val url = call.argument<String>("url")

@@ -7,7 +7,9 @@
  */
 
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/navigation/app_top_bar.dart';
@@ -17,6 +19,7 @@ import '../../core/constants.dart';
 import '../../data/auth/account_repository.dart';
 import '../../data/backup/auth_backup_service.dart';
 import '../../data/download/download_storage.dart';
+import '../../data/log/app_log.dart';
 import '../../data/system/open_url.dart';
 import '../../data/settings/app_settings.dart';
 import '../../ui/coming_soon.dart';
@@ -30,12 +33,20 @@ import 'log_page.dart';
 import 'theme_page.dart';
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, this.repository, this.onAuthImported});
+  const SettingsPage({
+    super.key,
+    this.repository,
+    this.onAuthImported,
+    this.onCrashTest,
+  });
 
   final AccountRepository? repository;
 
   /// 认证导入完成后通知外层刷新网盘账号数据。
   final VoidCallback? onAuthImported;
+
+  /// 测试用：替代真实的主动崩溃。
+  final Future<void> Function()? onCrashTest;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -144,6 +155,7 @@ class _SettingsPageState extends State<SettingsPage> {
               unawaited(settings?.setOnboardingShown(false));
             },
           ),
+          onLongPress: _showHiddenDebugDialog,
         ),
         _Item(icon: Icons.favorite_border, title: '支持开发者'),
         _Item(icon: Icons.forum_outlined, title: 'QQ 交流群', value: '635207650'),
@@ -185,6 +197,57 @@ class _SettingsPageState extends State<SettingsPage> {
   AuthBackupService? get _backup {
     final repository = widget.repository;
     return repository == null ? null : AuthBackupService(repository);
+  }
+
+  Future<void> _showHiddenDebugDialog() async {
+    final run = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.bug_report_outlined),
+        title: const Text('隐藏调试'),
+        content: const Text(
+          '以下操作会先写入测试日志，然后立即强制退出应用，仅用于验证崩溃捕获。'
+          '重启后请到「设置 → 运行日志」查看测试标记与崩溃记录。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('测试崩溃捕获'),
+          ),
+        ],
+      ),
+    );
+    if (run != true || !mounted) return;
+    final callback = widget.onCrashTest;
+    if (callback != null) {
+      await callback();
+      return;
+    }
+    final error = StateError('YunX manual crash capture test');
+    AppLog.instance.error(
+      'MANUAL_CRASH_TEST 手动触发崩溃测试',
+      error: error,
+      stack: StackTrace.current,
+    );
+    await AppLog.instance.flush();
+    if (Platform.isAndroid) {
+      try {
+        await const MethodChannel('yunx/system')
+            .invokeMethod<void>('testCrash');
+      } catch (_) {
+        // 通道失败时进程没有退出，至少日志已落盘。
+      }
+    } else {
+      exit(1);
+    }
   }
 
   Future<void> _pickDownloadDirectory() async {
@@ -320,6 +383,7 @@ class _Item {
     this.onSwitch,
     this.onTap,
     this.openPage,
+    this.onLongPress,
   });
 
   final IconData icon;
@@ -330,6 +394,7 @@ class _Item {
   final ValueChanged<bool>? onSwitch;
   final VoidCallback? onTap;
   final Widget Function(BuildContext context, VoidCallback close)? openPage;
+  final VoidCallback? onLongPress;
 }
 
 class _GroupCard extends StatelessWidget {
@@ -391,6 +456,7 @@ class _ItemTile extends StatelessWidget {
     final toggle = item.switchValue;
 
     return InkWell(
+      onLongPress: item.onLongPress,
       onTap:
           onTap ??
           item.onTap ??

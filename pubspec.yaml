@@ -45,6 +45,8 @@ dependencies:
   webview_flutter: ^4.14.1
   flutter_markdown: ^0.7.7+1
   animations: ^2.2.0
+  file_picker: ^13.4.1
+  mime: ^2.1.0
 
 dev_dependencies:
   flutter_test:

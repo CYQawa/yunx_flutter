@@ -7,9 +7,13 @@
  */
 
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:dio/dio.dart';
 
+import '../upload/upload_http.dart';
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import 'http_client.dart';
 import 'quark_models.dart';
 
@@ -92,12 +96,16 @@ class LanzouApi {
   static const String folderPrefix = 'd:';
   static const String filePrefix = 'f:';
   static const String rootFolderId = '-1';
+  static const String html5upUrl = 'https://pc.woozooo.com/html5up.php';
 
   /// 按 host 记录 Cookie（与原版 OkHttp CookieJar 的 key 规则一致）
   final Map<String, Map<String, String>> _jar = {};
 
   /// 账号密码登录，返回 Cookie 串。
-  Future<String> login({required String account, required String password}) async {
+  Future<String> login({
+    required String account,
+    required String password,
+  }) async {
     final name = account.trim();
     if (name.isEmpty || password.isEmpty) {
       throw const LanzouException('请输入蓝奏云账号和密码');
@@ -127,8 +135,8 @@ class LanzouApi {
     var body = await postLogin();
     var attempt = 0;
     while (attempt < 4 && body.contains('arg1=') && !body.contains('"zt"')) {
-      final match =
-          RegExp(r"""arg1\s*=\s*'([0-9A-Fa-f]{40})'""").firstMatch(body);
+      final match = RegExp(r"""arg1\s*=\s*'([0-9A-Fa-f]{40})'""")
+          .firstMatch(body);
       final arg1 = match?.group(1);
       if (arg1 == null) break;
       _setCookie('accounts.woozooo.com', 'acw_sc__v2', _acwScV2(arg1));
@@ -148,9 +156,7 @@ class LanzouApi {
     }
     if ('${json['zt'] ?? ''}' != '1') {
       final message = '${json['msgs'] ?? ''}'.trim();
-      throw LanzouException(
-        message.isEmpty ? '蓝奏云登录失败，请检查账号密码' : message,
-      );
+      throw LanzouException(message.isEmpty ? '蓝奏云登录失败，请检查账号密码' : message);
     }
 
     final msgs = '${json['msgs'] ?? ''}'.trim();
@@ -159,24 +165,20 @@ class LanzouApi {
       await _send(
         'GET',
         Uri.parse(msgs),
-        headers: {
-          'User-Agent': webUa,
-          'Referer': '$accountsOrigin/',
-        },
+        headers: {'User-Agent': webUa, 'Referer': '$accountsOrigin/'},
       );
       // 再访问一次文件页：获取/固定 PHPSESSID（vei 与该会话绑定）
       await _send(
         'GET',
         Uri.parse(mydiskFilesUrl),
-        headers: {
-          'User-Agent': webUa,
-          'Referer': mydiskUrl,
-        },
+        headers: {'User-Agent': webUa, 'Referer': mydiskUrl},
       );
     }
 
     final pc = _jar['pc.woozooo.com'] ?? const <String, String>{};
-    final cookie = pc.entries.map((entry) => '${entry.key}=${entry.value}').join('; ');
+    final cookie = pc.entries
+        .map((entry) => '${entry.key}=${entry.value}')
+        .join('; ');
     if (!cookie.contains('ylogin') || !cookie.contains('phpdisk_info')) {
       throw const LanzouException('蓝奏云登录未获取到有效凭据，请重试');
     }
@@ -191,19 +193,22 @@ class LanzouApi {
     final uri = Uri.parse(normalized);
     final origin = '${uri.scheme}://${uri.host}';
     final title = _extractTitle(html);
-    final needsPwd = html.contains('请输入密码') ||
+    final needsPwd =
+        html.contains('请输入密码') ||
         html.contains('id="pwbox"') ||
         html.contains('input_password') ||
         html.contains('密码不正确') ||
         html.contains('function down_p(');
-    final isFolder = html.contains('filemoreajax') ||
+    final isFolder =
+        html.contains('filemoreajax') ||
         html.contains('class="filemore"') ||
         html.contains('file_more');
     final iframeRaw = RegExp(r'''<iframe[^>]+src=["']([^"']+)["']''')
         .firstMatch(html)
         ?.group(1);
     final iframe = iframeRaw == null ? null : _absolutize(origin, iframeRaw);
-    final fileId = RegExp(r'''(?:ajaxm|ajaxfile)\.php\?file=(\d+)''')
+    final fileId =
+        RegExp(r'''(?:ajaxm|ajaxfile)\.php\?file=(\d+)''')
             .firstMatch(html)
             ?.group(1) ??
         RegExp(r'''name=["']file["']\s+value=["'](\d+)["']''')
@@ -317,7 +322,9 @@ class LanzouApi {
             ]),
             size: _parseDisplaySize('${item['size'] ?? ''}'),
             isDir: false,
-            fidToken: reference.contains('?') ? '${page.baseUrl}/$reference' : '',
+            fidToken: reference.contains('?')
+                ? '${page.baseUrl}/$reference'
+                : '',
             updatedAt: '${item['time'] ?? ''}',
           ),
         );
@@ -337,7 +344,9 @@ class LanzouApi {
     final origin = page.baseUrl;
     final memberUrl = file.fidToken.isNotEmpty ? file.fidToken : null;
     var referer = memberUrl ?? page.shareUrl;
-    var html = memberUrl != null ? await _fetchFollowingLanzou(memberUrl) : page.html;
+    var html = memberUrl != null
+        ? await _fetchFollowingLanzou(memberUrl)
+        : page.html;
     final iframeRaw = RegExp(r'''<iframe[^>]+src=["']([^"']+)["']''')
         .firstMatch(html)
         ?.group(1);
@@ -352,7 +361,8 @@ class LanzouApi {
         throw const LanzouException('蓝奏分享下载页异常，请换一个链接重试');
       }
     }
-    final fileId = page.fileId ??
+    final fileId =
+        page.fileId ??
         RegExp(r'''(?:ajaxm|ajaxfile)\.php\?file=(\d+)''')
             .firstMatch(html)
             ?.group(1) ??
@@ -366,12 +376,15 @@ class LanzouApi {
     final ajaxUrl = _resolveAjaxUrl(html, origin, fileId, withPwd);
     final dataObjects = _dataObjects(html);
     final downData = dataObjects.lastWhere(
-      (entry) => entry['action'] == 'downprocess' && (entry['sign'] ?? '').isNotEmpty,
+      (entry) =>
+          entry['action'] == 'downprocess' && (entry['sign'] ?? '').isNotEmpty,
       orElse: () => const {},
     );
     final sign = (downData['sign'] ?? '').isNotEmpty
         ? downData['sign']!
-        : _jsVar(html, 'wp_sign') ?? _jsVar(html, 'sign') ?? _inputValue(html, 'sign');
+        : _jsVar(html, 'wp_sign') ??
+              _jsVar(html, 'sign') ??
+              _inputValue(html, 'sign');
     if (sign == null || sign.isEmpty) {
       throw const LanzouException('蓝奏分享缺少下载参数');
     }
@@ -384,8 +397,10 @@ class LanzouApi {
       final key = (downData['websignkey'] ?? '').isNotEmpty
           ? downData['websignkey']!
           : (ajaxData.isNotEmpty
-              ? ajaxData
-              : (_jsVar(html, 'websignkey') ?? _inputValue(html, 'websignkey') ?? ''));
+                ? ajaxData
+                : (_jsVar(html, 'websignkey') ??
+                      _inputValue(html, 'websignkey') ??
+                      ''));
       if (key.isEmpty) throw const LanzouException('蓝奏分享缺少下载参数');
       if (ajaxData.isNotEmpty) fields['signs'] = ajaxData;
       fields['websignkey'] = key;
@@ -393,7 +408,12 @@ class LanzouApi {
       fields['kd'] = '1';
       fields['ves'] = '1';
     }
-    final ajax = await _formPost(ajaxUrl, fields, referer: referer, origin: origin);
+    final ajax = await _formPost(
+      ajaxUrl,
+      fields,
+      referer: referer,
+      origin: origin,
+    );
     final zt = _int(ajax['zt']);
     if (zt != 1) {
       final info = '${ajax['inf'] ?? ''}';
@@ -407,7 +427,10 @@ class LanzouApi {
     }
     final dom = '${ajax['dom'] ?? ''}';
     final rel = '${ajax['url'] ?? ''}';
-    if (dom.isEmpty || rel.isEmpty || rel.startsWith('/') || rel.contains('://')) {
+    if (dom.isEmpty ||
+        rel.isEmpty ||
+        rel.startsWith('/') ||
+        rel.contains('://')) {
       throw const LanzouException('蓝奏分享解析失败');
     }
     final domUri = Uri.tryParse(dom);
@@ -443,12 +466,171 @@ class LanzouApi {
       throw const LanzouException('蓝奏云登录已失效，请重新登录');
     }
     final html = _text(response.data);
-    final uid = RegExp(r'''uid['"]?\s*[=:]\s*['"]?(\d{1,20})''').firstMatch(html)?.group(1);
-    final vei = RegExp(r'''vei['"]?\s*[=:]\s*['"]?([A-Za-z0-9_\-+/=]{1,256})''').firstMatch(html)?.group(1);
+    final uid = RegExp(r'''uid['"]?\s*[=:]\s*['"]?(\d{1,20})''')
+        .firstMatch(html)
+        ?.group(1);
+    final vei = RegExp(r'''vei['"]?\s*[=:]\s*['"]?([A-Za-z0-9_\-+/=]{1,256})''')
+        .firstMatch(html)
+        ?.group(1);
     if (uid == null || vei == null) {
       throw const LanzouException('蓝奏云登录已失效，请重新登录');
     }
     return LanzouLoginParams(uid, vei);
+  }
+
+  /// 上传文件（对齐 Android `LanzouApi.upload`）。
+  ///
+  /// 网页版 HTML5 上传：一个 `multipart/form-data` 请求，字段顺序与原版一致，
+  /// 文件字节从 [UploadIo] 流式发送；返回的 fileId 带 `f:` 前缀。
+  Future<String> upload({
+    required UploadIo io,
+    required UploadSource file,
+    required String parentFolderId,
+    required String cookie,
+    required String uid,
+    required String vei,
+  }) async {
+    io.progress(UploadPhase.preparing, 0);
+    final boundary = UploadMultipart.boundary();
+    final fields = <String, String>{
+      'task': '1',
+      'vie': '2',
+      've': '2',
+      'id': 'WU_FILE_0',
+      'name': file.name,
+      'folder_id_bb_n': parentFolderId.trim().isEmpty
+          ? rootFolderId
+          : parentFolderId,
+    };
+    final formIo = _multipartIo(io);
+    final formFile = formIo.source;
+    final total = UploadMultipart.length(
+      boundary: boundary,
+      fields: fields,
+      file: formFile,
+      fileField: 'upload_file',
+    );
+    final openLength = _multipartOpenLength(
+      boundary: boundary,
+      fields: fields,
+      file: formFile,
+      fileField: 'upload_file',
+    );
+    final response = await const UploadHttp().send(
+      method: 'POST',
+      url: '$html5upUrl?uid=$uid&vei=$vei',
+      headers: {
+        'Cookie': cookie,
+        'User-Agent': webUa,
+        'Referer': mydiskUrl,
+        'Origin': origin,
+        'Content-Type': 'multipart/form-data; boundary=$boundary',
+      },
+      body: UploadMultipart.stream(
+        boundary: boundary,
+        fields: fields,
+        io: formIo,
+        fileField: 'upload_file',
+      ),
+      contentLength: total,
+      cancelToken: io.cancelToken,
+      onSent: (sent) => io.progress(
+        UploadPhase.uploading,
+        max(0, min(file.size, sent - openLength)),
+      ),
+    );
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw const UploadException('蓝奏登录已过期，请重新网页登录');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw UploadException('文件上传失败（HTTP ${response.statusCode}）');
+    }
+    io.progress(UploadPhase.finishing, file.size);
+    final json = _uploadJson(response.text);
+    if (json == null) {
+      if (response.text.trimLeft().startsWith('<')) {
+        throw const UploadException('蓝奏返回了验证页面，请先在官网完成验证后再上传');
+      }
+      throw const UploadException('蓝奏上传响应异常，请重试');
+    }
+    final zt = _uploadInt(json['zt'], -1);
+    if (zt != 1) {
+      final info = '${json['info'] ?? ''}'
+          .replaceAll(RegExp(r'<[^>]*>'), '')
+          .trim();
+      if (zt == 4) {
+        throw const UploadException('蓝奏请求频繁，请稍后重试');
+      }
+      if (zt == 9) {
+        throw const UploadException('蓝奏登录已过期，请重新网页登录');
+      }
+      throw UploadException(
+        '蓝奏上传失败（zt=$zt）'
+        '${info.isNotEmpty ? '：$info' : '，请在官网检查文件类型与大小'}',
+      );
+    }
+    final text = json['text'];
+    var id = '';
+    if (text is List && text.isNotEmpty && text.first is Map) {
+      id = '${(text.first as Map)['id'] ?? ''}'.trim();
+    }
+    if (id.isEmpty) {
+      throw const UploadException('蓝奏未返回上传文件信息');
+    }
+    return '$filePrefix$id';
+  }
+
+  static Map<String, dynamic>? _uploadJson(String raw) {
+    if (raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      // 落到下面
+    }
+    return null;
+  }
+
+  static int _uploadInt(Object? value, int fallback) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse('$value') ?? fallback;
+  }
+
+  static UploadIo _multipartIo(UploadIo io) {
+    final name = io.source.name.replaceAll('"', '');
+    if (name == io.source.name) return io;
+    return UploadIo(
+      source: UploadSource(
+        path: io.source.path,
+        name: name,
+        size: io.source.size,
+        mimeType: io.source.mimeType,
+      ),
+      cancelToken: io.cancelToken,
+      onProgress: io.onProgress,
+    );
+  }
+
+  static int _multipartOpenLength({
+    required String boundary,
+    required Map<String, String> fields,
+    required UploadSource file,
+    required String fileField,
+  }) {
+    final empty = UploadMultipart.length(
+      boundary: boundary,
+      fields: fields,
+      file: UploadSource(
+        path: file.path,
+        name: file.name,
+        size: 0,
+        mimeType: file.mimeType,
+      ),
+      fileField: fileField,
+    );
+    return empty - (boundary.length + 8);
   }
 
   Future<List<ShareFile>> listCloudFiles({
@@ -458,32 +640,43 @@ class LanzouApi {
     required String folderId,
   }) async {
     final result = <ShareFile>[];
-    final folderJson = await _doupload(
-      cookie, uid, vei, {'task': '47', 'folder_id': folderId}, allowEnd: true,
-    );
+    final folderJson = await _doupload(cookie, uid, vei, {
+      'task': '47',
+      'folder_id': folderId,
+    }, allowEnd: true);
     final folders = folderJson['text'];
     if (folders is List) {
       for (final item in folders) {
         if (item is! Map<String, dynamic>) continue;
-        final id = _firstNonEmpty(['${item['fol_id'] ?? ''}', '${item['id'] ?? ''}']);
+        final id = _firstNonEmpty([
+          '${item['fol_id'] ?? ''}',
+          '${item['id'] ?? ''}',
+        ]);
         if (id.isEmpty) continue;
-        result.add(ShareFile(
-          fid: '$folderPrefix$id',
-          name: _firstNonEmpty(['${item['name'] ?? ''}', '${item['name_all'] ?? ''}']),
-          size: 0,
-          isDir: true,
-          fidToken: '',
-          updatedAt: '${item['time'] ?? ''}',
-          parentFid: folderId,
-        ));
+        result.add(
+          ShareFile(
+            fid: '$folderPrefix$id',
+            name: _firstNonEmpty([
+              '${item['name'] ?? ''}',
+              '${item['name_all'] ?? ''}',
+            ]),
+            size: 0,
+            isDir: true,
+            fidToken: '',
+            updatedAt: '${item['time'] ?? ''}',
+            parentFid: folderId,
+          ),
+        );
       }
     }
     final seen = <String>{};
     var pg = 1;
     while (pg <= 1000) {
-      final json = await _doupload(
-        cookie, uid, vei, {'task': '5', 'folder_id': folderId, 'pg': '$pg'}, allowEnd: true,
-      );
+      final json = await _doupload(cookie, uid, vei, {
+        'task': '5',
+        'folder_id': folderId,
+        'pg': '$pg',
+      }, allowEnd: true);
       final list = json['text'];
       if (list is! List || list.isEmpty) break;
       var added = 0;
@@ -491,15 +684,20 @@ class LanzouApi {
         if (item is! Map<String, dynamic>) continue;
         final id = '${item['id'] ?? ''}';
         if (id.isEmpty || !seen.add(id)) continue;
-        result.add(ShareFile(
-          fid: '$filePrefix$id',
-          name: _firstNonEmpty(['${item['name_all'] ?? ''}', '${item['name'] ?? ''}']),
-          size: _parseDisplaySize('${item['size'] ?? ''}'),
-          isDir: false,
-          fidToken: '',
-          updatedAt: '${item['time'] ?? ''}',
-          parentFid: folderId,
-        ));
+        result.add(
+          ShareFile(
+            fid: '$filePrefix$id',
+            name: _firstNonEmpty([
+              '${item['name_all'] ?? ''}',
+              '${item['name'] ?? ''}',
+            ]),
+            size: _parseDisplaySize('${item['size'] ?? ''}'),
+            isDir: false,
+            fidToken: '',
+            updatedAt: '${item['time'] ?? ''}',
+            parentFid: folderId,
+          ),
+        );
         added++;
       }
       if (added == 0) throw const LanzouException('蓝奏云文件分页异常');
@@ -534,13 +732,12 @@ class LanzouApi {
     required String vei,
     required String folderId,
     required String newName,
-  }) =>
-      _doupload(cookie, uid, vei, {
-        'task': '4',
-        'folder_id': folderId,
-        'folder_name': newName,
-        'folder_description': '',
-      });
+  }) => _doupload(cookie, uid, vei, {
+    'task': '4',
+    'folder_id': folderId,
+    'folder_name': newName,
+    'folder_description': '',
+  });
 
   Future<void> renameFile({
     required String cookie,
@@ -548,13 +745,12 @@ class LanzouApi {
     required String vei,
     required String fileId,
     required String newName,
-  }) =>
-      _doupload(cookie, uid, vei, {
-        'task': '46',
-        'file_id': fileId,
-        'file_name': newName,
-        'type': '2',
-      });
+  }) => _doupload(cookie, uid, vei, {
+    'task': '46',
+    'file_id': fileId,
+    'file_name': newName,
+    'type': '2',
+  });
 
   Future<void> moveFile({
     required String cookie,
@@ -562,24 +758,25 @@ class LanzouApi {
     required String vei,
     required String folderId,
     required String fileId,
-  }) =>
-      _doupload(cookie, uid, vei, {'task': '20', 'folder_id': folderId, 'file_id': fileId});
+  }) => _doupload(cookie, uid, vei, {
+    'task': '20',
+    'folder_id': folderId,
+    'file_id': fileId,
+  });
 
   Future<void> deleteFolder({
     required String cookie,
     required String uid,
     required String vei,
     required String folderId,
-  }) =>
-      _doupload(cookie, uid, vei, {'task': '3', 'folder_id': folderId});
+  }) => _doupload(cookie, uid, vei, {'task': '3', 'folder_id': folderId});
 
   Future<void> deleteFile({
     required String cookie,
     required String uid,
     required String vei,
     required String fileId,
-  }) =>
-      _doupload(cookie, uid, vei, {'task': '6', 'file_id': fileId});
+  }) => _doupload(cookie, uid, vei, {'task': '6', 'file_id': fileId});
 
   Future<ShareInfo> createFileShare({
     required String cookie,
@@ -587,7 +784,10 @@ class LanzouApi {
     required String vei,
     required String fileId,
   }) async {
-    final json = await _doupload(cookie, uid, vei, {'task': '22', 'file_id': fileId});
+    final json = await _doupload(cookie, uid, vei, {
+      'task': '22',
+      'file_id': fileId,
+    });
     return _shareInfoFrom(json);
   }
 
@@ -597,7 +797,10 @@ class LanzouApi {
     required String vei,
     required String folderId,
   }) async {
-    final json = await _doupload(cookie, uid, vei, {'task': '18', 'file_id': folderId});
+    final json = await _doupload(cookie, uid, vei, {
+      'task': '18',
+      'file_id': folderId,
+    });
     return _shareInfoFrom(json);
   }
 
@@ -606,10 +809,15 @@ class LanzouApi {
     if (info is! Map<String, dynamic>) {
       throw const LanzouException('蓝奏云未返回分享链接');
     }
-    final raw = _firstNonEmpty(['${info['f_id'] ?? ''}', '${info['new_url'] ?? ''}']);
+    final raw = _firstNonEmpty([
+      '${info['f_id'] ?? ''}',
+      '${info['new_url'] ?? ''}',
+    ]);
     if (raw.isEmpty) throw const LanzouException('蓝奏云未返回分享链接');
     final domain = '${info['is_newd'] ?? ''}';
-    final base = domain.isEmpty ? 'https://pan.lanzoui.com' : (domain.contains('://') ? domain : 'https://$domain');
+    final base = domain.isEmpty
+        ? 'https://pan.lanzoui.com'
+        : (domain.contains('://') ? domain : 'https://$domain');
     final url = raw.contains('://')
         ? raw
         : '${Uri.parse(base).scheme}://${Uri.parse(base).host}/${raw.replaceFirst(RegExp(r'^/+'), '')}';
@@ -629,10 +837,23 @@ class LanzouApi {
     required String fileId,
     required String fileName,
   }) async {
-    final info = await createFileShare(cookie: cookie, uid: uid, vei: vei, fileId: fileId);
+    final info = await createFileShare(
+      cookie: cookie,
+      uid: uid,
+      vei: vei,
+      fileId: fileId,
+    );
     final page = await resolveShare(info.shareUrl, info.passcode);
-    final file = page.singleFile ??
-        ShareFile(fid: page.shareUrl, name: fileName, size: 0, isDir: false, fidToken: '', updatedAt: '');
+    final file =
+        page.singleFile ??
+        ShareFile(
+          fid: page.shareUrl,
+          name: fileName,
+          size: 0,
+          isDir: false,
+          fidToken: '',
+          updatedAt: '',
+        );
     return getShareDownloadLink(page, file, info.passcode);
   }
 
@@ -640,18 +861,23 @@ class LanzouApi {
 
   String _normalizeShareUrl(String url) {
     var value = url.trim();
-    value = value.replaceFirst(RegExp(r'^http://', caseSensitive: false), 'https://');
+    value = value.replaceFirst(
+      RegExp(r'^http://', caseSensitive: false),
+      'https://',
+    );
     value = value.split('#').first;
     return value.replaceFirst(RegExp(r'/+$'), '');
   }
 
   bool _isLanzouHost(String host) => RegExp(
-        r'^(?:[a-z0-9-]+\.)*(?:lanzou[a-z]?|lan[zs]o[ux]|lanzn)\.(?:com|net|org|cn)$',
-        caseSensitive: false,
-      ).hasMatch(host);
+    r'^(?:[a-z0-9-]+\.)*(?:lanzou[a-z]?|lan[zs]o[ux]|lanzn)\.(?:com|net|org|cn)$',
+    caseSensitive: false,
+  ).hasMatch(host);
 
   String _absolutize(String base, String target) {
-    if (target.startsWith('http://') || target.startsWith('https://')) return target;
+    if (target.startsWith('http://') || target.startsWith('https://')) {
+      return target;
+    }
     final uri = Uri.tryParse(base);
     if (uri == null) return target;
     final root = '${uri.scheme}://${uri.host}';
@@ -662,7 +888,9 @@ class LanzouApi {
   }
 
   String? _challengeCookie(String body) {
-    final arg1 = RegExp(r"""\barg1\s*=\s*'([0-9A-Fa-f]{40})'""").firstMatch(body)?.group(1);
+    final arg1 = RegExp(r"""\barg1\s*=\s*'([0-9A-Fa-f]{40})'""")
+        .firstMatch(body)
+        ?.group(1);
     return arg1 == null ? null : _acwScV2(arg1);
   }
 
@@ -821,7 +1049,8 @@ class LanzouApi {
       }
       if (status == 200 || status == 206) {
         final contentType = response.headers.value('content-type') ?? '';
-        var size = int.tryParse(response.headers.value('content-length') ?? '') ?? 0;
+        var size =
+            int.tryParse(response.headers.value('content-length') ?? '') ?? 0;
         final range = response.headers.value('content-range');
         if (range != null && range.contains('/')) {
           size = int.tryParse(range.split('/').last) ?? size;
@@ -890,7 +1119,8 @@ class LanzouApi {
         responseType: ResponseType.plain,
       ),
     );
-    if ((response.statusCode ?? 0) == 401 || (response.statusCode ?? 0) == 403) {
+    if ((response.statusCode ?? 0) == 401 ||
+        (response.statusCode ?? 0) == 403) {
       throw const LanzouException('蓝奏云登录已过期，请重新登录');
     }
     Map<String, dynamic>? json;
@@ -914,15 +1144,20 @@ class LanzouApi {
       final clean = title.replaceAll(' - 蓝奏云', '').replaceAll('蓝奏云', '').trim();
       if (clean.isNotEmpty && !clean.contains('密码')) return clean;
     }
-    final n = RegExp(r'''class=["']n["']>([^<]+)<''').firstMatch(html)?.group(1);
+    final n = RegExp(r'''class=["']n["']>([^<]+)<''')
+        .firstMatch(html)
+        ?.group(1);
     if (n != null) return n.trim();
-    final f = RegExp(r'''var\s+filename\s*=\s*['"]([^'"]+)['"]''').firstMatch(html)?.group(1);
+    final f = RegExp(r'''var\s+filename\s*=\s*['"]([^'"]+)['"]''')
+        .firstMatch(html)
+        ?.group(1);
     return f ?? '';
   }
 
-  String? _jsVar(String html, String name) => RegExp(
-        '''(?:var|let|const)\\s+$name\\s*=\\s*['"]([^'"]*)['"]''',
-      ).firstMatch(html)?.group(1);
+  String? _jsVar(String html, String name) =>
+      RegExp('''(?:var|let|const)\\s+$name\\s*=\\s*['"]([^'"]*)['"]''')
+          .firstMatch(html)
+          ?.group(1);
 
   String? _inputValue(String html, String name) =>
       RegExp('''<input[^>]*name=["']$name["'][^>]*value=["']([^"']*)["']''')
@@ -932,27 +1167,32 @@ class LanzouApi {
           .firstMatch(html)
           ?.group(1);
 
-  String _resolveAjaxUrl(String html, String origin, String fileId, bool withPwd) {
+  String _resolveAjaxUrl(
+    String html,
+    String origin,
+    String fileId,
+    bool withPwd,
+  ) {
     final fromScript = RegExp(
       '''['"]?url['"]?\\s*:\\s*['"]((?:\\./)?[^'"]*ajax(?:m|file)\\.php\\?file=\\d+[^'"]*)['"]''',
     ).firstMatch(html)?.group(1);
     final candidate = (fromScript != null && fromScript.isNotEmpty)
         ? _absolutize(origin, fromScript)
         : (_jsVar(html, 'domain1')?.contains('/ajax') == true
-            ? _jsVar(html, 'domain1')
-            : _jsVar(html, 'domain2')?.contains('/ajax') == true
-                ? _jsVar(html, 'domain2')
-                : RegExp(r'''https?://[^'"\s]+/(?:ajaxm|ajaxfile)\.php\?file=\d+''')
-                    .firstMatch(html)
-                    ?.group(0));
+              ? _jsVar(html, 'domain1')
+              : _jsVar(html, 'domain2')?.contains('/ajax') == true
+              ? _jsVar(html, 'domain2')
+              : RegExp(
+                  r'''https?://[^'"\s]+/(?:ajaxm|ajaxfile)\.php\?file=\d+''',
+                ).firstMatch(html)?.group(0));
     if (candidate != null && candidate.isNotEmpty) return candidate;
-    return withPwd ? '$origin/ajaxfile.php?file=$fileId' : '$origin/ajaxm.php?file=$fileId';
+    return withPwd
+        ? '$origin/ajaxfile.php?file=$fileId'
+        : '$origin/ajaxm.php?file=$fileId';
   }
 
-  List<Map<String, String>> _dataObjects(String html) => RegExp(
-        r'''\bdata\s*:\s*\{([^{}]*)\}''',
-        dotAll: true,
-      )
+  List<Map<String, String>> _dataObjects(String html) =>
+      RegExp(r'''\bdata\s*:\s*\{([^{}]*)\}''', dotAll: true)
           .allMatches(html)
           .map((match) => _jsProperties(match.group(1) ?? '', html))
           .toList();
@@ -963,7 +1203,9 @@ class LanzouApi {
       '''(?:['"]([A-Za-z_][\\w]*)['"]|([A-Za-z_][\\w]*))\\s*:\\s*('(?:\\\\.|[^'\\\\])*'|"(?:\\\\.|[^"\\\\])*"|[A-Za-z_][\\w]*|\\d+)''',
     );
     for (final match in regex.allMatches(source)) {
-      final key = (match.group(1) ?? '').isNotEmpty ? match.group(1)! : (match.group(2) ?? '');
+      final key = (match.group(1) ?? '').isNotEmpty
+          ? match.group(1)!
+          : (match.group(2) ?? '');
       final raw = match.group(3) ?? '';
       if (key.isEmpty || raw.isEmpty) continue;
       if (raw.startsWith("'") || raw.startsWith('"')) {
@@ -979,7 +1221,10 @@ class LanzouApi {
   }
 
   int _parseDisplaySize(String text) {
-    final match = RegExp(r'([\d.]+)\s*([KMGT]?)', caseSensitive: false).firstMatch(text);
+    final match = RegExp(
+      r'([\d.]+)\s*([KMGT]?)',
+      caseSensitive: false,
+    ).firstMatch(text);
     if (match == null) return 0;
     final value = double.tryParse(match.group(1) ?? '') ?? 0;
     final factor = switch ((match.group(2) ?? '').toUpperCase()) {
@@ -1049,7 +1294,8 @@ class LanzouApi {
 
       final status = response.statusCode ?? 0;
       final location = response.headers.value('location');
-      final isRedirect = status == 301 ||
+      final isRedirect =
+          status == 301 ||
           status == 302 ||
           status == 303 ||
           status == 307 ||
@@ -1078,7 +1324,9 @@ class LanzouApi {
         final name = pair.substring(0, index).trim();
         final value = pair.substring(index + 1).trim();
         final lower = name.toLowerCase();
-        if (lower == 'expires' || lower == 'path' || lower == 'domain') continue;
+        if (lower == 'expires' || lower == 'path' || lower == 'domain') {
+          continue;
+        }
         _setCookie(host, name, value);
       }
     }
@@ -1091,7 +1339,9 @@ class LanzouApi {
   String _cookieHeader(String host) {
     final cookies = _jar[host];
     if (cookies == null || cookies.isEmpty) return '';
-    return cookies.entries.map((entry) => '${entry.key}=${entry.value}').join('; ');
+    return cookies.entries
+        .map((entry) => '${entry.key}=${entry.value}')
+        .join('; ');
   }
 
   static String _text(Object? data) {
@@ -1103,8 +1353,46 @@ class LanzouApi {
   /// 计算 JS 人机校验 Cookie `acw_sc__v2`（固定公开变换，仅字符串运算、不执行页面脚本）。
   static String _acwScV2(String arg1) {
     const positions = [
-      15, 35, 29, 24, 33, 16, 1, 38, 10, 9, 19, 31, 40, 27, 22, 23, 25, 13, 6, 11,
-      39, 18, 20, 8, 14, 21, 32, 26, 2, 30, 7, 4, 17, 5, 3, 28, 34, 37, 12, 36,
+      15,
+      35,
+      29,
+      24,
+      33,
+      16,
+      1,
+      38,
+      10,
+      9,
+      19,
+      31,
+      40,
+      27,
+      22,
+      23,
+      25,
+      13,
+      6,
+      11,
+      39,
+      18,
+      20,
+      8,
+      14,
+      21,
+      32,
+      26,
+      2,
+      30,
+      7,
+      4,
+      17,
+      5,
+      3,
+      28,
+      34,
+      37,
+      12,
+      36,
     ];
     const mask = '3000176000856006061501533003690027800375';
     final chars = List.filled(positions.length, '');

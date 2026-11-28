@@ -10,6 +10,8 @@ import '../auth/account_repository.dart';
 import '../network/baidu_api.dart';
 import '../network/quark_models.dart';
 import '../network/share_platform.dart';
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import 'drive_provider.dart';
 
 /// 百度网盘：匿名分享浏览 + 登录后转存取链 + 个人网盘。
@@ -33,6 +35,9 @@ class BaiduDriveProvider extends DriveProvider {
 
   @override
   bool get supportsCloud => true;
+
+  @override
+  bool get supportsUpload => true;
 
   @override
   bool get supportsShareCreate => true;
@@ -69,11 +74,7 @@ class BaiduDriveProvider extends DriveProvider {
             cookie: _cookie(account),
           );
     _sekey[shareId] = sekey;
-    return ShareSession(
-      shareId: shareId,
-      stoken: sekey,
-      title: '百度网盘分享',
-    );
+    return ShareSession(shareId: shareId, stoken: sekey, title: '百度网盘分享');
   }
 
   @override
@@ -132,10 +133,7 @@ class BaiduDriveProvider extends DriveProvider {
     try {
       await _api.deleteFile(path: transferred.path, cookie: cookie);
       if (transferred.path.startsWith('/${BaiduApi.tempDirName}/')) {
-        await _api.deleteFile(
-          path: '/${BaiduApi.tempDirName}',
-          cookie: cookie,
-        );
+        await _api.deleteFile(path: '/${BaiduApi.tempDirName}', cookie: cookie);
       }
     } catch (_) {
       // 清理失败不阻断下载
@@ -208,11 +206,7 @@ class BaiduDriveProvider extends DriveProvider {
   Future<List<ShareFile>> listCloudFiles({
     required Account account,
     String dirFid = '/',
-  }) =>
-      _api.listCloudFiles(
-        dir: _dir(dirFid),
-        cookie: _cookie(account),
-      );
+  }) => _api.listCloudFiles(dir: _dir(dirFid), cookie: _cookie(account));
 
   @override
   Future<DownloadLink> getCloudDownloadLink({
@@ -245,38 +239,62 @@ class BaiduDriveProvider extends DriveProvider {
   }
 
   @override
+  Future<void> uploadFile({
+    required Account account,
+    required String parentFid,
+    required List<String> parentPath,
+    required UploadSource source,
+    required UploadIo io,
+  }) async {
+    final cookie = _cookie(account);
+    if (cookie.isEmpty) {
+      throw const UploadException('百度网盘上传需要先登录');
+    }
+    // 百度 create/precreate 只接受完整路径；面包屑名称就是路径，
+    // 根目录的 parentPath 为空列表，必须得到 "/" 而不是 fid。
+    final names = [
+      for (final name in parentPath)
+        if (name.isNotEmpty) name,
+    ];
+    final parent = '/${names.join('/')}';
+    await _api.upload(
+      io: io,
+      source: source,
+      parentPath: parent,
+      cookie: cookie,
+    );
+  }
+
+  @override
   Future<void> renameFile({
     required Account account,
     required ShareFile file,
     required String newName,
-  }) =>
-      _api.renameFile(
-        path: file.fidToken,
-        newName: newName,
-        cookie: _cookie(account),
-      );
+  }) => _api.renameFile(
+    path: file.fidToken,
+    newName: newName,
+    cookie: _cookie(account),
+  );
 
   @override
   Future<void> moveFiles({
     required Account account,
     required List<ShareFile> files,
     required String toDirFid,
-  }) =>
-      _api.moveFiles(
-        paths: [for (final file in files) file.fidToken],
-        dest: _dir(toDirFid),
-        cookie: _cookie(account),
-      );
+  }) => _api.moveFiles(
+    paths: [for (final file in files) file.fidToken],
+    dest: _dir(toDirFid),
+    cookie: _cookie(account),
+  );
 
   @override
   Future<void> deleteFiles({
     required Account account,
     required List<ShareFile> files,
-  }) =>
-      _api.deleteFiles(
-        paths: [for (final file in files) file.fidToken],
-        cookie: _cookie(account),
-      );
+  }) => _api.deleteFiles(
+    paths: [for (final file in files) file.fidToken],
+    cookie: _cookie(account),
+  );
 
   @override
   Future<ShareInfo> createShare({

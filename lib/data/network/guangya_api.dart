@@ -9,8 +9,12 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart' show Hmac, sha1;
 import 'package:dio/dio.dart';
 
+import '../upload/upload_http.dart';
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import 'http_client.dart';
 import 'quark_models.dart';
 
@@ -101,6 +105,21 @@ class GuangYaApi {
   static const String _deviceName = 'PC-Chrome';
   static const String _osVersion = 'Win32';
   static const String _platformVersion = '1';
+
+  static const String _uploadTokenUrl =
+      'https://api.guangyapan.com/nd.bizuserres.s/v1/get_res_center_token';
+  static const String _uploadTaskInfoUrl =
+      'https://api.guangyapan.com/nd.bizuserres.s/v1/file/get_info_by_task_id';
+  static const Set<String> _uploadPendingCodes = {
+    '145',
+    '146',
+    '147',
+    '155',
+    '163',
+  };
+  static const int _uploadMaxPolls = 180;
+  static const int _uploadPollIntervalMs = 1000;
+  static const int _ossPartSize = 8 * 1024 * 1024;
 
   String _hex32() =>
       List.generate(32, (_) => '0123456789abcdef'[_random.nextInt(16)]).join();
@@ -247,8 +266,8 @@ class GuangYaApi {
         'deviceId': deviceId,
         'deviceSign': deviceSign,
         'account': normalized,
-        'nickname': await _fetchNickname(tokens.$1, deviceId, deviceSign) ??
-            normalized,
+        'nickname':
+            await _fetchNickname(tokens.$1, deviceId, deviceSign) ?? normalized,
       };
     }
   }
@@ -414,8 +433,8 @@ class GuangYaApi {
       'deviceId': deviceId,
       'deviceSign': deviceSign,
       'account': normalized,
-      'nickname': await _fetchNickname(tokens.$1, deviceId, deviceSign) ??
-          normalized,
+      'nickname':
+          await _fetchNickname(tokens.$1, deviceId, deviceSign) ?? normalized,
     };
   }
 
@@ -431,10 +450,12 @@ class GuangYaApi {
       final options = _accountOptions(deviceId, deviceSign);
       final response = await _dio.getUri(
         Uri.parse(_userMeUrl),
-        options: Options(headers: {
-          ...?options.headers,
-          'Authorization': 'Bearer $accessToken',
-        }),
+        options: Options(
+          headers: {
+            ...?options.headers,
+            'Authorization': 'Bearer $accessToken',
+          },
+        ),
       );
       final json = _asJson(response);
       if (!_isSuccess(json)) return null;
@@ -455,10 +476,7 @@ class GuangYaApi {
   }) {
     if (token == null && !alwaysSend) return options;
     return Options(
-      headers: {
-        ...?options.headers,
-        'X-Captcha-Token': token ?? '',
-      },
+      headers: {...?options.headers, 'X-Captcha-Token': token ?? ''},
     );
   }
 
@@ -493,7 +511,9 @@ class GuangYaApi {
   }
 
   Map<String, dynamic> _accountNode(Map<String, dynamic> json) =>
-      json['data'] is Map ? Map<String, dynamic>.from(json['data'] as Map) : json;
+      json['data'] is Map
+      ? Map<String, dynamic>.from(json['data'] as Map)
+      : json;
 
   String _accountString(Map<String, dynamic> json, String key) {
     final node = _accountNode(json);
@@ -531,22 +551,24 @@ class GuangYaApi {
     ]);
     final lowerCode = code.toLowerCase();
     final message = switch (true) {
-      _ when serverMessage.toLowerCase().contains('captcha') ||
-          lowerCode.contains('captcha') =>
+      _
+          when serverMessage.toLowerCase().contains('captcha') ||
+              lowerCode.contains('captcha') =>
         '人机验证未通过，请稍后再试',
-      _ when lowerCode.contains('frequent') ||
-          code == '429' ||
-          serverMessage.contains('频繁') =>
+      _
+          when lowerCode.contains('frequent') ||
+              code == '429' ||
+              serverMessage.contains('频繁') =>
         '操作太频繁，请稍后再试',
-      _ when lowerCode.contains('verification') ||
-          lowerCode.contains('code') ||
-          serverMessage.contains('验证码') =>
+      _
+          when lowerCode.contains('verification') ||
+              lowerCode.contains('code') ||
+              serverMessage.contains('验证码') =>
         '验证码不正确或已过期',
       _ => serverMessage.isNotEmpty ? serverMessage : fallback,
     };
     throw GuangYaException(message);
   }
-
 
   // ---------------------------------------------------------------- 业务 API（分享 / 个人盘）
 
@@ -554,10 +576,8 @@ class GuangYaApi {
     String? deviceId,
     String? accessToken,
   }) {
-    String hex(int n) => List.generate(
-          n,
-          (_) => '0123456789abcdef'[_random.nextInt(16)],
-        ).join();
+    String hex(int n) =>
+        List.generate(n, (_) => '0123456789abcdef'[_random.nextInt(16)]).join();
     final trace = '00-${hex(32)}-${hex(16)}-01';
     return {
       'Accept': 'application/json, text/plain, */*',
@@ -570,8 +590,8 @@ class GuangYaApi {
       'did': deviceId?.isNotEmpty == true
           ? deviceId!
           : (businessDeviceId?.isNotEmpty == true
-              ? businessDeviceId!
-              : _publicDeviceId),
+                ? businessDeviceId!
+                : _publicDeviceId),
       if ((accessToken ?? '').isNotEmpty)
         'Authorization': 'Bearer $accessToken',
     };
@@ -587,10 +607,7 @@ class GuangYaApi {
       Uri.parse(url),
       data: body,
       options: Options(
-        headers: _businessHeaders(
-          deviceId: deviceId,
-          accessToken: accessToken,
-        ),
+        headers: _businessHeaders(deviceId: deviceId, accessToken: accessToken),
       ),
     );
     return _asJson(response);
@@ -642,9 +659,7 @@ class GuangYaApi {
     }
 
     final fid = pick(['fileId', 'file_id', 'id', 'resId', 'resourceId']);
-    final name = pick([
-      'fileName', 'name', 'filename', 'dirName', 'title',
-    ]);
+    final name = pick(['fileName', 'name', 'filename', 'dirName', 'title']);
     final sizeText = pick(['fileSize', 'size', 'file_size']);
     final size = int.tryParse(sizeText) ?? 0;
     final resType = '${item['resType'] ?? ''}';
@@ -652,24 +667,41 @@ class GuangYaApi {
     final isDir = switch (resType) {
       '2' => true,
       '1' => false,
-      _ => item['isDir'] == true ||
-          item['isdir'] == true ||
-          item['dir'] == true ||
-          item['isFolder'] == true ||
-          item['folder'] == true ||
-          '${item['dirName'] ?? ''}'.isNotEmpty ||
-          const {'folder', 'dir', 'directory', '0'}
-              .contains('${item['type'] ?? ''}'.toLowerCase()) ||
-          const {'folder', 'dir', 'directory', '0'}
-              .contains('${item['fileType'] ?? ''}'.toLowerCase()) ||
-          (!name.contains('.') && dirType == '1'),
+      _ =>
+        item['isDir'] == true ||
+            item['isdir'] == true ||
+            item['dir'] == true ||
+            item['isFolder'] == true ||
+            item['folder'] == true ||
+            '${item['dirName'] ?? ''}'.isNotEmpty ||
+            const {
+              'folder',
+              'dir',
+              'directory',
+              '0',
+            }.contains('${item['type'] ?? ''}'.toLowerCase()) ||
+            const {
+              'folder',
+              'dir',
+              'directory',
+              '0',
+            }.contains('${item['fileType'] ?? ''}'.toLowerCase()) ||
+            (!name.contains('.') && dirType == '1'),
     };
     final parent = pick(['parentId', 'parentFileId', 'parent_id']);
     final updated = pick([
-      'updatedAt', 'updateTime', 'modifyTime', 'modifiedTime', 'createdAt',
+      'updatedAt',
+      'updateTime',
+      'modifyTime',
+      'modifiedTime',
+      'createdAt',
     ]);
     final thumbnail = pick([
-      'thumbnail', 'thumbnailUrl', 'thumb', 'cover', 'coverUrl',
+      'thumbnail',
+      'thumbnailUrl',
+      'thumb',
+      'cover',
+      'coverUrl',
     ]);
     return ShareFile(
       fid: fid,
@@ -685,8 +717,9 @@ class GuangYaApi {
     );
   }
 
-  List<String> _fileIds(List<ShareFile> files) =>
-      [for (final file in files) file.fid];
+  List<String> _fileIds(List<ShareFile> files) => [
+    for (final file in files) file.fid,
+  ];
 
   /// 分享摘要标题。
   Future<String?> getShareSummary(String shareId) async {
@@ -747,7 +780,8 @@ class GuangYaApi {
     _checkBusiness(json, '获取分享文件列表失败');
     final data = _businessData(json);
     if (data == null) return (const <ShareFile>[], null);
-    final raw = data['list'] ??
+    final raw =
+        data['list'] ??
         data['items'] ??
         data['files'] ??
         data['records'] ??
@@ -757,9 +791,9 @@ class GuangYaApi {
     final hasMore = data.containsKey('hasMore')
         ? data['hasMore'] == true
         : data.containsKey('total')
-            ? ((int.tryParse('${data['total']}') ?? 0) >
-                (int.tryParse(next) ?? files.length))
-            : (files.length >= 100 && next.isNotEmpty);
+        ? ((int.tryParse('${data['total']}') ?? 0) >
+              (int.tryParse(next) ?? files.length))
+        : (files.length >= 100 && next.isNotEmpty);
     return (files, hasMore && next.isNotEmpty ? next : null);
   }
 
@@ -885,7 +919,8 @@ class GuangYaApi {
       _checkBusiness(json, '获取文件列表失败');
       final data = _businessData(json);
       if (data == null) break;
-      final raw = data['list'] ??
+      final raw =
+          data['list'] ??
           data['items'] ??
           data['files'] ??
           data['records'] ??
@@ -1013,9 +1048,7 @@ class GuangYaApi {
     throw const GuangYaException('任务超时，请稍后重试');
   }
 
-  Future<QuotaInfo> getQuota({
-    required String accessToken,
-  }) async {
+  Future<QuotaInfo> getQuota({required String accessToken}) async {
     final json = await _postBusiness(
       'https://api.guangyapan.com/assets/v1/get_assets',
       const <String, dynamic>{},
@@ -1028,6 +1061,398 @@ class GuangYaApi {
     final used = int.tryParse('${data['usedSpaceSize'] ?? ''}') ?? 0;
     return QuotaInfo(used: used, total: total);
   }
+
+  /// 上传文件（对齐 Android `GuangYaApi.upload`）。
+  ///
+  /// 先向业务接口登记 MD5 换 OSS 临时凭据（业务码 156 为秒传命中），
+  /// 再走 OSS V1 直传 / 分段上传，最后轮询任务状态拿 fileId。
+  /// 返回的 fileId 不带 `f:` 前缀。
+  Future<String> upload({
+    required UploadIo io,
+    required UploadSource file,
+    required String parentId,
+    required String accessToken,
+  }) async {
+    io.progress(UploadPhase.preparing, 0);
+    final md5 = await io.digest('MD5');
+    final json = await _postUploadJson(
+      _uploadTokenUrl,
+      {
+        'capacity': 2,
+        'name': file.name,
+        'parentId': parentId,
+        'res': {'fileSize': file.size, 'md5': md5},
+      },
+      accessToken: accessToken,
+      cancelToken: io.cancelToken,
+    );
+    final code = '${json['code'] ?? ''}';
+    if (code != '156') {
+      _checkUpload(json, '创建上传任务失败');
+    }
+    final data = _businessData(json) ?? json;
+    final taskId = '${data['taskId'] ?? ''}'.trim();
+    if (taskId.isEmpty) {
+      throw const UploadException('光鸭未创建上传任务');
+    }
+    if (code != '156') {
+      String field(String key) {
+        final direct = '${data[key] ?? ''}'.trim();
+        if (direct.isNotEmpty) return direct;
+        final creds = data['creds'];
+        if (creds is Map) return '${creds[key] ?? ''}'.trim();
+        return '';
+      }
+
+      await _ossUpload(
+        io: io,
+        file: file,
+        endpoint: _firstNonBlank([
+          '${data['fullEndPoint'] ?? ''}',
+          '${data['endPoint'] ?? ''}',
+        ]),
+        bucket: '${data['bucketName'] ?? ''}',
+        objectKey: '${data['objectPath'] ?? ''}',
+        accessKey: _firstNonBlank([field('accessKeyID'), field('accessKeyId')]),
+        secretKey: field('secretAccessKey'),
+        securityToken: field('sessionToken'),
+      );
+    }
+    io.progress(UploadPhase.finishing, file.size);
+    for (var poll = 0; poll < _uploadMaxPolls; poll++) {
+      io.cancelToken.throwIfCancelled();
+      final status = await _postUploadJson(
+        _uploadTaskInfoUrl,
+        {'taskId': taskId},
+        accessToken: accessToken,
+        cancelToken: io.cancelToken,
+      );
+      final fileId = '${_businessData(status)?['fileId'] ?? ''}'.trim();
+      if (fileId.isNotEmpty) return fileId;
+      final statusCode = '${status['code'] ?? ''}';
+      if (statusCode.isNotEmpty &&
+          statusCode != '0' &&
+          !_uploadPendingCodes.contains(statusCode)) {
+        _checkUpload(status, '查询上传结果失败');
+      }
+      await Future<void>.delayed(
+        const Duration(milliseconds: _uploadPollIntervalMs),
+      );
+    }
+    throw const UploadException('光鸭正在校验上传内容，请稍后刷新列表');
+  }
+
+  Future<Map<String, dynamic>> _postUploadJson(
+    String url,
+    Map<String, dynamic> body, {
+    required String accessToken,
+    required UploadCancelToken cancelToken,
+  }) async {
+    final payload = utf8.encode(jsonEncode(body));
+    final response = await const UploadHttp().send(
+      method: 'POST',
+      url: url,
+      headers: _businessHeaders(accessToken: accessToken),
+      body: Stream<List<int>>.value(payload),
+      contentLength: payload.length,
+      cancelToken: cancelToken,
+    );
+    final json = _decodeUploadJson(response.text);
+    if (json == null) {
+      if (response.text.trim().isEmpty) {
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          throw UploadException('请求失败（HTTP ${response.statusCode}）');
+        }
+        throw const UploadException('请求失败：响应为空');
+      }
+      throw UploadException('响应解析失败（HTTP ${response.statusCode}）');
+    }
+    return json;
+  }
+
+  void _checkUpload(Map<String, dynamic> json, String fallback) {
+    try {
+      _checkBusiness(json, fallback);
+    } on GuangYaException catch (error) {
+      throw UploadException(error.message);
+    }
+  }
+
+  /// OSS V1 临时凭据直传（对齐 Android `UploadIo.ossMultipart`）。
+  Future<void> _ossUpload({
+    required UploadIo io,
+    required UploadSource file,
+    required String endpoint,
+    required String bucket,
+    required String objectKey,
+    required String accessKey,
+    required String secretKey,
+    required String securityToken,
+  }) async {
+    if (endpoint.trim().isEmpty ||
+        bucket.trim().isEmpty ||
+        objectKey.trim().isEmpty ||
+        accessKey.trim().isEmpty ||
+        secretKey.trim().isEmpty) {
+      throw const UploadException('网盘未返回完整上传凭据');
+    }
+    var base = endpoint.trim();
+    if (!base.startsWith('http://') && !base.startsWith('https://')) {
+      base = 'https://$base';
+    }
+    final schemeEnd = base.indexOf('://') + 3;
+    final originRest = base
+        .substring(schemeEnd)
+        .replaceFirst(RegExp(r'/+$'), '');
+    final host = originRest.split('/').first;
+    final finalHost = host.startsWith('$bucket.') ? host : '$bucket.$host';
+    final baseUrl = '${base.substring(0, schemeEnd)}$finalHost';
+    final objectPath = objectKey.split('/').map(_escapeUpload).join('/');
+    final url = '$baseUrl/$objectPath';
+
+    String signature(
+      String method,
+      String type,
+      String date,
+      String canonical,
+    ) {
+      final tokenPart = securityToken.trim().isEmpty
+          ? ''
+          : 'x-oss-security-token:$securityToken\n';
+      final toSign =
+          '$method\n\n$type\n$date\n$tokenPart/$bucket/$objectKey$canonical';
+      final digest = Hmac(
+        sha1,
+        utf8.encode(secretKey),
+      ).convert(utf8.encode(toSign));
+      return 'OSS $accessKey:${base64Encode(digest.bytes)}';
+    }
+
+    bool successful(UploadHttpResponse response) =>
+        response.statusCode >= 200 && response.statusCode < 300;
+
+    Future<UploadHttpResponse> request({
+      required String method,
+      Map<String, String> parameters = const {},
+      String? body,
+      int? start,
+      int? end,
+    }) async {
+      final date = _httpDateUpload();
+      final type = start == null ? 'application/xml' : file.mimeType;
+      final keys = parameters.keys.toList()..sort();
+      final canonicalQuery = keys
+          .map((key) {
+            final value = parameters[key] ?? '';
+            return value.isEmpty
+                ? _escapeUpload(key)
+                : '${_escapeUpload(key)}=${_escapeUpload(value)}';
+          })
+          .join('&');
+      final canonical = canonicalQuery.isEmpty ? '' : '?$canonicalQuery';
+      final target = canonicalQuery.isEmpty ? url : '$url?$canonicalQuery';
+      final headers = <String, String>{
+        'Authorization': signature(method, type, date, canonical),
+        'Date': date,
+        'Content-Type': type,
+        if (securityToken.trim().isNotEmpty)
+          'x-oss-security-token': securityToken,
+      };
+      final payload = utf8.encode(body ?? '');
+      var attempt = 0;
+      while (true) {
+        io.cancelToken.throwIfCancelled();
+        try {
+          return await const UploadHttp().send(
+            method: method,
+            url: target,
+            headers: headers,
+            body: start == null
+                ? Stream<List<int>>.value(payload)
+                : io.open(start: start, end: end ?? file.size),
+            contentLength: start == null
+                ? payload.length
+                : (end ?? file.size) - start,
+            cancelToken: io.cancelToken,
+            onSent: start == null
+                ? null
+                : (sent) => io.progress(UploadPhase.uploading, start + sent),
+          );
+        } on UploadException catch (error) {
+          if (error.cancelled || io.cancelToken.isCancelled) rethrow;
+          final retryable =
+              error.message.startsWith('网络错误：') ||
+              error.message.startsWith('上传请求失败：') ||
+              error.message == '上传响应超时';
+          if (start == null || attempt >= 1 || !retryable) rethrow;
+          attempt++;
+          await Future<void>.delayed(Duration(milliseconds: 500 * attempt));
+        }
+      }
+    }
+
+    if (file.size == 0) {
+      final response = await request(method: 'PUT', start: 0, end: 0);
+      if (!successful(response) || _xmlErrorUpload(response.text)) {
+        throw UploadException('网盘上传服务返回错误（HTTP ${response.statusCode}）');
+      }
+      return;
+    }
+
+    final init = await request(
+      method: 'POST',
+      parameters: const {'uploads': ''},
+    );
+    if (!successful(init) || _xmlErrorUpload(init.text)) {
+      throw UploadException('网盘无法创建分段上传（HTTP ${init.statusCode}）');
+    }
+    final uploadId = _xmlValueUpload(init.text, 'UploadId');
+    if (uploadId.trim().isEmpty) {
+      throw const UploadException('网盘未创建分段上传任务');
+    }
+
+    final partSize = max(_ossPartSize, (file.size + 8999) ~/ 9000);
+    final etags = <String>[];
+    var offset = 0;
+    var completed = false;
+    try {
+      while (offset < file.size) {
+        final stop = min(file.size, offset + partSize);
+        final part = await request(
+          method: 'PUT',
+          parameters: {
+            'partNumber': '${etags.length + 1}',
+            'uploadId': uploadId,
+          },
+          start: offset,
+          end: stop,
+        );
+        if (!successful(part)) {
+          throw UploadException('文件上传失败（HTTP ${part.statusCode}）');
+        }
+        final etag = part.headers['etag'] ?? '';
+        if (etag.trim().isEmpty) {
+          throw const UploadException('网盘未确认上传分段');
+        }
+        etags.add(etag);
+        offset = stop;
+      }
+      io.progress(UploadPhase.finishing, file.size);
+      final merged = await request(
+        method: 'POST',
+        parameters: {'uploadId': uploadId},
+        body: _completeXmlUpload(etags),
+      );
+      if (!successful(merged) || _xmlErrorUpload(merged.text)) {
+        throw const UploadException('网盘未完成分段合并');
+      }
+      completed = true;
+    } finally {
+      if (!completed && !io.cancelToken.isCancelled) {
+        try {
+          await request(method: 'DELETE', parameters: {'uploadId': uploadId});
+        } on UploadException {
+          // 取消失败不影响原始异常
+        }
+      }
+    }
+  }
+
+  static Map<String, dynamic>? _decodeUploadJson(String raw) {
+    if (raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      // 落到下面
+    }
+    return null;
+  }
+
+  static String _escapeUpload(String value) {
+    final buffer = StringBuffer();
+    for (final byte in utf8.encode(value)) {
+      final code = byte & 0xFF;
+      final safe =
+          (code >= 0x30 && code <= 0x39) ||
+          (code >= 0x41 && code <= 0x5A) ||
+          (code >= 0x61 && code <= 0x7A) ||
+          code == 0x2E ||
+          code == 0x2D ||
+          code == 0x5F ||
+          code == 0x7E;
+      if (safe) {
+        buffer.writeCharCode(code);
+      } else {
+        buffer
+          ..write('%')
+          ..write(code.toRadixString(16).toUpperCase().padLeft(2, '0'));
+      }
+    }
+    return buffer.toString();
+  }
+
+  static String _httpDateUpload() {
+    const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final utc = DateTime.now().toUtc();
+    final day = utc.day.toString().padLeft(2, '0');
+    final hour = utc.hour.toString().padLeft(2, '0');
+    final minute = utc.minute.toString().padLeft(2, '0');
+    final second = utc.second.toString().padLeft(2, '0');
+    return '${weekdays[utc.weekday - 1]}, $day '
+        '${months[utc.month - 1]} ${utc.year} '
+        '$hour:$minute:$second GMT';
+  }
+
+  static bool _xmlErrorUpload(String body) =>
+      RegExp(r'<(?:[\w-]+:)?Error(?:\s|>)').hasMatch(body);
+
+  static String _xmlValueUpload(String body, String tag) {
+    final match = RegExp('<$tag>([\\s\\S]*?)</$tag>').firstMatch(body);
+    final value = match?.group(1) ?? '';
+    return value
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&apos;', "'")
+        .replaceAll('&amp;', '&');
+  }
+
+  static String _completeXmlUpload(List<String> etags) {
+    final buffer = StringBuffer('<CompleteMultipartUpload>');
+    for (var index = 0; index < etags.length; index++) {
+      buffer
+        ..write('<Part><PartNumber>')
+        ..write(index + 1)
+        ..write('</PartNumber><ETag>')
+        ..write(_xmlEscapeUpload(etags[index]))
+        ..write('</ETag></Part>');
+    }
+    buffer.write('</CompleteMultipartUpload>');
+    return buffer.toString();
+  }
+
+  static String _xmlEscapeUpload(String value) => value
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&apos;');
 
   String _firstNonBlank(List<String> values) {
     for (final value in values) {

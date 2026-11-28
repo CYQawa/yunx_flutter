@@ -52,7 +52,8 @@ class _DownloadLiveStatsLineState extends State<DownloadLiveStatsLine> {
       curve: Curves.easeOutCubic,
       builder: (context, factor, child) => ClipRect(
         child: Align(
-          alignment: Alignment.topCenter,
+          alignment: AlignmentDirectional.topStart,
+          widthFactor: 1,
           heightFactor: factor,
           child: Opacity(opacity: factor, child: child),
         ),

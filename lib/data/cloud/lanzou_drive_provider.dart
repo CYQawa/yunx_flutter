@@ -10,6 +10,8 @@ import '../auth/account_repository.dart';
 import '../network/lanzou_api.dart';
 import '../network/quark_models.dart';
 import '../network/share_platform.dart';
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import 'drive_provider.dart';
 
 /// 蓝奏云：HTML 分享页解析/匿名直链 + 个人网盘。
@@ -48,6 +50,9 @@ class LanzouDriveProvider extends DriveProvider {
 
   @override
   bool get supportsShareCreate => true;
+
+  @override
+  bool get supportsUpload => true;
 
   @override
   String get rootFid => LanzouApi.rootFolderId;
@@ -302,6 +307,25 @@ class LanzouDriveProvider extends DriveProvider {
 
   @override
   Future<QuotaInfo?> getQuota({required Account account}) async => null;
+
+  @override
+  Future<void> uploadFile({
+    required Account account,
+    required String parentFid,
+    required List<String> parentPath,
+    required UploadSource source,
+    required UploadIo io,
+  }) async {
+    final params = await _params(account);
+    await _api.upload(
+      io: io,
+      file: source,
+      parentFolderId: _folderNumeric(parentFid),
+      cookie: _cookie(account),
+      uid: params.uid,
+      vei: params.vei,
+    );
+  }
 
   @override
   void dispose() {}

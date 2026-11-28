@@ -17,9 +17,12 @@ import '../../data/cloud/drive_provider.dart';
 import '../../data/network/quark_models.dart';
 import '../../data/download/download_headers.dart';
 import '../../data/network/share_platform.dart';
+import '../../data/upload/upload_picker.dart';
+import '../../data/upload/upload_runner.dart';
 import '../../ui/cloud/cloud_widgets.dart';
 import '../../ui/cloud/download_link_views.dart';
 import '../../ui/cloud/file_action_sheet.dart';
+import '../../ui/cloud/upload_progress_dialog.dart';
 import '../../ui/snackbar.dart';
 import '../download/download_controller.dart';
 import '../preview/preview_kind.dart';
@@ -27,7 +30,7 @@ import '../preview/preview_page.dart';
 
 /// 个人网盘页（所有网盘共用）：目录浏览、取直链、新建文件夹、重命名、移动、删除、创建分享。
 ///
-/// 对齐原版 `CloudDriveScreen` / 各平台 `*CloudScreen` 的主链路；上传不在本页范围。
+/// 对齐原版 `CloudDriveScreen` / 各平台 `*CloudScreen` 的主链路，包含新建文件夹与上传。
 class CloudDrivePage extends StatefulWidget {
   const CloudDrivePage({
     super.key,
@@ -52,6 +55,8 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
   String? _busyMessage;
   bool _selectionMode = false;
   final Set<String> _selected = {};
+  final UploadRunner _uploads = UploadRunner();
+  final UploadPicker _uploadPicker = const UploadPicker();
 
   bool _searchOpen = false;
   final _searchController = TextEditingController();
@@ -79,6 +84,7 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
 
   @override
   void dispose() {
+    _uploads.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -262,6 +268,33 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
       if (!mounted) return;
       setState(() => _busyMessage = null);
       showYunxSnackBar(context, e.toString());
+    }
+  }
+
+  Future<void> _pickUpload() async {
+    if (_uploads.isRunning || !_provider.supportsUpload) return;
+    final sources = await _uploadPicker.pickFiles();
+    if (!mounted || sources.isEmpty) return;
+    final parentFid = _currentFid;
+    final parentPath = [for (final item in _path) item.name];
+    setState(() {});
+    final outcome = await _uploads.start(
+      provider: _provider,
+      account: widget.account,
+      parentFid: parentFid,
+      parentPath: parentPath,
+      sources: sources,
+    );
+    if (!mounted) return;
+    setState(() {});
+    await _reload();
+    if (!mounted) return;
+    if (outcome.cancelled) {
+      showYunxSnackBar(context, '已取消上传');
+    } else if (outcome.failed > 0) {
+      showYunxSnackBar(context, outcome.error ?? '上传失败');
+    } else if (outcome.uploaded > 0) {
+      showYunxSnackBar(context, '已上传 ${outcome.uploaded} 个文件');
     }
   }
 
@@ -673,10 +706,34 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
                     color: _searchOpen ? theme.colorScheme.primary : null,
                   ),
                 ),
-                IconButton(
+                PopupMenuButton<String>(
                   tooltip: '新建',
-                  onPressed: _createFolder,
                   icon: const Icon(Icons.add),
+                  onSelected: (value) {
+                    if (value == 'folder') _createFolder();
+                    if (value == 'upload') _pickUpload();
+                  },
+                  itemBuilder: (context) => [
+                    const PopupMenuItem(
+                      value: 'folder',
+                      child: ListTile(
+                        leading: Icon(Icons.create_new_folder_outlined),
+                        title: Text('新建文件夹'),
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'upload',
+                      enabled: _provider.supportsUpload,
+                      child: ListTile(
+                        leading: const Icon(Icons.upload_file_outlined),
+                        title: Text(
+                          _provider.supportsUpload ? '上传文件' : '上传文件（暂不支持）',
+                        ),
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                  ],
                 ),
                 IconButton(
                   tooltip: '刷新',
@@ -726,6 +783,25 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
                     ),
                   ),
                 ),
+              ),
+            ),
+          if (_uploads.isRunning)
+            Positioned.fill(
+              child: AnimatedBuilder(
+                animation: _uploads,
+                builder: (context, _) {
+                  final progress = _uploads.progress;
+                  if (progress == null) return const SizedBox.shrink();
+                  return ColoredBox(
+                    color: theme.colorScheme.scrim.withValues(alpha: 0.32),
+                    child: Center(
+                      child: UploadProgressDialog(
+                        progress: progress,
+                        onCancel: _uploads.cancel,
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
         ],

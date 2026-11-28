@@ -10,8 +10,11 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import 'http_client.dart';
 import 'quark_models.dart';
+import 'quark_upload.dart';
 import 'session_cookie.dart';
 import 'uc_constants.dart';
 
@@ -642,6 +645,24 @@ class UCApi {
     );
   }
 
+  // ---------- 上传 ----------
+
+  /// 上传单个文件（对齐 Android 版 UCApi.upload）。
+  Future<void> upload({
+    required UploadIo io,
+    required UploadSource source,
+    required String parentFid,
+    required String cookie,
+  }) async {
+    await QuarkUpload(
+      apiBase: UCConstants.apiBase,
+      product: 'UCBrowser',
+      origin: UCConstants.webOrigin,
+      userAgent: UCConstants.userAgent,
+      post: (url, body) => _postJsonRaw(url, body, cookie),
+    ).upload(io: io, source: source, parentFid: parentFid);
+  }
+
   void dispose() => _dio.close(force: true);
 
   // ---------- 内部 ----------
@@ -663,6 +684,49 @@ class UCApi {
       ),
     );
     return _unwrap(_decode(response));
+  }
+
+  /// 上传链路的原始 POST：错误统一转成 [UploadException]。
+  Future<Map<String, dynamic>> _postJsonRaw(
+    String url,
+    Map<String, dynamic> body,
+    String cookie,
+  ) async {
+    final Response<dynamic> response;
+    try {
+      response = await _dio.postUri(
+        Uri.parse(url),
+        data: body,
+        options: Options(
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': UCConstants.userAgent,
+            if (cookie.isNotEmpty) 'Cookie': cookie,
+          },
+        ),
+      );
+    } on DioException catch (e) {
+      throw UploadException('上传请求失败：${e.message ?? e.type.name}');
+    }
+    final raw = response.data;
+    if (raw == null || (raw is String && raw.isEmpty)) {
+      throw const UploadException('请求失败：响应为空');
+    }
+    final Map<String, dynamic> json;
+    try {
+      json = _decode(response);
+    } on QuarkApiException catch (e) {
+      throw UploadException(e.message);
+    }
+    final status = (json['status'] as num?)?.toInt() ?? 0;
+    if (status != 200) {
+      final message = '${json['message'] ?? ''}'.trim();
+      throw UploadException(message.isEmpty ? '上传请求失败' : message);
+    }
+    final data = json['data'];
+    if (data is Map<String, dynamic>) return data;
+    if (data is Map) return Map<String, dynamic>.from(data);
+    return <String, dynamic>{};
   }
 
   Map<String, dynamic> _decode(Response<dynamic> response) {

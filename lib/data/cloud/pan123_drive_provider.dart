@@ -11,6 +11,8 @@ import '../network/credential_text.dart';
 import '../network/pan123_api.dart';
 import '../network/quark_models.dart';
 import '../network/share_platform.dart';
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import 'drive_provider.dart';
 
 /// 123 云盘：匿名分享列表 + 登录后签名取链 + 个人网盘。
@@ -32,6 +34,9 @@ class Pan123DriveProvider extends DriveProvider {
 
   @override
   bool get supportsCloud => true;
+
+  @override
+  bool get supportsUpload => true;
 
   @override
   bool get supportsShareCreate => true;
@@ -211,6 +216,21 @@ class Pan123DriveProvider extends DriveProvider {
   @override
   Future<QuotaInfo?> getQuota({required Account account}) =>
       _api.getQuota(token: _token(account));
+
+  @override
+  Future<void> uploadFile({
+    required Account account,
+    required String parentFid,
+    required List<String> parentPath,
+    required UploadSource source,
+    required UploadIo io,
+  }) async {
+    final token = _token(account);
+    if (token.isEmpty) {
+      throw const Pan123Exception('请先登录 123 云盘');
+    }
+    await _api.upload(io: io, parentFileId: _folderId(parentFid), token: token);
+  }
 
   @override
   void dispose() => _api.dispose();

@@ -11,6 +11,8 @@ import '../auth/xunlei_token_service.dart';
 import '../network/quark_models.dart';
 import '../network/share_platform.dart';
 import '../network/xunlei_api.dart';
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import 'drive_provider.dart';
 
 class _XunleiCreds {
@@ -35,9 +37,10 @@ class XunleiDriveProvider extends DriveProvider {
     XunleiApi? api,
     this.repository,
     XunleiTokenService? tokenService,
-  })  : _api = api ?? XunleiApi(),
-        _tokenService = tokenService ??
-            (repository == null ? null : XunleiTokenService(repository));
+  }) : _api = api ?? XunleiApi(),
+       _tokenService =
+           tokenService ??
+           (repository == null ? null : XunleiTokenService(repository));
 
   final XunleiApi _api;
   final AccountRepository? repository;
@@ -62,6 +65,9 @@ class XunleiDriveProvider extends DriveProvider {
   bool get supportsCloud => true;
 
   @override
+  bool get supportsUpload => true;
+
+  @override
   bool get supportsShareCreate => true;
 
   @override
@@ -83,9 +89,8 @@ class XunleiDriveProvider extends DriveProvider {
       current = await tokens.ensureFresh(current);
     }
     final access = current.credential['accessToken'] ?? '';
-    final captcha = _captchas[current.id] ??
-        current.credential['captchaToken'] ??
-        '';
+    final captcha =
+        _captchas[current.id] ?? current.credential['captchaToken'] ?? '';
     final userId = current.credential['userId'] ?? XunleiApi.jwtSub(access);
     return _XunleiCreds(
       account: current,
@@ -131,10 +136,12 @@ class XunleiDriveProvider extends DriveProvider {
         account: refreshed,
         accessToken: refreshed.credential['accessToken'] ?? '',
         deviceId: _deviceId(refreshed),
-        captchaToken: _captchas[refreshed.id] ??
+        captchaToken:
+            _captchas[refreshed.id] ??
             refreshed.credential['captchaToken'] ??
             '',
-        userId: refreshed.credential['userId'] ??
+        userId:
+            refreshed.credential['userId'] ??
             XunleiApi.jwtSub(refreshed.credential['accessToken'] ?? ''),
       );
       return call(creds);
@@ -163,11 +170,7 @@ class XunleiDriveProvider extends DriveProvider {
     Account? account,
   }) async {
     _passCodes[shareId] = pwd ?? '';
-    return ShareSession(
-      shareId: shareId,
-      stoken: shareId,
-      title: '迅雷网盘分享',
-    );
+    return ShareSession(shareId: shareId, stoken: shareId, title: '迅雷网盘分享');
   }
 
   @override
@@ -301,121 +304,134 @@ class XunleiDriveProvider extends DriveProvider {
     required ShareSession session,
     required ShareFile file,
     required String toDirFid,
-  }) =>
-      _withAuth(account, (creds) async {
-        await _api.restoreShare(
-          shareId: session.shareId,
-          passCodeToken: _passCodeTokens[session.shareId] ?? '',
-          parentFolderId: toDirFid,
-          fileId: file.fid,
-          accessToken: creds.accessToken,
-          deviceId: creds.deviceId,
-          captchaToken: creds.captchaToken,
-          userId: creds.userId,
-        );
-      });
+  }) => _withAuth(account, (creds) async {
+    await _api.restoreShare(
+      shareId: session.shareId,
+      passCodeToken: _passCodeTokens[session.shareId] ?? '',
+      parentFolderId: toDirFid,
+      fileId: file.fid,
+      accessToken: creds.accessToken,
+      deviceId: creds.deviceId,
+      captchaToken: creds.captchaToken,
+      userId: creds.userId,
+    );
+  });
 
   @override
   Future<List<ShareFile>> listCloudFiles({
     required Account account,
     String dirFid = '',
-  }) =>
-      _withAuth(
-        account,
-        (creds) => _api.getFiles(
-          parentId: dirFid,
-          accessToken: creds.accessToken,
-          deviceId: creds.deviceId,
-          captchaToken: creds.captchaToken,
-          userId: creds.userId,
-        ),
-      );
+  }) => _withAuth(
+    account,
+    (creds) => _api.getFiles(
+      parentId: dirFid,
+      accessToken: creds.accessToken,
+      deviceId: creds.deviceId,
+      captchaToken: creds.captchaToken,
+      userId: creds.userId,
+    ),
+  );
 
   @override
   Future<DownloadLink> getCloudDownloadLink({
     required Account account,
     required ShareFile file,
-  }) =>
-      _withAuth(
-        account,
-        (creds) => _api.getFileDetail(
-          fileId: file.fid,
-          accessToken: creds.accessToken,
-          deviceId: creds.deviceId,
-          captchaToken: creds.captchaToken,
-          userId: creds.userId,
-        ),
-      );
+  }) => _withAuth(
+    account,
+    (creds) => _api.getFileDetail(
+      fileId: file.fid,
+      accessToken: creds.accessToken,
+      deviceId: creds.deviceId,
+      captchaToken: creds.captchaToken,
+      userId: creds.userId,
+    ),
+  );
 
   @override
   Future<void> createFolder({
     required Account account,
     required String parentFid,
     required String name,
-  }) =>
-      _withAuth(
-        account,
-        (creds) => _api.createFolder(
-          name: name,
-          parentId: parentFid,
-          accessToken: creds.accessToken,
-          deviceId: creds.deviceId,
-          captchaToken: creds.captchaToken,
-          userId: creds.userId,
-        ),
-      );
+  }) => _withAuth(
+    account,
+    (creds) => _api.createFolder(
+      name: name,
+      parentId: parentFid,
+      accessToken: creds.accessToken,
+      deviceId: creds.deviceId,
+      captchaToken: creds.captchaToken,
+      userId: creds.userId,
+    ),
+  );
 
   @override
   Future<void> renameFile({
     required Account account,
     required ShareFile file,
     required String newName,
-  }) =>
-      _withAuth(
-        account,
-        (creds) => _api.renameFile(
-          fileId: file.fid,
-          name: newName,
-          accessToken: creds.accessToken,
-          deviceId: creds.deviceId,
-          captchaToken: creds.captchaToken,
-          userId: creds.userId,
-        ),
-      );
+  }) => _withAuth(
+    account,
+    (creds) => _api.renameFile(
+      fileId: file.fid,
+      name: newName,
+      accessToken: creds.accessToken,
+      deviceId: creds.deviceId,
+      captchaToken: creds.captchaToken,
+      userId: creds.userId,
+    ),
+  );
 
   @override
   Future<void> moveFiles({
     required Account account,
     required List<ShareFile> files,
     required String toDirFid,
-  }) =>
-      _withAuth(
-        account,
-        (creds) => _api.moveFiles(
-          ids: [for (final file in files) file.fid],
-          toParentId: toDirFid,
-          accessToken: creds.accessToken,
-          deviceId: creds.deviceId,
-          captchaToken: creds.captchaToken,
-          userId: creds.userId,
-        ),
-      );
+  }) => _withAuth(
+    account,
+    (creds) => _api.moveFiles(
+      ids: [for (final file in files) file.fid],
+      toParentId: toDirFid,
+      accessToken: creds.accessToken,
+      deviceId: creds.deviceId,
+      captchaToken: creds.captchaToken,
+      userId: creds.userId,
+    ),
+  );
 
   @override
   Future<void> deleteFiles({
     required Account account,
     required List<ShareFile> files,
-  }) =>
-      _withAuth(
-        account,
-        (creds) => _api.deleteFiles(
-          ids: [for (final file in files) file.fid],
-          accessToken: creds.accessToken,
-          deviceId: creds.deviceId,
-          captchaToken: creds.captchaToken,
-          userId: creds.userId,
-        ),
-      );
+  }) => _withAuth(
+    account,
+    (creds) => _api.deleteFiles(
+      ids: [for (final file in files) file.fid],
+      accessToken: creds.accessToken,
+      deviceId: creds.deviceId,
+      captchaToken: creds.captchaToken,
+      userId: creds.userId,
+    ),
+  );
+
+  @override
+  Future<void> uploadFile({
+    required Account account,
+    required String parentFid,
+    required List<String> parentPath,
+    required UploadSource source,
+    required UploadIo io,
+  }) => _withAuth(
+    account,
+    (creds) => _api.upload(
+      io: io,
+      source: source,
+      parentId: parentFid,
+      accessToken: creds.accessToken,
+      deviceId: creds.deviceId,
+      captchaToken: creds.captchaToken,
+      userId: creds.userId,
+    ),
+  );
 
   @override
   Future<ShareInfo> createShare({
@@ -448,16 +464,15 @@ class XunleiDriveProvider extends DriveProvider {
   }
 
   @override
-  Future<QuotaInfo?> getQuota({required Account account}) =>
-      _withAuth(
-        account,
-        (creds) => _api.getQuota(
-          accessToken: creds.accessToken,
-          deviceId: creds.deviceId,
-          captchaToken: creds.captchaToken,
-          userId: creds.userId,
-        ),
-      );
+  Future<QuotaInfo?> getQuota({required Account account}) => _withAuth(
+    account,
+    (creds) => _api.getQuota(
+      accessToken: creds.accessToken,
+      deviceId: creds.deviceId,
+      captchaToken: creds.captchaToken,
+      userId: creds.userId,
+    ),
+  );
 
   @override
   void dispose() => _api.dispose();

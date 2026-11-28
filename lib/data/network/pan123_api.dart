@@ -8,11 +8,16 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 
+import '../upload/upload_http.dart';
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import 'http_client.dart';
 import 'pan123_device_id.dart';
 import 'quark_models.dart';
@@ -45,6 +50,14 @@ class Pan123Api {
   static const String fileModPidUrl = '$apiBase/b/api/file/mod_pid';
   static const String fileUploadRequestUrl =
       '$apiBase/b/api/file/upload_request';
+  static const String fileS3UploadAuthUrl =
+      '$apiBase/b/api/file/s3_upload_object/auth';
+  static const String fileS3ReparePartsUrl =
+      '$apiBase/b/api/file/s3_repare_upload_parts_batch';
+  static const String fileUploadCompleteUrl =
+      '$apiBase/b/api/file/upload_complete';
+  static const String fileUploadCompleteV2Url =
+      '$apiBase/b/api/file/upload_complete/v2';
   static const String shareCreateUrl = '$apiBase/b/api/share/create';
   static const String userInfoUrl = '$apiBase/b/api/user/info';
   static const String signInUrl = 'https://user.123pan.cn/api/user/sign_in';
@@ -396,6 +409,377 @@ class Pan123Api {
       throw const Pan123Exception('123 云盘未返回文件夹 ID');
     }
     return id;
+  }
+
+  // ---------- 上传 ----------
+
+  /// 个人盘上传：MD5 秒传 → 服务端预签名分片；无 UploadId 时退回 S3 直传。
+  Future<String> upload({
+    required UploadIo io,
+    required String parentFileId,
+    required String token,
+  }) async {
+    final source = io.source;
+    final size = source.size;
+    io.progress(UploadPhase.preparing, 0);
+    final etag = await io.digest('MD5');
+    final request = await _postAuth(
+      fileUploadRequestUrl,
+      '/b/api/file/upload_request',
+      {
+        'driveId': 0,
+        'duplicate': 1,
+        'etag': etag,
+        'fileName': source.name,
+        'parentFileId': int.tryParse(parentFileId) ?? 0,
+        'size': size,
+        'type': 0,
+      },
+      token,
+    );
+    _checkOk(request, '创建上传任务失败');
+    final data = request['data'];
+    if (data is! Map<String, dynamic>) {
+      throw const Pan123Exception('123 未返回上传任务');
+    }
+    final info = data['Info'];
+    final fileId = _firstNonEmpty([
+      if (info is Map) '${info['FileId'] ?? ''}',
+      '${data['FileId'] ?? ''}',
+      '${data['fileId'] ?? ''}',
+    ]);
+    if (fileId.isEmpty || fileId == '0') {
+      throw const Pan123Exception('123 未返回上传文件标识');
+    }
+    if (_bool(data['Reuse'])) {
+      io.progress(UploadPhase.finishing, size);
+      return fileId;
+    }
+    final key = '${data['Key'] ?? ''}';
+    if (key.isEmpty) {
+      throw const Pan123Exception('123 未创建上传任务');
+    }
+    final uploadId = '${data['UploadId'] ?? ''}';
+    final accessKeyId = '${data['AccessKeyId'] ?? ''}';
+    final secretAccessKey = '${data['SecretAccessKey'] ?? ''}';
+
+    if (uploadId.isEmpty &&
+        accessKeyId.isNotEmpty &&
+        secretAccessKey.isNotEmpty) {
+      await _s3Multipart(
+        io: io,
+        endpoint: '${data['EndPoint'] ?? ''}',
+        bucket: '${data['Bucket'] ?? ''}',
+        objectKey: key,
+        accessKey: accessKeyId,
+        secretKey: secretAccessKey,
+        region: '123pan',
+        securityToken: '${data['SessionToken'] ?? ''}',
+        pathStyle: true,
+      );
+      io.progress(UploadPhase.finishing, size);
+      final completed = await _postAuth(
+        fileUploadCompleteUrl,
+        '/b/api/file/upload_complete',
+        {'fileId': int.tryParse(fileId) ?? 0},
+        token,
+      );
+      _checkOk(completed, '合并上传分段失败');
+      return fileId;
+    }
+
+    if (uploadId.isEmpty) {
+      throw const Pan123Exception('123 未返回上传凭据');
+    }
+    final common = <String, dynamic>{
+      'StorageNode': data['StorageNode'],
+      'bucket': '${data['Bucket'] ?? ''}',
+      'key': key,
+      'uploadId': uploadId,
+    };
+    const chunkSize = 16 * 1024 * 1024;
+    final count = max(1, (size + chunkSize - 1) ~/ chunkSize);
+    for (var index = 0; index < count; index++) {
+      final single = count == 1;
+      final json = await _postAuth(
+        single ? fileS3UploadAuthUrl : fileS3ReparePartsUrl,
+        single
+            ? '/b/api/file/s3_upload_object/auth'
+            : '/b/api/file/s3_repare_upload_parts_batch',
+        {...common, 'partNumberStart': index + 1, 'partNumberEnd': index + 2},
+        token,
+      );
+      _checkOk(json, '获取上传地址失败');
+      final responseData = json['data'];
+      final urls = responseData is Map ? responseData['presignedUrls'] : null;
+      final url = urls is Map ? '${urls['${index + 1}'] ?? ''}' : '';
+      if (url.isEmpty) {
+        throw const Pan123Exception('123 未返回上传地址');
+      }
+      final start = index * chunkSize;
+      final end = min(size, start + chunkSize);
+      final response = await _sendUploadPart(url, io, start, end, retries: 1);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Pan123Exception('文件上传失败（HTTP ${response.statusCode}）');
+      }
+    }
+
+    io.progress(UploadPhase.finishing, size);
+    final completed = await _postAuth(
+      fileUploadCompleteV2Url,
+      '/b/api/file/upload_complete/v2',
+      {
+        ...common,
+        'fileId': int.tryParse(fileId) ?? 0,
+        'fileSize': size,
+        'isMultipart': count > 1,
+      },
+      token,
+    );
+    _checkOk(completed, '合并上传分段失败');
+    final completedData = completed['data'];
+    final fileInfo = completedData is Map ? completedData['file_info'] : null;
+    final completedId = fileInfo is Map ? '${fileInfo['FileId'] ?? ''}' : '';
+    return completedId.isNotEmpty && completedId != '0' ? completedId : fileId;
+  }
+
+  Future<UploadHttpResponse> _sendUploadPart(
+    String url,
+    UploadIo io,
+    int start,
+    int end, {
+    required int retries,
+  }) async {
+    var attempt = 0;
+    while (true) {
+      io.cancelToken.throwIfCancelled();
+      try {
+        return await const UploadHttp().send(
+          method: 'PUT',
+          url: url,
+          body: io.open(start: start, end: end),
+          contentLength: end - start,
+          cancelToken: io.cancelToken,
+          onSent: (sent) => io.progress(UploadPhase.uploading, start + sent),
+        );
+      } catch (error) {
+        final retryable = error is UploadException || error is IOException;
+        if (!retryable || io.cancelToken.isCancelled || attempt >= retries) {
+          rethrow;
+        }
+        attempt++;
+        await Future<void>.delayed(Duration(milliseconds: 500 * attempt));
+      }
+    }
+  }
+
+  /// 123 未返回 UploadId 时的兜底：自己按 S3 V4 签名直传。
+  Future<void> _s3Multipart({
+    required UploadIo io,
+    required String endpoint,
+    required String bucket,
+    required String objectKey,
+    required String accessKey,
+    required String secretKey,
+    required String region,
+    required String securityToken,
+    required bool pathStyle,
+  }) async {
+    if (endpoint.isEmpty ||
+        bucket.isEmpty ||
+        objectKey.isEmpty ||
+        accessKey.isEmpty ||
+        secretKey.isEmpty) {
+      throw const Pan123Exception('网盘未返回完整上传凭据');
+    }
+    var base = endpoint.trim();
+    if (!base.contains('://')) base = 'https://$base';
+    final schemeEnd = base.indexOf('://') + 3;
+    final originRest = base
+        .substring(schemeEnd)
+        .replaceFirst(RegExp(r'/+$'), '');
+    final host = originRest.split('/').first;
+    final finalHost = pathStyle || host.startsWith('$bucket.')
+        ? host
+        : '$bucket.$host';
+    final origin = '${base.substring(0, schemeEnd)}$finalHost';
+    final encodedKey = objectKey
+        .split('/')
+        .map(Pan123S3Signing.escape)
+        .join('/');
+    final path = pathStyle ? '/$bucket/$encodedKey' : '/$encodedKey';
+    final source = io.source;
+
+    Future<UploadHttpResponse> request({
+      required String method,
+      Map<String, String> query = const {},
+      String body = '',
+      int? start,
+      int? end,
+      required String contentType,
+      required int retries,
+    }) async {
+      final stamp = Pan123S3Signing.isoStamp(DateTime.now());
+      final contentHash = start == null
+          ? Pan123S3Signing.sha256Hex(utf8.encode(body))
+          : await io.digest('SHA-256', start: start, end: end);
+      final signedHeaders = <String, String>{
+        'host': finalHost,
+        'x-amz-content-sha256': contentHash,
+        'x-amz-date': stamp,
+        if (securityToken.isNotEmpty) 'x-amz-security-token': securityToken,
+      };
+      final authorization = Pan123S3Signing.authorization(
+        method: method,
+        path: path,
+        query: query,
+        headers: signedHeaders,
+        contentHash: contentHash,
+        accessKey: accessKey,
+        secretKey: secretKey,
+        region: region,
+        stamp: stamp,
+      );
+      final suffix = query.isEmpty
+          ? ''
+          : '?${Pan123S3Signing.canonicalQuery(query)}';
+      final url = '$origin$path$suffix';
+      final contentLength = start == null
+          ? utf8.encode(body).length
+          : end! - start;
+      final headers = <String, String>{
+        'x-amz-content-sha256': contentHash,
+        'x-amz-date': stamp,
+        'Authorization': authorization,
+        if (securityToken.isNotEmpty) 'x-amz-security-token': securityToken,
+        'Content-Type': contentType,
+      };
+      Stream<List<int>> bodyStream() => start == null
+          ? Stream<List<int>>.value(utf8.encode(body))
+          : io.open(start: start, end: end);
+      var attempt = 0;
+      while (true) {
+        io.cancelToken.throwIfCancelled();
+        try {
+          return await const UploadHttp().send(
+            method: method,
+            url: url,
+            headers: headers,
+            body: bodyStream(),
+            contentLength: contentLength,
+            cancelToken: io.cancelToken,
+            onSent: start == null
+                ? null
+                : (sent) => io.progress(UploadPhase.uploading, start + sent),
+          );
+        } catch (error) {
+          final retryable = error is UploadException || error is IOException;
+          if (!retryable || io.cancelToken.isCancelled || attempt >= retries) {
+            rethrow;
+          }
+          attempt++;
+          await Future<void>.delayed(Duration(milliseconds: 500 * attempt));
+        }
+      }
+    }
+
+    final partSize = Pan123S3Signing.multipartPartSize(source.size);
+    var completed = false;
+    String? uploadId;
+    try {
+      if (source.size <= partSize) {
+        final response = await request(
+          method: 'PUT',
+          start: 0,
+          end: source.size,
+          contentType: source.mimeType,
+          retries: 1,
+        );
+        if (response.statusCode < 200 ||
+            response.statusCode >= 300 ||
+            Pan123S3Signing.xmlError(response.text)) {
+          throw Pan123Exception('网盘上传服务返回错误（HTTP ${response.statusCode}）');
+        }
+        completed = true;
+        return;
+      }
+
+      final created = await request(
+        method: 'POST',
+        query: const {'uploads': ''},
+        contentType: 'application/xml',
+        retries: 0,
+      );
+      if (created.statusCode < 200 ||
+          created.statusCode >= 300 ||
+          Pan123S3Signing.xmlError(created.text)) {
+        throw Pan123Exception('网盘无法创建分段上传（HTTP ${created.statusCode}）');
+      }
+      final id = Pan123S3Signing.xmlValue(created.text, 'UploadId');
+      if (id.isEmpty) {
+        throw const Pan123Exception('网盘未创建分段上传任务');
+      }
+      uploadId = id;
+
+      final etags = <String>[];
+      var offset = 0;
+      var partNumber = 1;
+      while (offset < source.size) {
+        final end = min(source.size, offset + partSize);
+        final response = await request(
+          method: 'PUT',
+          query: {'partNumber': '$partNumber', 'uploadId': id},
+          start: offset,
+          end: end,
+          contentType: source.mimeType,
+          retries: 1,
+        );
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          throw Pan123Exception('文件上传失败（HTTP ${response.statusCode}）');
+        }
+        final etag = response.headers['etag'] ?? '';
+        if (etag.isEmpty) {
+          throw const Pan123Exception('网盘未确认上传分段');
+        }
+        etags.add(etag);
+        offset = end;
+        partNumber++;
+      }
+
+      io.progress(UploadPhase.finishing, source.size);
+      final finished = await request(
+        method: 'POST',
+        query: {'uploadId': id},
+        body: Pan123S3Signing.completeXml(etags),
+        contentType: 'application/xml',
+        retries: 0,
+      );
+      if (finished.statusCode < 200 ||
+          finished.statusCode >= 300 ||
+          Pan123S3Signing.xmlError(finished.text)) {
+        throw Pan123Exception('网盘未完成分段合并');
+      }
+      completed = true;
+    } finally {
+      final id = uploadId;
+      if (!completed && id != null && !io.cancelToken.isCancelled) {
+        try {
+          await request(
+            method: 'DELETE',
+            query: {'uploadId': id},
+            contentType: 'application/xml',
+            retries: 0,
+          );
+        } catch (_) {
+          // 清理失败不影响原始异常。
+        }
+      }
+    }
+  }
+
+  static bool _bool(Object? value) {
+    if (value is bool) return value;
+    return '$value'.toLowerCase() == 'true';
   }
 
   /// 保存分享到个人网盘（mshare 子域，无需签名），返回 (taskID, shareId)。
@@ -915,4 +1299,126 @@ class Pan123LoginResult {
   final String? message;
 
   bool get isSuccess => token != null;
+}
+
+/// 123 直传 S3 的 SigV4 签名与 XML 辅助；仅用于 UploadId 缺失时的兜底路径。
+class Pan123S3Signing {
+  const Pan123S3Signing._();
+
+  /// 与 Kotlin `UploadIo.s3Multipart` 一致：至少 8 MiB，最多 9000 片。
+  static int multipartPartSize(int size) {
+    final raw = (size + 8999) ~/ 9000;
+    return max(8 * 1024 * 1024, raw);
+  }
+
+  static String isoStamp(DateTime time) {
+    final utc = time.toUtc();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${utc.year.toString().padLeft(4, '0')}'
+        '${two(utc.month)}${two(utc.day)}'
+        'T${two(utc.hour)}${two(utc.minute)}${two(utc.second)}Z';
+  }
+
+  static String authorization({
+    required String method,
+    required String path,
+    required Map<String, String> query,
+    required Map<String, String> headers,
+    required String contentHash,
+    required String accessKey,
+    required String secretKey,
+    required String region,
+    required String stamp,
+  }) {
+    final names = headers.keys.toList()..sort();
+    final headerText = StringBuffer();
+    for (final name in names) {
+      headerText.write('$name:${headers[name]}\n');
+    }
+    final canonical =
+        '$method\n$path\n${canonicalQuery(query)}\n'
+        '$headerText\n${names.join(';')}\n$contentHash';
+    final date = stamp.substring(0, 8);
+    final scope = '$date/$region/s3/aws4_request';
+    final toSign =
+        'AWS4-HMAC-SHA256\n$stamp\n$scope\n'
+        '${sha256Hex(utf8.encode(canonical))}';
+    var key = _hmac(utf8.encode('AWS4$secretKey'), utf8.encode(date));
+    key = _hmac(key, utf8.encode(region));
+    key = _hmac(key, utf8.encode('s3'));
+    key = _hmac(key, utf8.encode('aws4_request'));
+    final signature = _hex(_hmac(key, utf8.encode(toSign)));
+    return 'AWS4-HMAC-SHA256 Credential=$accessKey/$scope, '
+        'SignedHeaders=${names.join(';')}, Signature=$signature';
+  }
+
+  /// S3 规则：unreserved 字符原样，其余按 UTF-8 字节 `%XX` 大写。
+  static String escape(String value) {
+    final buffer = StringBuffer();
+    for (final byte in utf8.encode(value)) {
+      final unreserved =
+          (byte >= 0x41 && byte <= 0x5a) ||
+          (byte >= 0x61 && byte <= 0x7a) ||
+          (byte >= 0x30 && byte <= 0x39) ||
+          byte == 0x2d ||
+          byte == 0x2e ||
+          byte == 0x5f ||
+          byte == 0x7e;
+      if (unreserved) {
+        buffer.writeCharCode(byte);
+      } else {
+        buffer.write(
+          '%${byte.toRadixString(16).toUpperCase().padLeft(2, '0')}',
+        );
+      }
+    }
+    return buffer.toString();
+  }
+
+  static String canonicalQuery(Map<String, String> query) {
+    final keys = query.keys.toList()..sort();
+    return keys.map((key) => '${escape(key)}=${escape(query[key]!)}').join('&');
+  }
+
+  static String sha256Hex(List<int> data) => _hex(sha256.convert(data).bytes);
+
+  static String xmlEscape(String value) => value
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&apos;');
+
+  static bool xmlError(String text) =>
+      RegExp(r'<([\w-]+:)?Error(\s|>)').hasMatch(text);
+
+  static String xmlValue(String text, String tag) {
+    final match = RegExp('<$tag>([\\s\\S]*?)</$tag>').firstMatch(text);
+    return match == null ? '' : _xmlUnescape(match.group(1)!);
+  }
+
+  static String completeXml(List<String> etags) {
+    final buffer = StringBuffer('<CompleteMultipartUpload>');
+    for (var index = 0; index < etags.length; index++) {
+      buffer.write(
+        '<Part><PartNumber>${index + 1}</PartNumber>'
+        '<ETag>${xmlEscape(etags[index])}</ETag></Part>',
+      );
+    }
+    buffer.write('</CompleteMultipartUpload>');
+    return buffer.toString();
+  }
+
+  static String _xmlUnescape(String value) => value
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&apos;', "'")
+      .replaceAll('&amp;', '&');
+
+  static List<int> _hmac(List<int> key, List<int> data) =>
+      Hmac(sha256, key).convert(data).bytes;
+
+  static String _hex(List<int> bytes) =>
+      bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
 }

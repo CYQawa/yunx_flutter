@@ -10,6 +10,8 @@ import '../auth/account_repository.dart';
 import '../network/pan115_api.dart';
 import '../network/quark_models.dart';
 import '../network/share_platform.dart';
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import 'drive_provider.dart';
 
 /// 115 网盘：游客/登录分享列表与直链 + 个人网盘 + 电脑端 RSA 下载协议。
@@ -34,6 +36,9 @@ class Pan115DriveProvider extends DriveProvider {
   bool get supportsCloud => true;
 
   @override
+  bool get supportsUpload => true;
+
+  @override
   bool get supportsShareCreate => true;
 
   @override
@@ -44,12 +49,12 @@ class Pan115DriveProvider extends DriveProvider {
 
   @override
   List<ShareExpireOption> get shareExpireOptions => const [
-        ShareExpireOption('长期', 101),
-        ShareExpireOption('1 天', 102),
-        ShareExpireOption('3 天', 103),
-        ShareExpireOption('7 天', 104),
-        ShareExpireOption('15 天', 105),
-      ];
+    ShareExpireOption('长期', 101),
+    ShareExpireOption('1 天', 102),
+    ShareExpireOption('3 天', 103),
+    ShareExpireOption('7 天', 104),
+    ShareExpireOption('15 天', 105),
+  ];
 
   String _cookie(Account? account) => account?.cookie ?? '';
 
@@ -142,34 +147,28 @@ class Pan115DriveProvider extends DriveProvider {
     required ShareSession session,
     required ShareFile file,
     required String toDirFid,
-  }) =>
-      _api.receiveShare(
-        shareCode: session.shareId,
-        receiveCode: _receives[session.shareId] ?? '',
-        fileId: file.fid,
-        toCid: toDirFid.isEmpty ? '0' : toDirFid,
-        cookie: _cookie(account),
-      );
+  }) => _api.receiveShare(
+    shareCode: session.shareId,
+    receiveCode: _receives[session.shareId] ?? '',
+    fileId: file.fid,
+    toCid: toDirFid.isEmpty ? '0' : toDirFid,
+    cookie: _cookie(account),
+  );
 
   @override
   Future<List<ShareFile>> listCloudFiles({
     required Account account,
     String dirFid = '0',
-  }) =>
-      _api.listFiles(
-        cid: dirFid.isEmpty ? '0' : dirFid,
-        cookie: _cookie(account),
-      );
+  }) => _api.listFiles(
+    cid: dirFid.isEmpty ? '0' : dirFid,
+    cookie: _cookie(account),
+  );
 
   @override
   Future<DownloadLink> getCloudDownloadLink({
     required Account account,
     required ShareFile file,
-  }) =>
-      _api.getDownloadLink(
-        file: file,
-        cookie: _cookie(account),
-      );
+  }) => _api.getDownloadLink(file: file, cookie: _cookie(account));
 
   @override
   Future<void> createFolder({
@@ -189,35 +188,30 @@ class Pan115DriveProvider extends DriveProvider {
     required Account account,
     required ShareFile file,
     required String newName,
-  }) =>
-      _api.rename(
-        id: file.fid,
-        newName: newName,
-        cookie: _cookie(account),
-      );
+  }) => _api.rename(id: file.fid, newName: newName, cookie: _cookie(account));
 
   @override
   Future<void> moveFiles({
     required Account account,
     required List<ShareFile> files,
     required String toDirFid,
-  }) =>
-      _api.move(
-        fids: [for (final file in files) file.fid],
-        toPid: toDirFid.isEmpty ? '0' : toDirFid,
-        cookie: _cookie(account),
-      );
+  }) => _api.move(
+    fids: [for (final file in files) file.fid],
+    toPid: toDirFid.isEmpty ? '0' : toDirFid,
+    cookie: _cookie(account),
+  );
 
   @override
   Future<void> deleteFiles({
     required Account account,
     required List<ShareFile> files,
-  }) =>
-      _api.delete(
-        fids: [for (final file in files) file.fid],
-        pid: files.isEmpty ? '0' : (files.first.parentFid.isEmpty ? '0' : files.first.parentFid),
-        cookie: _cookie(account),
-      );
+  }) => _api.delete(
+    fids: [for (final file in files) file.fid],
+    pid: files.isEmpty
+        ? '0'
+        : (files.first.parentFid.isEmpty ? '0' : files.first.parentFid),
+    cookie: _cookie(account),
+  );
 
   @override
   Future<ShareInfo> createShare({
@@ -245,6 +239,25 @@ class Pan115DriveProvider extends DriveProvider {
   @override
   Future<QuotaInfo?> getQuota({required Account account}) =>
       _api.getQuota(cookie: _cookie(account));
+
+  @override
+  Future<void> uploadFile({
+    required Account account,
+    required String parentFid,
+    required List<String> parentPath,
+    required UploadSource source,
+    required UploadIo io,
+  }) async {
+    final cookie = _cookie(account);
+    if (cookie.isEmpty) {
+      throw const Pan115Exception('请先登录115网盘');
+    }
+    await _api.upload(
+      io: io,
+      pid: parentFid.isEmpty ? rootFid : parentFid,
+      cookie: cookie,
+    );
+  }
 
   @override
   void dispose() => _api.dispose();

@@ -12,8 +12,11 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 
+import '../upload/upload_io.dart';
+import '../upload/upload_models.dart';
 import 'http_client.dart';
 import 'quark_models.dart';
+import 'xunlei_upload.dart';
 import 'xunlei_web_credential.dart';
 
 /// 迅雷登录中间结果（对应 Android 版 `XunleiLoginStep`）。
@@ -41,16 +44,16 @@ class XunleiLoginStep {
   final String message;
 
   XunleiLoginStep copyWith({String? message}) => XunleiLoginStep(
-        needSms: needSms,
-        smsCreditKey: smsCreditKey,
-        smsToken: smsToken,
-        sessionKey: sessionKey,
-        sessionId: sessionId,
-        nickname: nickname,
-        userId: userId,
-        reviewUrl: reviewUrl,
-        message: message ?? this.message,
-      );
+    needSms: needSms,
+    smsCreditKey: smsCreditKey,
+    smsToken: smsToken,
+    sessionKey: sessionKey,
+    sessionId: sessionId,
+    nickname: nickname,
+    userId: userId,
+    reviewUrl: reviewUrl,
+    message: message ?? this.message,
+  );
 }
 
 /// 持久化的设备指纹（deviceId / peerID / devicesign）。
@@ -165,16 +168,17 @@ class XunleiApi {
     required XunleiDevice device,
     String checkCode = '',
   }) async {
-    final body = _baseLoginBody(
-      device: device,
-      clientVersion: '25.0.5.25',
-      sdkVersion: '513006',
-    )
-      ..['userName'] = username
-      ..['passWord'] = password
-      ..['verifyKey'] = ''
-      ..['verifyCode'] = checkCode
-      ..['isMd5Pwd'] = '0';
+    final body =
+        _baseLoginBody(
+            device: device,
+            clientVersion: '25.0.5.25',
+            sdkVersion: '513006',
+          )
+          ..['userName'] = username
+          ..['passWord'] = password
+          ..['verifyKey'] = ''
+          ..['verifyCode'] = checkCode
+          ..['isMd5Pwd'] = '0';
 
     // 官方抓包 v3/login 头：sdk UA + content-type，无 Cookie，无 x-device-id/x-client-id
     final json = await _postJson(
@@ -193,13 +197,14 @@ class XunleiApi {
     required String mobile,
     required XunleiDevice device,
   }) async {
-    final body = _baseLoginBody(
-      device: device,
-      clientVersion: '8.31.0.9726',
-      sdkVersion: '231500',
-    )
-      ..['mobile'] = mobile
-      ..['register'] = '0';
+    final body =
+        _baseLoginBody(
+            device: device,
+            clientVersion: '8.31.0.9726',
+            sdkVersion: '231500',
+          )
+          ..['mobile'] = mobile
+          ..['register'] = '0';
 
     final json = await _postJson(
       sendSmsUrl,
@@ -225,16 +230,17 @@ class XunleiApi {
     required String smsToken,
     required XunleiDevice device,
   }) async {
-    final body = _baseLoginBody(
-      device: device,
-      clientVersion: '8.31.0.9726',
-      sdkVersion: '231500',
-      creditKey: creditKey,
-    )
-      ..['mobile'] = mobile
-      ..['smsCode'] = smsCode
-      ..['token'] = smsToken
-      ..['register'] = '0';
+    final body =
+        _baseLoginBody(
+            device: device,
+            clientVersion: '8.31.0.9726',
+            sdkVersion: '231500',
+            creditKey: creditKey,
+          )
+          ..['mobile'] = mobile
+          ..['smsCode'] = smsCode
+          ..['token'] = smsToken
+          ..['register'] = '0';
 
     final json = await _postJson(
       smsLoginUrl,
@@ -276,8 +282,10 @@ class XunleiApi {
           if (captchaToken.isNotEmpty) 'X-Captcha-Token': captchaToken,
         },
       );
-      final accessToken =
-          _firstNonEmpty(_str(json['access_token']), _str(json['accessToken']));
+      final accessToken = _firstNonEmpty(
+        _str(json['access_token']),
+        _str(json['accessToken']),
+      );
       final refreshToken = _firstNonEmpty(
         _str(json['refresh_token']),
         _str(json['refreshToken']),
@@ -332,7 +340,8 @@ class XunleiApi {
       } else {
         // 原版是 URLEncoder.encode(refreshToken, "UTF-8")：空格为 +、~ 为 %7E，
         // 与 Dart 默认的 encodeQueryComponent 不完全一致，这里按 Java 规则编码。
-        final body = 'grant_type=refresh_token'
+        final body =
+            'grant_type=refresh_token'
             '&client_id=$appClientId'
             '&client_secret=$appClientSecret'
             '&refresh_token=${_javaUrlEncode(refreshToken)}';
@@ -379,8 +388,7 @@ class XunleiApi {
   }
 
   /// 解析 JWT 的 sub（用户 ID）；失败返回空串。
-  static String jwtSub(String token) =>
-      '${_jwtPayload(token)?['sub'] ?? ''}';
+  static String jwtSub(String token) => '${_jwtPayload(token)?['sub'] ?? ''}';
 
   static Map<String, dynamic>? _jwtPayload(String token) {
     final parts = token.split('.');
@@ -441,7 +449,6 @@ class XunleiApi {
       return null;
     }
   }
-
 
   // ---------- Pan / 分享 / 个人网盘 ----------
 
@@ -520,10 +527,9 @@ class XunleiApi {
             responseType: ResponseType.plain,
           ),
         );
-        final json = _decode(response.data) ??
-            (throw XunleiException(
-              '迅雷响应解析失败（HTTP ${response.statusCode}）',
-            ));
+        final json =
+            _decode(response.data) ??
+            (throw XunleiException('迅雷响应解析失败（HTTP ${response.statusCode}）'));
         final status = response.statusCode ?? 0;
         final error = _str(json['error']);
         if (status == 401 || error == 'unauthenticated') {
@@ -644,10 +650,7 @@ class XunleiApi {
       userId: userId,
       allowCaptchaRefresh: accessToken.isNotEmpty,
     );
-    return (
-      _parseFiles(data['files']),
-      _str(data['next_page_token']),
-    );
+    return (_parseFiles(data['files']), _str(data['next_page_token']));
   }
 
   Future<List<ShareFile>> getFiles({
@@ -714,6 +717,72 @@ class XunleiApi {
     return id;
   }
 
+  // ---------- 上传 ----------
+
+  /// 上传单个文件（对齐 Android 版 XunleiApi.upload）。
+  Future<void> upload({
+    required UploadIo io,
+    required UploadSource source,
+    required String parentId,
+    required String accessToken,
+    required String deviceId,
+    required String captchaToken,
+    String userId = '',
+  }) async {
+    if (source.size <= 0) {
+      throw const UploadException('迅雷云盘不支持上传空文件');
+    }
+    io.cancelToken.throwIfCancelled();
+    io.progress(UploadPhase.preparing, 0);
+
+    final blockDigests = <String>[];
+    for (final (start, end) in XunleiUploadPlan.blockRanges(source.size)) {
+      io.cancelToken.throwIfCancelled();
+      blockDigests.add(await io.digest('SHA-1', start: start, end: end));
+      io.progress(UploadPhase.preparing, end);
+    }
+    final gcid = XunleiUploadPlan.gcidFromHex(blockDigests);
+
+    final body = XunleiUploadPlan.precreateFields(
+      parentId: parentId,
+      name: source.name,
+      size: source.size,
+      gcid: gcid,
+    );
+    final Map<String, dynamic> data;
+    try {
+      data = await _panCall(
+        url: filesUrl,
+        method: 'POST',
+        action: 'POST:/drive/v1/files',
+        accessToken: accessToken,
+        deviceId: deviceId,
+        captchaToken: captchaToken,
+        userId: userId,
+        body: body,
+      );
+    } on XunleiUnauthorizedException {
+      rethrow;
+    } on XunleiException catch (error) {
+      throw UploadException(error.message);
+    }
+
+    final resumable = data['resumable'];
+    final params = resumable is Map ? resumable['params'] : null;
+    if (params is Map && params.isNotEmpty) {
+      io.cancelToken.throwIfCancelled();
+      await XunleiS3Uploader(io: io, source: source).upload(
+        endpoint: _str(params['endpoint']),
+        bucket: _str(params['bucket']),
+        objectKey: _str(params['key']),
+        accessKey: _str(params['access_key_id']),
+        secretKey: _str(params['access_key_secret']),
+        securityToken: _str(params['security_token']),
+      );
+    }
+    io.progress(UploadPhase.finishing, source.size);
+  }
+
   Future<DownloadLink> getFileDetail({
     required String fileId,
     required String accessToken,
@@ -722,7 +791,8 @@ class XunleiApi {
     String userId = '',
   }) async {
     final data = await _panCall(
-      url: '$filesUrl/$fileId?_magic=2021&usage=PLAY'
+      url:
+          '$filesUrl/$fileId?_magic=2021&usage=PLAY'
           '&thumbnail_size=SIZE_LARGE&with=hdr10&with=subtitle_files'
           '&with=task&with=public_share_tag',
       method: 'GET',
@@ -997,7 +1067,8 @@ class XunleiApi {
           responseType: ResponseType.plain,
         ),
       );
-      if ((response.statusCode ?? 0) < 200 || (response.statusCode ?? 0) >= 300) {
+      if ((response.statusCode ?? 0) < 200 ||
+          (response.statusCode ?? 0) >= 300) {
         return false;
       }
       final json = _decode(response.data);
@@ -1044,26 +1115,25 @@ class XunleiApi {
     required String clientVersion,
     required String sdkVersion,
     String creditKey = '',
-  }) =>
-      {
-        'protocolVersion': '301',
-        'sequenceNo': '${10000000 + _random.nextInt(89999999)}',
-        'platformVersion': '10',
-        'isCompressed': '0',
-        'appid': '40',
-        'clientVersion': clientVersion,
-        'peerID': device.peerId,
-        'appName': 'ANDROID-com.xunlei.downloadprovider',
-        'sdkVersion': sdkVersion,
-        'devicesign': device.deviceSign,
-        'netWorkType': 'WIFI',
-        'providerName': 'NONE',
-        'deviceModel': 'M2004J7AC',
-        'deviceName': 'Xiaomi_M2004j7ac',
-        'OSVersion': '12',
-        'creditkey': creditKey,
-        'hl': 'zh-CN',
-      };
+  }) => {
+    'protocolVersion': '301',
+    'sequenceNo': '${10000000 + _random.nextInt(89999999)}',
+    'platformVersion': '10',
+    'isCompressed': '0',
+    'appid': '40',
+    'clientVersion': clientVersion,
+    'peerID': device.peerId,
+    'appName': 'ANDROID-com.xunlei.downloadprovider',
+    'sdkVersion': sdkVersion,
+    'devicesign': device.deviceSign,
+    'netWorkType': 'WIFI',
+    'providerName': 'NONE',
+    'deviceModel': 'M2004J7AC',
+    'deviceName': 'Xiaomi_M2004j7ac',
+    'OSVersion': '12',
+    'creditkey': creditKey,
+    'hl': 'zh-CN',
+  };
 
   /// 解析 v3/login / v3/smslogin 响应
   XunleiLoginStep _parseLoginResponse(Map<String, dynamic> json) {
@@ -1079,7 +1149,8 @@ class XunleiApi {
     }
     final error = _str(json['error']);
     final verifyType = _str(json['verifyType']);
-    final needSms = error == 'review_panel' ||
+    final needSms =
+        error == 'review_panel' ||
         errorCode == '1007' ||
         verifyType == 'MEA' ||
         verifyType.isNotEmpty;
@@ -1103,10 +1174,7 @@ class XunleiApi {
       response = await _dio.postUri<dynamic>(
         Uri.parse(url),
         data: jsonEncode(body),
-        options: Options(
-          headers: headers,
-          responseType: ResponseType.plain,
-        ),
+        options: Options(headers: headers, responseType: ResponseType.plain),
       );
     } on DioException catch (error) {
       throw XunleiException(error.message ?? '网络请求失败');
@@ -1149,7 +1217,8 @@ class XunleiApi {
   static String _javaUrlEncode(String value) {
     final buffer = StringBuffer();
     for (final byte in utf8.encode(value)) {
-      final isUnreserved = (byte >= 0x30 && byte <= 0x39) ||
+      final isUnreserved =
+          (byte >= 0x30 && byte <= 0x39) ||
           (byte >= 0x41 && byte <= 0x5a) ||
           (byte >= 0x61 && byte <= 0x7a) ||
           byte == 0x2e || // .
@@ -1161,7 +1230,9 @@ class XunleiApi {
       } else if (byte == 0x20) {
         buffer.write('+');
       } else {
-        buffer.write('%${byte.toRadixString(16).toUpperCase().padLeft(2, '0')}');
+        buffer.write(
+          '%${byte.toRadixString(16).toUpperCase().padLeft(2, '0')}',
+        );
       }
     }
     return buffer.toString();

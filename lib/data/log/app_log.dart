@@ -31,6 +31,9 @@ class AppLog {
 
   Directory? get directory => _directory;
 
+  /// 等待当前异步日志队列落盘。
+  Future<void> flush() => _writeQueue;
+
   Future<void> init({Directory? directory}) async {
     if (_directory != null) return;
     try {
