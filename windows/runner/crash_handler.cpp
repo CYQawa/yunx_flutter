@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -73,7 +74,7 @@ LONG WINAPI Handler(EXCEPTION_POINTERS* info) {
   const std::wstring path = dir + file_name;
 
   const std::string utf8 = Utf8(report.str());
-  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  std::ofstream out(std::filesystem::path(path), std::ios::binary | std::ios::trunc);
   out.write(utf8.data(), static_cast<std::streamsize>(utf8.size()));
   out.close();
 
