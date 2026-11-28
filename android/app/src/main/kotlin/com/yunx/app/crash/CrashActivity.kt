@@ -30,7 +30,7 @@ class CrashActivity : Activity() {
         val scheme = Color.rgb(250, 249, 255)
         val surface = Color.rgb(242, 240, 248)
         val primary = Color.rgb(65, 95, 145)
-        val text = Color.rgb(27, 27, 31)
+        val textColor = Color.rgb(27, 27, 31)
         val muted = Color.rgb(68, 71, 78)
 
         val root = LinearLayout(this).apply {
@@ -40,7 +40,7 @@ class CrashActivity : Activity() {
         }
         root.addView(TextView(this).apply {
             text = "应用发生崩溃"
-            setTextColor(text)
+            setTextColor(textColor)
             textSize = 26f
             gravity = Gravity.CENTER_HORIZONTAL
         })
@@ -57,7 +57,7 @@ class CrashActivity : Activity() {
         }
         val reportView = TextView(this).apply {
             text = report
-            setTextColor(text)
+            setTextColor(textColor)
             textSize = 12f
             typeface = android.graphics.Typeface.MONOSPACE
             setTextIsSelectable(true)
