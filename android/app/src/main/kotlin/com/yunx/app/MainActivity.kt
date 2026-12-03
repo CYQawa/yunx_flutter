@@ -553,10 +553,25 @@ class MainActivity : FlutterActivity() {
             if (uriString.startsWith("content://")) {
                 Uri.parse(uriString)
             } else {
+                // Android 9 及以下的保存结果是 file:// URI（Kotlin 原版存的是绝对路径），
+                // 先取出真实路径再交给 FileProvider，否则 File("file://...") 会解析失败。
+                val filePath = if (uriString.startsWith("file:")) {
+                    Uri.parse(uriString).path
+                } else {
+                    uriString
+                }
+                if (filePath.isNullOrBlank()) {
+                    logApkInstall("结果: failed（无法解析安装文件路径）")
+                    return "failed"
+                }
+                logApkInstall(
+                    "安装文件=$filePath (存在=${File(filePath).exists()}, " +
+                        "大小=${File(filePath).length()})",
+                )
                 FileProvider.getUriForFile(
                     this,
                     "$packageName.fileprovider",
-                    File(uriString),
+                    File(filePath),
                 )
             }
         } catch (e: Exception) {
