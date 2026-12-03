@@ -46,3 +46,8 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# 本地签名文件与证书配置，禁止入库
+*.jks
+*.keystore
+key.properties
