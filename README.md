@@ -16,18 +16,29 @@
 
 本仓库是 [云析 YunX](https://github.com/CYQawa/YunX) Android 版（Kotlin / Jetpack Compose）的 **Flutter 重写工程**。
 
-> **状态：迁移进行中。** 当前只完成了工程骨架，界面是一张进度看板，业务功能尚未接入。
+> **状态：主要功能已完成迁移。** 解析、账号、云盘、上传、下载、预览、书签、公告、设置等链路均已接入，仍在持续对齐 Android 原版细节。
 
-下载引擎将统一使用 [Gopeed](https://github.com/GopeedLab/gopeed) 内核。
+下载引擎使用 [Gopeed](https://github.com/GopeedLab/gopeed) 内核。
+
+## 功能
+
+- **分享解析**：夸克、UC、迅雷、百度、139、123 云盘、115、光鸭、蓝奏云、蓝奏云优享版；支持提取码与剪贴板识别。
+- **多账号**：网页登录、Cookie、Token 三种方式，多账号切换与凭证失效标记。
+- **个人网盘**：目录浏览、缩略图、新建文件夹、重命名、移动、删除、取直链、上传、转存与创建分享（按平台能力）。
+- **下载**：Gopeed 内核，多线程分片与断点续传；并发数与线程数设置、自定义下载目录、前台通知、锁屏继续；完成后可打开、删除或直接安装 APK。
+- **预览**：图片与文本在线查看，视频、音频交给系统播放器。
+- **其他**：书签、公告、运行日志、深色模式与主题色、应用图标变体、首次启动引导。
 
 ## 平台
 
 | 平台 | 状态 |
 |---|---|
-| Android | 迁移目标 |
+| Android | 主要功能已迁移，持续对齐原版 |
 | Windows | 保留脚手架，暂未启用 |
 
 ## 构建
+
+需要 Flutter 3.50 / Dart 3.14 及以上。
 
 ```bash
 flutter pub get
@@ -46,7 +57,7 @@ apksigner sign --ks your-release.jks \
 ## 本地开发
 
 ```bash
-flutter run -d android
+flutter run
 flutter analyze
 flutter test
 ```
@@ -64,14 +75,24 @@ flutter test
 
 ```
 lib/
-├── main.dart                入口
-├── app/
-│   ├── app.dart             根 Widget + 首页
-│   └── theme/app_theme.dart MD3 主题
-└── core/
-    └── constants.dart       应用信息 + 迁移进度
-android/                     Android 工程
+├── main.dart                入口与全局错误捕获
+├── app/                     根 Widget、导航、MD3 主题
+├── core/                    全局常量
+├── data/
+│   ├── auth/                多账号、书签、旧版数据库迁移
+│   ├── cloud/               各网盘 provider 与能力注册
+│   ├── db/                  Drift 表、迁移、生成码
+│   ├── download/            Gopeed 接入、下载任务、文件保存/打开/安装
+│   ├── network/             各平台接口、Cookie、分享链接解析
+│   ├── upload/              上传编排与模型
+│   └── ...                  公告、设置、系统能力、日志、备份
+├── features/                页面与 controller（解析、账号、下载、设置、登录、预览等）
+└── ui/                      跨页面复用组件
+android/                     Kotlin 原生桥、前台下载服务
 windows/                     Windows 工程（暂未启用）
+tool/                        图标生成脚本
+assets/                      平台图标与应用图标
+test/                        单元与 Widget 测试
 ```
 
 ## 开源协议

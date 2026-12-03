@@ -9,7 +9,7 @@
 - 实际目标平台是 Android；`windows/` 只是 Flutter 脚手架，暂未启用。
 - 包名固定 `com.yunx.app`，`minSdk 24`、`targetSdk 34`，与原版一致：只有同包名 + 同证书才能覆盖升级原版。debug 变体带 `.debug` 后缀，可与原版并存，调试时不要改包名。
 - 版本号 `1.3.1 (15)` 同时写在 `pubspec.yaml` 和 `lib/core/constants.dart`，`test/pages_test.dart` 会断言，升级时三处一起改。
-- 主要功能已经接入；README 里的迁移状态描述可能滞后，以代码为准。
+- 主要功能已经接入，仍有细节在与原版对齐；README 是面向用户的功能与构建说明，代码结构以本文件为准。
 
 ## 常用命令
 
