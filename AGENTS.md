@@ -1,0 +1,121 @@
+# AGENTS.md
+
+本文件说明本仓库代码的结构、约定、验证方式与容易踩的坑，面向在本仓库里改代码的开发者。
+产品介绍、构建产物与自行签名说明见 [README.md](README.md)。
+
+## 项目定位
+
+- 云析 YunX 的 Flutter 重写版，业务行为对齐 Kotlin + Jetpack Compose 原版：<https://github.com/CYQawa/YunX>。
+- 实际目标平台是 Android；`windows/` 只是 Flutter 脚手架，暂未启用。
+- 包名固定 `com.yunx.app`，`minSdk 24`、`targetSdk 34`，与原版一致：只有同包名 + 同证书才能覆盖升级原版。debug 变体带 `.debug` 后缀，可与原版并存，调试时不要改包名。
+- 版本号 `1.3.1 (15)` 同时写在 `pubspec.yaml` 和 `lib/core/constants.dart`，`test/pages_test.dart` 会断言，升级时三处一起改。
+- 主要功能已经接入；README 里的迁移状态描述可能滞后，以代码为准。
+
+## 常用命令
+
+```bash
+flutter pub get
+flutter analyze                 # 必须 No issues found
+flutter test                    # 全量单元 / Widget 测试
+flutter run -d <device>
+flutter build apk --release     # 未配置签名证书时产物未签名
+```
+
+修改 Drift 表后重新生成（`lib/data/db/app_database.g.dart` 是生成文件，不要手改）：
+
+```bash
+dart run build_runner build --delete-conflicting-outputs
+```
+
+应用图标由脚本生成并入库，平时不需要重跑：
+
+```bash
+dart run tool/gen_icons.dart
+```
+
+## 目录与分层
+
+| 路径 | 内容 |
+|---|---|
+| `lib/app/` | 根 Widget、底部导航与顶栏、MD3 主题（配色、圆角、排版） |
+| `lib/core/` | 全局常量（`AppInfo`） |
+| `lib/data/auth/` | 多账号、书签、旧版数据库迁移、迅雷 token 续期 |
+| `lib/data/cloud/` | `DriveProvider` 抽象、各网盘实现、`drive_providers.dart` 注册表 |
+| `lib/data/network/` | 各平台 HTTP 接口、Cookie / 凭证解析、分享链接解析 |
+| `lib/data/download/` | 下载任务模型与仓库、Gopeed 客户端、HLS、保存 / 打开 / 安装 APK |
+| `lib/data/upload/` | 上传编排（`UploadRunner`）、上传 IO 与模型 |
+| `lib/data/db/` | Drift 表定义、迁移、生成码 |
+| `lib/data/{settings,system,announcement,backup,log}/` | 设置、系统能力、公告、账号备份、日志 |
+| `lib/features/` | 按页面拆分，页面与自己的 controller 同目录 |
+| `lib/ui/` | 跨页面复用组件（文件列表、进度、转场、格式化等） |
+| `test/` | 与 `lib/` 对应的单元测试与 Widget 测试 |
+| `android/app/src/main/kotlin/com/yunx/app/` | Kotlin 原生桥、前台下载服务、崩溃页 |
+| `tool/gen_icons.dart` | 应用图标生成脚本 |
+
+分层约定：
+
+- 依赖方向单向：`features/`、`ui/` → `data/`；`data/` 不 import `features/`。页面不直接拼 HTTP，网盘能力统一走 `DriveProvider`，下载统一走 `DownloadController`。
+- 状态管理：页面内部临时状态用 `StatefulWidget` + `setState`；跨页面共享用 `ChangeNotifier` + `InheritedNotifier` scope（`DownloadScope`、`AppSettingsScope`）+ `AnimatedBuilder`。不要引入 bloc / provider / riverpod 等。
+- Material 组件统一从 `package:material_ui/material_ui.dart` 导入（Flutter 3.50 起 Material 已从 framework 拆成这个包）。只有与仍依赖 `flutter/material.dart` 的第三方库（如 `flutter_markdown`）互操作时才 `import 'package:flutter/material.dart' as flutter;`，并注释说明原因，做法见 `lib/features/announcements/announcement_detail_page.dart`。
+- UI 文案、注释一律中文；没有 intl，字符串直接写在页面里。
+- 新增 Dart 文件沿用现有 AGPL-3.0 文件头（参考任意 `lib/` 文件；`*.g.dart` 生成文件除外）。
+- 日志统一用 `AppLog.instance.info/warning/error`，不要 `print`；后台异常也要兜住并记录。
+- 颜色、圆角、字号从 `Theme.of(context)`（`colorScheme`、`AppShapes` 扩展）取，不要硬编码。
+- 平台通道调用失败要降级而不是崩溃（参考 `DownloadForeground` 的静默降级）。
+- 加依赖要克制：优先复用 dio、crypto、drift、ffi、webview_flutter、file_picker 等现有包。
+
+## 数据与设置
+
+- Drift 数据库是私有目录下的 `yunx_flutter.db`，当前 `schemaVersion = 3`。改表必须 `schemaVersion + 1` 并在 `onUpgrade` 补迁移，再跑 build_runner；否则老用户升级会崩。
+- 旧版 Kotlin / Room 数据库 `<app>/databases/yunx.db` 由 `LegacyMigrator` 以只读方式一次性导入（标记 `legacy_imported`），不要改写或删除旧库。
+- 账号凭证格式必须与 Kotlin 版一致（明文 JSON 存应用私有目录），改格式会导致旧账号读不出来。
+- 设置项的 key、默认值和读写集中在 `AppSettings`；新增设置要同时处理默认值、落库、页面绑定与测试。
+
+## 原生桥
+
+Dart 通过 MethodChannel 调 Kotlin，通道名和两侧方法必须同步修改：
+
+| 通道 | 用途 | Dart 侧 |
+|---|---|---|
+| `yunx/system` | 打开链接、系统强调色、切换图标、测试崩溃 | `data/system/open_url.dart`、`data/settings/app_settings.dart`、`features/settings/theme_page.dart` |
+| `yunx/permissions` | 存储 / 通知 / 电池优化状态与请求 | `data/system/permissions_client.dart` |
+| `yunx/download_storage` | 保存文件、选目录、删除、打开、安装 APK | `data/download/download_storage.dart` |
+| `yunx/download_service` | 前台下载服务 start / update / stop | `data/download/download_foreground.dart` |
+| `yunx/gopeed` | Gopeed 内核启停、任务创建与状态 | `data/download/gopeed_engine.dart` |
+| `yunx/webview_cookie` | 网页登录读取 / 清理 Cookie | `features/login/web_login_page.dart` |
+| `yunx/legacy_crypto` | 解密旧版加密数据 | `data/auth/legacy_migrator.dart` |
+| `yunx/auth_backup` | 账号备份加解密、保存到 Download | `data/backup/auth_backup_service.dart` |
+
+Kotlin 侧的处理集中在 `MainActivity.kt`，前台服务在 `DownloadForegroundService.kt`。
+Gopeed 内核是 vendored 的 `android/app/libs/libgopeed.aar`（GPL-3.0），未确认前不要替换或删除。
+
+## 新增或调整一个网盘
+
+1. `data/network/`：接口请求、响应字段解析、凭证校验。
+2. `data/cloud/xxx_drive_provider.dart`：实现 `DriveProvider`，在 `data/cloud/drive_providers.dart` 注册；UI 只依赖这个接口。
+3. `data/network/share_platform.dart` + `share_link_parser.dart`：分享链接识别与提取码。
+4. `features/login/login_registry.dart` + `login_spec.dart`：登录方式（Cookie / 网页 / token）与账号校验。
+5. 上传、转存、建分享等能力在 provider 里实现，按需打开 `supportsUpload` / `supportsShareSave` / `supportsShareCreate`。
+6. 补测试：请求构造、响应解析、分享解析、能力开关。
+
+## 容易踩的坑
+
+- **下载文件位置有三种形态**：Android 10+ 是 MediaStore 的 `content://`；Android 9 及以下是 `file://` 或绝对路径。打开、删除、安装都必须三种兼容，不要只处理其中一种。
+- **安装 APK 必须拿到真实文件路径**：`file://` 传给 FileProvider 前要先 `Uri.parse(uri).path`；直接把 `File('file://...')` 交给 FileProvider 会抛 `Failed to find configured root`，安装器拉不起来（修复在 `MainActivity.installDownloadedApk`）。安装还需要 `REQUEST_INSTALL_PACKAGES` 与系统「安装未知应用」授权；原生返回 `ok / permission_required / not_found`，Dart 映射为 `ApkInstallResult`。
+- **明文 HTTP 需要白名单**：`android/app/src/main/res/xml/network_security_config.xml` 只放行了公告服务和本机回环地址；新接口用 HTTP 必须加域，正式接口应走 HTTPS。
+- **下载主流程是 Gopeed**（`GopeedEngine` + 原生 AAR）。`data/download/download_engine.dart`、`hls_downloader.dart` 是纯 Dart 的早期实现，目前只被测试引用，改下载行为不要改错地方。
+- **原生异常没有控制台**：安装、权限类问题把诊断写进应用私有目录 `logs/`（安装流程写 `install.log`），「运行日志」页会一起读取。
+- **测试不要发真实网络请求**：Dio 注入 fake；MethodChannel 用 `TestDefaultBinaryMessengerBinding` mock；数据库用 `AppDatabase.memory()`。
+- 签名证书与口令不应入库，`.gitignore` 已忽略 `*.jks`、`*.keystore`、`key.properties`。
+- `flutter analyze` 的 `analyzer.exclude` 排除了 `build/`、`android/`、`windows/`，但 `test/` 会被检查。
+
+## 测试
+
+- 逻辑改动配套 `test/` 下测试，文件名 `*_test.dart`，用例描述用中文写清行为。
+- Widget 测试直接 pump 具体页面，通过构造函数注入 fake（如 `test/onboarding_test.dart` 里的 `_FakePermissions`），不要依赖真实 `main()`。
+- 依赖 Android 运行时的行为（安装、权限、前台服务）无法在 `flutter test` 里覆盖，需要真机验证；能抽成纯函数的部分尽量抽出来测。
+
+## 与原版对齐
+
+- 行为、文案、错误提示、请求字段与签名算法以 Kotlin 原版为准，不要自创实现；原版没有的能力就不要假装支持。
+- 第三方组件（Gopeed）是 GPL-3.0，分发时保留上游获取方式说明。
