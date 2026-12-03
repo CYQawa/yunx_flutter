@@ -248,6 +248,8 @@ class _TaskCard extends StatelessWidget {
     switch (result) {
       case ApkInstallResult.permissionRequired:
         showYunxSnackBar(context, '请先允许安装未知来源应用');
+      case ApkInstallResult.notFound:
+        showYunxSnackBar(context, '文件不存在');
       case ApkInstallResult.failed:
         showYunxSnackBar(context, '无法打开安装器');
       case ApkInstallResult.opened:

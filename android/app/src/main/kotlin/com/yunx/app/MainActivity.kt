@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import com.yunx.app.crash.CrashActivity
@@ -28,11 +29,17 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.security.KeyStore
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : FlutterActivity() {
+
+    private val installLogLock = Any()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -297,8 +304,10 @@ class MainActivity : FlutterActivity() {
                         try {
                             result.success(
                                 installDownloadedApk(
-                                    call.argument<String>("uri") ?: "",
-                                    call.argument<String>("path") ?: "",
+                                    uriString = call.argument<String>("uri") ?: "",
+                                    path = call.argument<String>("path") ?: "",
+                                    fileName = call.argument<String>("fileName") ?: "",
+                                    taskId = call.argument<Int>("taskId") ?: -1,
                                 ),
                             )
                         } catch (e: Exception) {
@@ -490,8 +499,39 @@ class MainActivity : FlutterActivity() {
     }
 
 
-    /** 安装已下载 APK，处理 Android 8+ 的未知来源安装权限。 */
-    private fun installDownloadedApk(uriString: String, path: String): String {
+    /**
+     * 安装已下载 APK，逐行为对齐 Kotlin 原版 DownloadScreen.installApk：
+     * content:// 直接交给安装器，普通路径经 FileProvider 转 content://，不复制文件。
+     * 失败原因写入 files/logs/install.log，可在「设置 → 运行日志」查看。
+     */
+    @Suppress("DEPRECATION")
+    private fun installDownloadedApk(
+        uriString: String,
+        path: String,
+        fileName: String,
+        taskId: Int,
+    ): String {
+        logApkInstall("===== 安装请求 任务#$taskId =====")
+        logApkInstall(
+            "设备=${Build.MANUFACTURER} ${Build.MODEL}, Android " +
+                "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+        )
+        logApkInstall("saveUri=${uriString.ifBlank { "<空>" }}")
+        logApkInstall("fileName=${fileName.ifBlank { "<空>" }}")
+        logApkInstall(
+            "workPath=${path.ifBlank { "<空>" }}" +
+                " (存在=${path.isNotBlank() && File(path).exists()})",
+        )
+        logApkInstall(
+            "canRequestPackageInstalls=" +
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+                    packageManager.canRequestPackageInstalls()),
+        )
+        // 与 Kotlin 一致：保存位置为空时直接提示文件不存在，不拿已删除的工作目录兜底。
+        if (uriString.isBlank()) {
+            logApkInstall("结果: not_found（saveUri 为空）")
+            return "not_found"
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !packageManager.canRequestPackageInstalls()
         ) {
@@ -502,29 +542,216 @@ class MainActivity : FlutterActivity() {
                         Uri.parse("package:$packageName"),
                     ),
                 )
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                logApkInstall("结果: failed（打开未知来源授权页异常）: $e")
                 return "failed"
             }
+            logApkInstall("结果: permission_required（已打开未知来源授权页）")
             return "permission_required"
         }
-        val uri = when {
-            uriString.startsWith("content://") -> Uri.parse(uriString)
-            path.isNotBlank() -> FileProvider.getUriForFile(
-                this,
-                "$packageName.fileprovider",
-                File(path),
-            )
-            else -> return "failed"
+        val uri = try {
+            if (uriString.startsWith("content://")) {
+                Uri.parse(uriString)
+            } else {
+                FileProvider.getUriForFile(
+                    this,
+                    "$packageName.fileprovider",
+                    File(uriString),
+                )
+            }
+        } catch (e: Exception) {
+            logApkInstall("结果: failed（解析安装源异常）: $e")
+            return "failed"
         }
+        logApkInstall("安装源: scheme=${uri.scheme}, uri=$uri")
+        logApkDiagnostics(uri)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+        logResolvedInstallers(intent)
         return try {
             startActivity(Intent.createChooser(intent, "安装应用"))
+            logApkInstall("结果: ok（已拉起安装器）")
+            logApkDeepDiagnostics(uri)
             "ok"
-        } catch (_: ActivityNotFoundException) {
+        } catch (e: Exception) {
+            logApkInstall("结果: failed（拉起安装器异常）: $e")
             "failed"
+        }
+    }
+
+    /** 安装前同步记录：URI 类型、MediaStore 记录、可读性与安装器解析结果。 */
+    private fun logApkDiagnostics(uri: Uri) {
+        try {
+            logApkInstall("getType=${contentResolver.getType(uri)}")
+            try {
+                contentResolver.query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                    null,
+                    null,
+                    null,
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val name = cursor.getString(0)
+                        val size = if (cursor.isNull(1)) {
+                            "null"
+                        } else {
+                            cursor.getLong(1).toString()
+                        }
+                        logApkInstall("OpenableColumns: name=$name, size=$size")
+                    } else {
+                        logApkInstall("OpenableColumns: 无记录")
+                    }
+                }
+            } catch (e: Exception) {
+                logApkInstall("OpenableColumns 查询异常: $e")
+            }
+            if (uri.authority == MediaStore.AUTHORITY) {
+                try {
+                    val columns = buildList {
+                        add(MediaStore.MediaColumns.DISPLAY_NAME)
+                        add(MediaStore.MediaColumns.MIME_TYPE)
+                        add(MediaStore.MediaColumns.SIZE)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            add(MediaStore.MediaColumns.RELATIVE_PATH)
+                            add(MediaStore.MediaColumns.IS_PENDING)
+                        }
+                    }.toTypedArray()
+                    contentResolver.query(uri, columns, null, null, null)
+                        ?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val values = columns.joinToString(", ") { column ->
+                                    val index = cursor.getColumnIndex(column)
+                                    val value = when {
+                                        index < 0 -> "?"
+                                        cursor.isNull(index) -> "null"
+                                        else -> cursor.getString(index)
+                                    }
+                                    "$column=$value"
+                                }
+                                logApkInstall("MediaStore: $values")
+                            }
+                        }
+                } catch (e: Exception) {
+                    logApkInstall("MediaStore 查询异常: $e")
+                }
+            }
+            try {
+                val length = contentResolver
+                    .openAssetFileDescriptor(uri, "r")
+                    ?.use { it.length } ?: -1L
+                logApkInstall("AssetFileDescriptor.length=$length")
+            } catch (e: Exception) {
+                logApkInstall("AssetFileDescriptor 打开异常: $e")
+            }
+            try {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    val head = ByteArray(16)
+                    val read = input.read(head)
+                    if (read > 0) {
+                        logApkInstall(
+                            "流头16字节=" + head.take(read).joinToString(" ") {
+                                "%02x".format(it.toInt() and 0xFF)
+                            },
+                        )
+                    } else {
+                        logApkInstall("流头读取=0 字节")
+                    }
+                } ?: logApkInstall("openInputStream=null")
+            } catch (e: Exception) {
+                logApkInstall("openInputStream 异常: $e")
+            }
+        } catch (e: Exception) {
+            logApkInstall("诊断异常: $e")
+        }
+    }
+
+    /** 安装器拉起后只读深诊断：完整字节数、SHA-256、APK 解析与签名情况。 */
+    @Suppress("DEPRECATION")
+    private fun logApkDeepDiagnostics(uri: Uri) {
+        Thread {
+            val started = System.currentTimeMillis()
+            try {
+                val input = contentResolver.openInputStream(uri)
+                if (input == null) {
+                    logApkInstall("深诊断: openInputStream=null")
+                } else {
+                    var total = 0L
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    input.use { stream ->
+                        val buffer = ByteArray(256 * 1024)
+                        while (true) {
+                            val read = stream.read(buffer)
+                            if (read < 0) break
+                            if (read == 0) continue
+                            digest.update(buffer, 0, read)
+                            total += read
+                        }
+                    }
+                    logApkInstall(
+                        "深诊断: 读取=$total 字节, " +
+                            "sha256=" + digest.digest().joinToString("") {
+                                "%02x".format(it.toInt() and 0xFF)
+                            } + ", 耗时=${System.currentTimeMillis() - started}ms",
+                    )
+                    val info = contentResolver
+                        .openFileDescriptor(uri, "r")?.use { pfd ->
+                            packageManager.getPackageArchiveInfo(
+                                "/proc/self/fd/${pfd.fd}",
+                                PackageManager.GET_SIGNATURES,
+                            )
+                        }
+                    if (info == null) {
+                        logApkInstall("深诊断: APK 解析失败（可能已损坏或未签名）")
+                    } else {
+                        logApkInstall(
+                            "深诊断: 包名=${info.packageName}, " +
+                                "versionCode=${info.versionCode}, " +
+                                "已签名=${!info.signatures.isNullOrEmpty()}",
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                logApkInstall("深诊断异常: $e")
+            }
+        }.start()
+    }
+
+    private fun logResolvedInstallers(intent: Intent) {
+        try {
+            val resolved = packageManager.queryIntentActivities(
+                intent,
+                PackageManager.MATCH_DEFAULT_ONLY,
+            )
+            logApkInstall(
+                "可处理安装的应用=${resolved.size} 个: " +
+                    resolved.joinToString {
+                        "${it.activityInfo.packageName}/${it.activityInfo.name}"
+                    },
+            )
+        } catch (e: Exception) {
+            logApkInstall("查询安装器异常: $e")
+        }
+    }
+
+    /** 安装诊断日志：写入 files/logs/install.log，「运行日志」页会自动读取。 */
+    private fun logApkInstall(message: String) {
+        val line = "[${
+            SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
+        }] $message"
+        Log.i("YunX-Install", line)
+        try {
+            val dir = File(filesDir, "logs")
+            if (!dir.exists() && !dir.mkdirs()) return
+            val file = File(dir, "install.log")
+            synchronized(installLogLock) {
+                if (file.exists() && file.length() > 512 * 1024) file.delete()
+                file.appendText("$line\n", Charsets.UTF_8)
+            }
+        } catch (_: Exception) {
+            // 日志失败不能影响安装
         }
     }
 

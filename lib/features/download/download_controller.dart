@@ -20,6 +20,7 @@ import '../../data/download/download_models.dart';
 import '../../data/download/download_repository.dart';
 import '../../data/download/download_storage.dart';
 import '../../data/download/gopeed_engine.dart';
+import '../../data/log/app_log.dart';
 import '../../data/settings/app_settings.dart';
 
 /// 下载任务编排层。实际分片、断点续传和 HTTP 请求全部交给 Gopeed 内核，
@@ -280,11 +281,18 @@ class DownloadController extends ChangeNotifier {
   Future<ApkInstallResult> installApk(int id) async {
     final row = await repository.byId(id);
     if (row == null) return ApkInstallResult.failed;
-    return storage.installApk(
+    AppLog.instance.info(
+      '安装 APK：任务 $id, saveUri="${row.saveUri}", '
+      'path="${p.join(row.workDir, row.fileName)}", fileName="${row.fileName}"',
+    );
+    final result = await storage.installApk(
       uri: row.saveUri,
       path: p.join(row.workDir, row.fileName),
       fileName: row.fileName,
+      taskId: id,
     );
+    AppLog.instance.info('安装 APK：任务 $id 结果 ${result.name}');
+    return result;
   }
 
   Future<GopeedRuntimeStatus> engineStatus() async {

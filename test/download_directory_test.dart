@@ -82,8 +82,35 @@ void main() {
     final install = await storage.installApk(
       uri: 'content://downloads/1',
       fileName: '更新.apk',
+      taskId: 7,
     );
     expect(install, ApkInstallResult.permissionRequired);
     expect(calls.last.method, 'installApk');
+    expect(calls.last.arguments['taskId'], 7);
+  });
+
+  test('安装 APK 的结果状态映射完整', () async {
+    const channel = MethodChannel('yunx/download_storage');
+    var status = 'not_found';
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'installApk') return status;
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+
+    const storage = DownloadStorage();
+    expect(
+      await storage.installApk(fileName: '更新.apk'),
+      ApkInstallResult.notFound,
+    );
+    status = 'ok';
+    expect(
+      await storage.installApk(fileName: '更新.apk'),
+      ApkInstallResult.opened,
+    );
   });
 }
