@@ -1,12 +1,23 @@
 # AGENTS.md
 
-本文件说明本仓库代码的结构、约定、验证方式与容易踩的坑，面向在本仓库里改代码的开发者。
+本文件写给在本仓库中工作的编码 Agent：项目边界、工作方式、代码约定、验证要求和已知陷阱。动手前请先读完。
+
 产品介绍、构建产物与自行签名说明见 [README.md](README.md)。
+
+## 工作方式
+
+- 动手前先读相关实现、测试和 Kotlin 原版对应代码；仓库已有同类实现时沿用它的模式，不要凭空设计接口。
+- 行为、文案、字段、错误提示以 Kotlin 原版为准。原版没有参考实现时先明确说明，不要自创。
+- 只改与当前任务相关的文件。不做无关重构、不批量格式化、不顺带升级依赖。
+- 新增依赖前先确认现有依赖（dio、drift、ffi、webview_flutter、file_picker 等）确实做不到；新增时要给出理由。
+- 每次改动后必须运行 `flutter analyze`（No issues found）和 `flutter test`（全绿）；涉及 UI 的补对应测试。
+- 不在代码里留临时调试代码、注释掉的旧实现或无关 TODO。
+- 安装、权限、前台服务等 Android 运行时行为无法在 `flutter test` 中覆盖；交付时明确标注需要真机验证，不要宣称已经验证过。
 
 ## 项目定位
 
 - 云析 YunX 的 Flutter 重写版，业务行为对齐 Kotlin + Jetpack Compose 原版：<https://github.com/CYQawa/YunX>。
-- 实际目标平台是 Android；`windows/` 只是 Flutter 脚手架，暂未启用。
+- 实际目标平台是 Android；`windows/` 只是 Flutter 脚手架，暂未启用，不要为它适配功能。
 - 包名固定 `com.yunx.app`，`minSdk 24`、`targetSdk 34`，与原版一致：只有同包名 + 同证书才能覆盖升级原版。debug 变体带 `.debug` 后缀，可与原版并存，调试时不要改包名。
 - 版本号 `1.3.1 (15)` 同时写在 `pubspec.yaml` 和 `lib/core/constants.dart`，`test/pages_test.dart` 会断言，升级时三处一起改。
 - 主要功能已经接入，仍有细节在与原版对齐；README 是面向用户的功能与构建说明，代码结构以本文件为准。
@@ -62,7 +73,6 @@ dart run tool/gen_icons.dart
 - 日志统一用 `AppLog.instance.info/warning/error`，不要 `print`；后台异常也要兜住并记录。
 - 颜色、圆角、字号从 `Theme.of(context)`（`colorScheme`、`AppShapes` 扩展）取，不要硬编码。
 - 平台通道调用失败要降级而不是崩溃（参考 `DownloadForeground` 的静默降级）。
-- 加依赖要克制：优先复用 dio、crypto、drift、ffi、webview_flutter、file_picker 等现有包。
 
 ## 数据与设置
 
