@@ -66,6 +66,11 @@ android {
     // 只在 CI 传入 -PyunxArm64Only=true 时生效，正常发布包仍保留多 ABI。
     packaging {
         jniLibs {
+            // APK 内的 native 库默认按原样存储（minSdk 24 时 extractNativeLibs=false），
+            // Gopeed 的 libgojni.so 单个就有 57 MB，直接决定安装包约 83 MB。
+            // 打开压缩后 APK 可降到约 38 MB；代价是安装时把 .so 解压到 /data，
+            // 安装后占用增加约 35 MB，首次启动略慢。
+            useLegacyPackaging = true
             if (project.hasProperty("yunxArm64Only")) {
                 excludes += setOf(
                     "lib/armeabi-v7a/**",
