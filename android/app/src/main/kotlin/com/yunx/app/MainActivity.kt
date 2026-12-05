@@ -868,18 +868,20 @@ class MainActivity : FlutterActivity() {
         treeUri: String,
     ): Map<String, String> {
         val tree = DocumentFile.fromTreeUri(this, Uri.parse(treeUri))
-        if (tree == null || !tree.exists() || !tree.canWrite()) {
+            ?: throw IllegalStateException("自定义下载目录不可用，请重新选择")
+        if (!tree.exists() || !tree.canWrite()) {
             throw IllegalStateException("自定义下载目录不可用，请重新选择")
         }
         var parent = tree
         for (part in relativePath.directory.split('/').filter { it.isNotBlank() }) {
             val existing = parent.findFile(part)
-            val child = if (existing?.isDirectory == true) {
+            val child = if (existing != null && existing.isDirectory) {
                 existing
             } else {
                 parent.createDirectory(part)
+                    ?: throw IllegalStateException("无法在自定义下载目录创建子目录「$part」")
             }
-            if (child == null || !child.isDirectory) {
+            if (!child.isDirectory) {
                 throw IllegalStateException("无法在自定义下载目录创建子目录「$part」")
             }
             parent = child
