@@ -21,6 +21,7 @@ import '../../ui/format.dart';
 import '../../ui/snackbar.dart';
 import '../../ui/wavy_progress.dart';
 import 'download_controller.dart';
+import 'download_folder_card.dart';
 
 class DownloadPage extends StatelessWidget {
   const DownloadPage({super.key});
@@ -36,14 +37,24 @@ class DownloadPage extends StatelessWidget {
   }
 }
 
-class _DownloadView extends StatelessWidget {
+class _DownloadView extends StatefulWidget {
   const _DownloadView({required this.controller});
 
   final DownloadController controller;
 
   @override
+  State<_DownloadView> createState() => _DownloadViewState();
+}
+
+class _DownloadViewState extends State<_DownloadView> {
+  /// 收起的文件夹组。默认展开；用「收起集合」保存，新增分组默认可见。
+  final Set<String> _collapsed = {};
+
+  @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
     final tasks = controller.tasks;
+    final sections = buildDownloadSections(tasks);
     return CustomScrollView(
       slivers: [
         buildTopBar(tab: MainTab.download),
@@ -53,14 +64,42 @@ class _DownloadView extends StatelessWidget {
           SliverToBoxAdapter(child: _BatchBar(controller: controller)),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-            sliver: SliverList.separated(
-              itemCount: tasks.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, i) => _TaskCard(
-                controller: controller,
-                task: tasks[i],
-                stats: controller.stats[tasks[i].id],
-              ),
+            sliver: SliverList.builder(
+              itemCount: sections.length,
+              itemBuilder: (context, index) {
+                final section = sections[index];
+                final folder = section.folder;
+                if (folder == null) {
+                  final task = section.tasks.first;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: _TaskCard(
+                      controller: controller,
+                      task: task,
+                      stats: controller.stats[task.id],
+                    ),
+                  );
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: DownloadFolderCard(
+                    folder: folder,
+                    tasks: section.tasks,
+                    stats: controller.stats,
+                    controller: controller,
+                    expanded: !_collapsed.contains(folder),
+                    onToggle: () {
+                      setState(() {
+                        if (!_collapsed.remove(folder)) {
+                          _collapsed.add(folder);
+                        }
+                      });
+                    },
+                    onRemove: (task) =>
+                        _confirmDeleteTask(context, controller, task),
+                  ),
+                );
+              },
             ),
           ),
         ],
@@ -78,7 +117,9 @@ class _BatchBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final hasActive = controller.tasks.any(
-      (t) => t.status == DownloadStatus.downloading,
+      (t) =>
+          t.status == DownloadStatus.downloading ||
+          t.status == DownloadStatus.queued,
     );
     final hasResumable = controller.tasks.any(
       (t) =>
@@ -170,7 +211,9 @@ class _TaskCard extends StatelessWidget {
   final DownloadTaskRow task;
   final DownloadStats? stats;
 
-  bool get _isRunning => task.status == DownloadStatus.downloading;
+  bool get _isRunning =>
+      task.status == DownloadStatus.downloading ||
+      task.status == DownloadStatus.queued;
   bool get _isDone => task.status == DownloadStatus.completed;
   bool get _isFailed => task.status == DownloadStatus.failed;
   String get _statusTitle => switch (task.status) {
@@ -430,18 +473,27 @@ class _TaskCard extends StatelessWidget {
     );
   }
 
-  Future<void> _confirmDelete(BuildContext context) async {
-    final deleteLocal = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => _DeleteDialog(
-        title: '删除任务',
-        message: '确定删除「${task.fileName}」吗？',
-        allowDeleteLocal: _isDone,
-      ),
-    );
-    if (deleteLocal == null) return;
-    await controller.remove(task.id, deleteLocal: deleteLocal);
+  Future<void> _confirmDelete(BuildContext context) {
+    return _confirmDeleteTask(context, controller, task);
   }
+}
+
+/// 删除单个任务（根任务与文件夹组内子任务共用）。
+Future<void> _confirmDeleteTask(
+  BuildContext context,
+  DownloadController controller,
+  DownloadTaskRow task,
+) async {
+  final deleteLocal = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => _DeleteDialog(
+      title: '删除任务',
+      message: '确定删除「${task.fileName}」吗？',
+      allowDeleteLocal: task.status == DownloadStatus.completed,
+    ),
+  );
+  if (deleteLocal == null) return;
+  await controller.remove(task.id, deleteLocal: deleteLocal);
 }
 
 class _DeleteDialog extends StatefulWidget {

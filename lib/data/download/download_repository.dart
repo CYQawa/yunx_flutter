@@ -113,7 +113,6 @@ class DownloadRepository {
   Future<void> complete(
     int id, {
     required String saveUri,
-    required String fileName,
     required int downloaded,
     required int total,
     required int avgSpeed,
@@ -122,7 +121,6 @@ class DownloadRepository {
       DownloadTasksCompanion(
         status: const Value(DownloadStatus.completed),
         saveUri: Value(saveUri),
-        fileName: Value(fileName),
         downloadedSize: Value(downloaded),
         totalSize: Value(total),
         avgSpeed: Value(avgSpeed),

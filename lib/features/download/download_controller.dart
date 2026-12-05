@@ -17,6 +17,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../data/db/app_database.dart';
 import '../../data/download/download_foreground.dart';
 import '../../data/download/download_models.dart';
+import '../../data/download/download_path_policy.dart';
 import '../../data/download/download_repository.dart';
 import '../../data/download/download_storage.dart';
 import '../../data/download/gopeed_engine.dart';
@@ -48,6 +49,8 @@ class DownloadController extends ChangeNotifier {
   final List<DownloadTaskRow> _tasks = [];
   final Map<int, DownloadStats> _stats = {};
   final Map<int, _GopeedActive> _active = {};
+  final List<int> _pending = [];
+  bool _pumping = false;
   Timer? _ticker;
   bool _started = false;
   bool _disposed = false;
@@ -59,6 +62,15 @@ class DownloadController extends ChangeNotifier {
   Map<int, DownloadStats> get stats => Map.unmodifiable(_stats);
   int get activeCount => _active.length;
   String? get engineError => _engineError;
+
+  /// 同时运行的任务上限，与设置页「同时下载任务数」一致。
+  ///
+  /// 文件夹批量下载可能一次加入几百上千个任务，不能给每个任务都起一条
+  /// 500ms 轮询循环；这里按上限排队，完成一个再补一个。
+  int get _maxActive =>
+      (settings?.maxConcurrentDownloads ??
+              AppSettings.defaultMaxConcurrentDownloads)
+          .clamp(1, 8);
 
   static Future<Directory> _defaultDownloadRoot() async {
     final support = await getApplicationSupportDirectory();
@@ -140,9 +152,12 @@ class DownloadController extends ChangeNotifier {
     } catch (_) {
       // 设置已持久化；引擎下次启动时会再次下发。
     }
+    // 并发数调大后立即补位，不用等当前任务结束。
+    unawaited(_pump());
   }
 
   Future<void> _reloadTasks() async {
+    if (_disposed) return;
     final rows = await repository.all();
     if (_disposed) return;
     _tasks
@@ -151,7 +166,10 @@ class DownloadController extends ChangeNotifier {
     _notify();
   }
 
-  Future<DownloadTaskRow?> enqueue(DownloadRequest request) async {
+  Future<DownloadTaskRow?> enqueue(
+    DownloadRequest request, {
+    bool refresh = true,
+  }) async {
     try {
       await _ensureEngine();
     } catch (error) {
@@ -162,13 +180,64 @@ class DownloadController extends ChangeNotifier {
       root.path,
       'task_${DateTime.now().microsecondsSinceEpoch}',
     );
-    final id = await repository.insert(request, workDir: workDir);
-    await _reloadTasks();
+    // 文件夹下载用相对路径（相册/子目录/文件），统一在这个入口清洗，
+    // 避免把 `..`、绝对路径或带斜杠的目录名原样落库。
+    final path = DownloadPathPolicy.splitRelative(request.fileName);
+    final normalized = DownloadRequest(
+      url: request.url,
+      fileName: path.relativePath,
+      headers: request.headers,
+      platform: request.platform,
+      accountId: request.accountId,
+      cleanupDirFid: request.cleanupDirFid,
+      isHls: request.isHls,
+    );
+    final id = await repository.insert(normalized, workDir: workDir);
+    if (refresh) await _reloadTasks();
     final row = await repository.byId(id);
     if (row != null && !_disposed) {
-      unawaited(_run(row));
+      _schedule(id);
     }
     return row;
+  }
+
+  /// 把任务放进待运行队列并尽量启动，最多同时运行 [_maxActive] 个。
+  ///
+  /// 注意：`_active` 表示「真正在轮询内核」的任务，不是数据库里的任务总数。
+  /// 大量任务时其余任务保持「等待中」，避免成百上千条状态轮询把主 isolate
+  /// 和本机 Gopeed HTTP 接口压垮。
+  void _schedule(int id) {
+    if (!_active.containsKey(id) && !_pending.contains(id)) {
+      _pending.add(id);
+    }
+    unawaited(_pump());
+  }
+
+  Future<void> _pump() async {
+    if (_pumping || _disposed) return;
+    _pumping = true;
+    try {
+      while (!_disposed && _pending.isNotEmpty && _active.length < _maxActive) {
+        final id = _pending.removeAt(0);
+        if (_active.containsKey(id)) continue;
+        final row = await repository.byId(id);
+        if (row == null ||
+            row.status == DownloadStatus.completed ||
+            row.status == DownloadStatus.paused) {
+          continue;
+        }
+        final active = _GopeedActive();
+        _active[id] = active;
+        unawaited(_run(id, active));
+      }
+    } finally {
+      _pumping = false;
+      // 任务可能在 pump 等待数据库时极快结束：它的 finally 里调用的 _pump
+      // 会被上面的标志挡掉，这里再补一次，避免队列停住。
+      if (!_disposed && _pending.isNotEmpty && _active.length < _maxActive) {
+        unawaited(_pump());
+      }
+    }
   }
 
   Future<void> pause(int id) async {
@@ -189,6 +258,7 @@ class DownloadController extends ChangeNotifier {
     }
     final row = await repository.byId(id);
     if (row == null || row.status == DownloadStatus.completed) return;
+    _pending.remove(id);
     if (row.engineTaskId.isNotEmpty) {
       try {
         await gopeed.pause(row.engineTaskId);
@@ -201,10 +271,10 @@ class DownloadController extends ChangeNotifier {
   Future<void> resume(int id) async {
     final row = await repository.byId(id);
     if (row == null || row.status == DownloadStatus.completed) return;
-    if (_active.containsKey(id)) return;
+    if (_active.containsKey(id) || _pending.contains(id)) return;
     await repository.updateStatus(id, DownloadStatus.queued);
     await _reloadTasks();
-    unawaited(_run(row));
+    _schedule(id);
   }
 
   Future<void> retry(int id) async {
@@ -220,6 +290,7 @@ class DownloadController extends ChangeNotifier {
   }
 
   Future<void> remove(int id, {bool deleteLocal = false}) async {
+    _pending.remove(id);
     final active = _active.remove(id);
     active?.cancelled = true;
     final row = await repository.byId(id);
@@ -246,6 +317,7 @@ class DownloadController extends ChangeNotifier {
   }
 
   Future<void> pauseAll() async {
+    _pending.clear();
     for (final id in List<int>.from(_active.keys)) {
       await pause(id);
     }
@@ -258,11 +330,19 @@ class DownloadController extends ChangeNotifier {
   }
 
   Future<void> resumeAll() async {
-    for (final row in List<DownloadTaskRow>.from(_tasks)) {
-      if (row.status == DownloadStatus.paused ||
-          row.status == DownloadStatus.failed) {
-        await resume(row.id);
-      }
+    final ids = [
+      for (final row in List<DownloadTaskRow>.from(_tasks))
+        if (row.status == DownloadStatus.paused ||
+            row.status == DownloadStatus.failed)
+          row.id,
+    ];
+    if (ids.isEmpty) return;
+    for (final id in ids) {
+      await repository.updateStatus(id, DownloadStatus.queued);
+    }
+    await _reloadTasks();
+    for (final id in ids) {
+      _schedule(id);
     }
   }
 
@@ -308,37 +388,50 @@ class DownloadController extends ChangeNotifier {
     }
   }
 
-  Future<void> _run(DownloadTaskRow initial) async {
-    if (_disposed || _active.containsKey(initial.id)) return;
-    final row = await repository.byId(initial.id);
-    if (row == null) return;
-    final active = _GopeedActive();
-    _active[row.id] = active;
-    final chunks = _chunksFor(row.platform);
-    _stats[row.id] = DownloadStats(
-      phase: DownloadPhase.probing,
-      downloadedBytes: row.downloadedSize,
-      totalBytes: row.totalSize,
-      connections: chunks,
-    );
-    await repository.updateStatus(row.id, DownloadStatus.queued);
-    await _reloadTasks();
-    await _safeForegroundStart();
-    _ensureTicker();
-    _notify();
-    var startedAt = DateTime.now();
+  Future<void> _run(int id, _GopeedActive active) async {
+    final task = await repository.byId(id);
     try {
+      if (task == null ||
+          _disposed ||
+          active.cancelled ||
+          task.status == DownloadStatus.paused) {
+        return;
+      }
+      final chunks = _chunksFor(task.platform);
+      _stats[task.id] = DownloadStats(
+        phase: DownloadPhase.probing,
+        downloadedBytes: task.downloadedSize,
+        totalBytes: task.totalSize,
+        connections: chunks,
+      );
+      await repository.updateStatus(task.id, DownloadStatus.queued);
+      await _reloadTasks();
+      await _safeForegroundStart();
+      _ensureTicker();
+      _notify();
+      final startedAt = DateTime.now();
+
       await _ensureEngine();
-      var taskId = row.engineTaskId;
-      if (taskId.isEmpty) {
-        taskId = await gopeed.createTask(
-          url: row.finalUrl.isEmpty ? row.url : row.finalUrl,
-          fileName: row.fileName,
-          downloadDir: row.workDir,
-          headers: _headers(row.headersJson),
+      // 相对路径拆成「子目录 + 纯文件名」交给引擎：opts.name 里带斜杠会被
+      // 引擎当纯文件名净化，整批文件会平铺到下载目录根，目录结构丢失。
+      final parts = DownloadPathPolicy.splitRelative(task.fileName);
+      final downloadDir = Directory(p.join(task.workDir, parts.directory));
+      await downloadDir.create(recursive: true);
+
+      Future<String> createTask() {
+        return gopeed.createTask(
+          url: task.finalUrl.isEmpty ? task.url : task.finalUrl,
+          fileName: parts.fileName,
+          downloadDir: downloadDir.path,
+          headers: _headers(task.headersJson),
           chunks: chunks,
         );
-        await repository.updateEngineTask(row.id, taskId);
+      }
+
+      var taskId = task.engineTaskId;
+      if (taskId.isEmpty) {
+        taskId = await createTask();
+        await repository.updateEngineTask(task.id, taskId);
       } else {
         try {
           await gopeed.resume(taskId);
@@ -347,22 +440,28 @@ class DownloadController extends ChangeNotifier {
           try {
             await gopeed.remove(taskId);
           } catch (_) {}
-          taskId = await gopeed.createTask(
-            url: row.finalUrl.isEmpty ? row.url : row.finalUrl,
-            fileName: row.fileName,
-            downloadDir: row.workDir,
-            headers: _headers(row.headersJson),
-            chunks: chunks,
-          );
-          await repository.updateEngineTask(row.id, taskId);
+          taskId = await createTask();
+          await repository.updateEngineTask(task.id, taskId);
         }
       }
       active.taskId = taskId;
+      // 建任务期间用户可能已经暂停/删除：补一次引擎操作，避免任务在后台偷偷跑。
+      if (active.cancelled) {
+        try {
+          await gopeed.remove(taskId);
+        } catch (_) {}
+        return;
+      }
+      if (active.paused) {
+        try {
+          await gopeed.pause(taskId);
+        } catch (_) {}
+      }
       var lastPersist = DateTime.now();
       var lastDbStatus = DownloadStatus.queued;
       while (!_disposed && !active.cancelled && !active.paused) {
         final status = await gopeed.taskStatus(taskId);
-        final total = status.total > 0 ? status.total : row.totalSize;
+        final total = status.total > 0 ? status.total : task.totalSize;
         final downloaded = status.downloaded;
         final now = DateTime.now();
         final speed = status.speed.toDouble();
@@ -371,7 +470,7 @@ class DownloadController extends ChangeNotifier {
         final nextDbStatus = waiting
             ? DownloadStatus.queued
             : DownloadStatus.downloading;
-        _stats[row.id] = DownloadStats(
+        _stats[task.id] = DownloadStats(
           bytesPerSecond: waiting || speed <= 0 ? 0 : speed,
           eta: !waiting && speed > 1
               ? Duration(seconds: (remaining / speed).round())
@@ -383,22 +482,22 @@ class DownloadController extends ChangeNotifier {
         );
         if (nextDbStatus != lastDbStatus) {
           lastDbStatus = nextDbStatus;
-          await repository.updateStatus(row.id, nextDbStatus);
+          await repository.updateStatus(task.id, nextDbStatus);
           await _reloadTasks();
         }
         _notify();
         if (now.difference(lastPersist) >= const Duration(seconds: 1)) {
           lastPersist = now;
-          await repository.updateProgress(row.id, downloaded, total);
-          await _foregroundUpdate(row, downloaded, total, speed);
+          await repository.updateProgress(task.id, downloaded, total);
+          await _foregroundUpdate(task, downloaded, total, speed);
         }
         if (status.isDone) {
-          await _finish(row, taskId, total, startedAt);
+          await _finish(task, taskId, total, startedAt);
           return;
         }
         if (status.isError) {
           await repository.updateStatus(
-            row.id,
+            task.id,
             DownloadStatus.failed,
             error: 'Gopeed 下载失败',
           );
@@ -407,40 +506,41 @@ class DownloadController extends ChangeNotifier {
         await Future<void>.delayed(const Duration(milliseconds: 500));
       }
       if (active.paused) {
-        await repository.updateStatus(row.id, DownloadStatus.paused);
+        await repository.updateStatus(task.id, DownloadStatus.paused);
         await repository.updateProgress(
-          row.id,
-          _stats[row.id]?.downloadedBytes ?? 0,
-          _stats[row.id]?.totalBytes ?? row.totalSize,
+          task.id,
+          _stats[task.id]?.downloadedBytes ?? 0,
+          _stats[task.id]?.totalBytes ?? task.totalSize,
         );
       }
     } on GopeedException catch (error) {
-      await repository.updateStatus(
-        row.id,
-        DownloadStatus.failed,
-        error: error.message,
-      );
-    } catch (error) {
-      if (active.cancelled) {
-        // 删除任务时不再写回状态。
-      } else {
+      if (task != null) {
         await repository.updateStatus(
-          row.id,
+          task.id,
+          DownloadStatus.failed,
+          error: error.message,
+        );
+      }
+    } catch (error) {
+      if (!active.cancelled && task != null) {
+        await repository.updateStatus(
+          task.id,
           DownloadStatus.failed,
           error: '$error',
         );
       }
     } finally {
-      if (identical(_active[row.id], active)) {
-        _active.remove(row.id);
+      if (identical(_active[id], active)) {
+        _active.remove(id);
       }
       if (!active.paused && !active.cancelled) {
-        _stats.remove(row.id);
+        _stats.remove(id);
       }
       await _reloadTasks();
       _stopTickerIfIdle();
       _notify();
       await _safeStopForeground();
+      unawaited(_pump());
     }
   }
 
@@ -468,7 +568,6 @@ class DownloadController extends ChangeNotifier {
     await repository.complete(
       row.id,
       saveUri: saved.uri,
-      fileName: saved.fileName,
       downloaded: downloaded,
       total: total > 0 ? total : downloaded,
       avgSpeed: elapsed <= 0 ? 0 : (downloaded * 1000 / elapsed).round(),
@@ -634,6 +733,7 @@ class DownloadController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _ticker?.cancel();
+    _pending.clear();
     for (final active in _active.values) {
       active.cancelled = true;
     }

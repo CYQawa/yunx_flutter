@@ -144,6 +144,52 @@ void main() {
     expect(find.text('删除全部'), findsOneWidget);
   });
 
+  testWidgets('下载页按文件夹分组并可展开收起', (tester) async {
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final db = AppDatabase.memory();
+    final repository = DownloadRepository(db);
+    final controller = DownloadController(repository: repository);
+    addTearDown(() {
+      controller.dispose();
+      db.close();
+    });
+    await controller.start();
+    final first = await repository.insert(
+      const DownloadRequest(
+        url: 'https://e.test/a.bin',
+        fileName: '测试文件夹/一/a.bin',
+      ),
+      workDir: '/tmp/yunx-folder-a',
+    );
+    final second = await repository.insert(
+      const DownloadRequest(
+        url: 'https://e.test/b.bin',
+        fileName: '测试文件夹/二/b.bin',
+      ),
+      workDir: '/tmp/yunx-folder-b',
+    );
+    await repository.updateStatus(first, DownloadStatus.completed);
+    await repository.updateStatus(second, DownloadStatus.completed);
+    await controller.reload();
+    await tester.pumpWidget(
+      DownloadScope(
+        controller: controller,
+        child: const MaterialApp(home: Scaffold(body: DownloadPage())),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('测试文件夹'), findsOneWidget);
+    expect(find.textContaining('2/2 个文件'), findsOneWidget);
+    expect(find.text('一/a.bin'), findsOneWidget);
+
+    await tester.tap(find.text('测试文件夹'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('一/a.bin'), findsNothing);
+  });
+
   testWidgets('下载页空列表时显示空态', (tester) async {
     final db = AppDatabase.memory();
     final controller = DownloadController(repository: DownloadRepository(db));

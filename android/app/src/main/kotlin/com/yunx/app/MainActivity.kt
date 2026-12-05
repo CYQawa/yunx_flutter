@@ -770,6 +770,35 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /** 下载任务的相对路径：文件夹下载形如「相册/2024/a.jpg」。 */
+    private data class DownloadRelativePath(val directory: String, val name: String)
+
+    private fun splitDownloadRelativePath(fileName: String): DownloadRelativePath {
+        val normalized = fileName.replace('\\', '/')
+        val parts = normalized.split('/').filter { it.isNotBlank() }
+        val unsafe = normalized.startsWith('/') ||
+            parts.isEmpty() ||
+            parts.any { it == "." || it == ".." }
+        if (unsafe) {
+            val raw = parts.lastOrNull() ?: "download"
+            return DownloadRelativePath("", sanitizeDownloadName(raw))
+        }
+        // 以 '/' 结尾表示只给了目录：文件名用兜底名，目录保留。
+        val missingName = normalized.endsWith('/')
+        val rawName = if (missingName) "" else parts.last()
+        val rawDirectory = if (missingName) parts else parts.dropLast(1)
+        val directory = rawDirectory
+            .take(32)
+            .joinToString("/") { sanitizeDownloadName(it).ifBlank { "folder" } }
+        return DownloadRelativePath(
+            directory = directory,
+            name = sanitizeDownloadName(rawName).ifBlank { "download" },
+        )
+    }
+
+    private fun sanitizeDownloadName(name: String): String =
+        name.replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1f]"), "_").trim().take(120)
+
     private fun saveDownloadFile(
         path: String,
         fileName: String,
@@ -778,10 +807,18 @@ class MainActivity : FlutterActivity() {
     ): Map<String, String> {
         val source = File(path)
         if (!source.isFile) throw IllegalStateException("下载临时文件不存在")
-        if (treeUri.isNotEmpty()) return saveToTree(source, fileName, mimeType, treeUri)
+        val relativePath = splitDownloadRelativePath(fileName)
+        if (treeUri.isNotEmpty()) {
+            return saveToTree(source, relativePath, mimeType, treeUri)
+        }
         if (Build.VERSION.SDK_INT >= 29) {
-            val relative = Environment.DIRECTORY_DOWNLOADS + "/"
-            val displayName = uniqueMediaName(fileName, relative)
+            val relative = buildString {
+                append(Environment.DIRECTORY_DOWNLOADS).append('/')
+                if (relativePath.directory.isNotEmpty()) {
+                    append(relativePath.directory).append('/')
+                }
+            }
+            val displayName = uniqueMediaName(relativePath.name, relative)
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, displayName)
                 put(MediaStore.Downloads.MIME_TYPE, mimeType)
@@ -805,11 +842,18 @@ class MainActivity : FlutterActivity() {
             }
         }
         @Suppress("DEPRECATION")
-        val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val publicDir = Environment.getExternalStoragePublicDirectory(
+            Environment.DIRECTORY_DOWNLOADS
+        )
+        val dir = if (relativePath.directory.isEmpty()) {
+            publicDir
+        } else {
+            File(publicDir, relativePath.directory)
+        }
         if (!dir.exists() && !dir.mkdirs()) throw IllegalStateException("无法创建下载目录")
-        var target = File(dir, fileName)
+        var target = File(dir, relativePath.name)
         var index = 1
-        while (target.exists()) target = File(dir, suffixName(fileName, index++))
+        while (target.exists()) target = File(dir, suffixName(relativePath.name, index++))
         source.inputStream().use { input ->
             target.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
         }
@@ -819,7 +863,7 @@ class MainActivity : FlutterActivity() {
 
     private fun saveToTree(
         source: File,
-        fileName: String,
+        relativePath: DownloadRelativePath,
         mimeType: String,
         treeUri: String,
     ): Map<String, String> {
@@ -827,19 +871,36 @@ class MainActivity : FlutterActivity() {
         if (tree == null || !tree.exists() || !tree.canWrite()) {
             throw IllegalStateException("自定义下载目录不可用，请重新选择")
         }
-        var candidate = fileName
-        var index = 1
-        while (tree.findFile(candidate) != null) {
-            candidate = suffixName(fileName, index++)
+        var parent = tree
+        for (part in relativePath.directory.split('/').filter { it.isNotBlank() }) {
+            val existing = parent.findFile(part)
+            val child = if (existing?.isDirectory == true) {
+                existing
+            } else {
+                parent.createDirectory(part)
+            }
+            if (child == null || !child.isDirectory) {
+                throw IllegalStateException("无法在自定义下载目录创建子目录「$part」")
+            }
+            parent = child
         }
-        val document = tree.createFile(mimeType, candidate)
+        // 逐级进入后目录可能被系统回收写权限，再确认一次。
+        if (!parent.exists() || !parent.canWrite()) {
+            throw IllegalStateException("自定义下载目录不可用，请重新选择")
+        }
+        var candidate = relativePath.name
+        var index = 1
+        while (parent.findFile(candidate) != null) {
+            candidate = suffixName(relativePath.name, index++)
+        }
+        val document = parent.createFile(mimeType, candidate)
             ?: throw IllegalStateException("无法在自定义下载目录创建文件")
         try {
             contentResolver.openOutputStream(document.uri)?.use { output ->
                 source.inputStream().use { input -> input.copyTo(output, 64 * 1024) }
             } ?: throw IllegalStateException("无法写入自定义下载目录")
             source.delete()
-            return mapOf("uri" to document.uri.toString(), "name" to candidate)
+            return mapOf("uri" to document.uri.toString(), "fileName" to candidate)
         } catch (e: Exception) {
             try { document.delete() } catch (_: Exception) {}
             throw e

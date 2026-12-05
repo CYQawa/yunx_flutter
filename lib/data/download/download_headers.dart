@@ -26,6 +26,7 @@ DownloadRequest buildDownloadRequest({
   required SharePlatform platform,
   Account? account,
   required DownloadLink link,
+  String? fileName,
 }) {
   final headers = <String, String>{};
   final cookie = account?.cookie;
@@ -86,7 +87,7 @@ DownloadRequest buildDownloadRequest({
   }
   return DownloadRequest(
     url: link.url,
-    fileName: link.fileName,
+    fileName: fileName ?? link.fileName,
     headers: headers,
     platform: platform.name,
     accountId: account?.id,

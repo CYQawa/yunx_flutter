@@ -24,6 +24,8 @@ import '../../ui/cloud/download_link_views.dart';
 import '../../ui/cloud/file_action_sheet.dart';
 import '../../ui/cloud/upload_progress_dialog.dart';
 import '../../ui/snackbar.dart';
+import '../download/batch_download_session.dart';
+import '../download/batch_download_sheet.dart';
 import '../download/download_controller.dart';
 import '../preview/preview_kind.dart';
 import '../preview/preview_page.dart';
@@ -169,7 +171,7 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
 
   Future<void> _download(ShareFile file) async {
     if (file.isDir) {
-      await _downloadFolder(file);
+      await _downloadFiles([file]);
       return;
     }
     setState(() => _busyMessage = '正在获取下载直链…');
@@ -183,60 +185,6 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
       await showDownloadLinkDialog(
         context,
         link,
-        onDownload: _enqueueLinkDownload,
-      );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _busyMessage = null);
-      showYunxSnackBar(context, e.toString());
-    }
-  }
-
-  Future<void> _downloadFolder(ShareFile folder) async {
-    setState(() => _busyMessage = '正在读取文件夹…');
-    final links = <DownloadLink>[];
-    var scanned = 0;
-    Future<void> walk(ShareFile dir) async {
-      if (links.length >= 200) return;
-      final files = await _provider.listCloudFiles(
-        account: widget.account,
-        dirFid: dir.fid,
-      );
-      for (final file in files) {
-        if (links.length >= 200) break;
-        if (file.isDir) {
-          if (scanned < 200) {
-            scanned++;
-            setState(() => _busyMessage = '正在读取 ${file.name}…');
-            await walk(file);
-          }
-          continue;
-        }
-        setState(() => _busyMessage = '正在获取直链 ${links.length + 1}…');
-        try {
-          links.add(
-            await _provider.getCloudDownloadLink(
-              account: widget.account,
-              file: file,
-            ),
-          );
-        } catch (_) {
-          // 单个文件失败不阻断
-        }
-      }
-    }
-
-    try {
-      await walk(folder);
-      if (!mounted) return;
-      setState(() => _busyMessage = null);
-      if (links.isEmpty) {
-        showYunxSnackBar(context, '没有取到可用的下载直链');
-        return;
-      }
-      await showFolderLinksSheet(
-        context,
-        links,
         onDownload: _enqueueLinkDownload,
       );
     } catch (e) {
@@ -475,61 +423,56 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
       if (_selected.contains(file.fid)) file,
   ];
 
-  Future<void> _downloadMany(List<ShareFile> files) async {
+  /// 多选 / 文件夹下载共用：边扫描边取直链边入队，实时展示在底部弹窗里。
+  Future<void> _downloadFiles(List<ShareFile> files) async {
     if (files.isEmpty) return;
-    setState(() => _busyMessage = '正在获取下载直链…');
-    final links = <DownloadLink>[];
-    var scanned = 0;
-
-    Future<void> collect(ShareFile file) async {
-      if (links.length >= 200) return;
-      if (!file.isDir) {
-        setState(() => _busyMessage = '正在获取直链 ${links.length + 1}…');
-        try {
-          links.add(
-            await _provider.getCloudDownloadLink(
-              account: widget.account,
-              file: file,
-            ),
-          );
-        } catch (_) {
-          // 单个失败不阻断
-        }
-        return;
-      }
-      if (scanned >= 200) return;
-      scanned++;
-      final children = await _provider.listCloudFiles(
-        account: widget.account,
-        dirFid: _provider.cloudFolderId(file),
-      );
-      for (final child in children) {
-        if (links.length >= 200) break;
-        await collect(child);
-      }
+    final controller = DownloadScope.maybeOf(context);
+    if (controller == null) {
+      showYunxSnackBar(context, '下载器未初始化');
+      return;
     }
-
-    try {
-      for (final file in files) {
-        if (links.length >= 200) break;
-        await collect(file);
-      }
-      if (!mounted) return;
-      setState(() => _busyMessage = null);
-      if (links.isEmpty) {
-        showYunxSnackBar(context, '没有取到可用的下载直链');
-        return;
-      }
-      _exitSelection();
-      await showFolderLinksSheet(
+    if (_selectionMode) _exitSelection();
+    var enqueued = 0;
+    final batch = BatchDownloadSession(
+      roots: files,
+      listChildren: (folder) => _provider.listCloudFiles(
+        account: widget.account,
+        dirFid: _provider.cloudFolderId(folder),
+      ),
+      resolveLink: (file) =>
+          _provider.getCloudDownloadLink(account: widget.account, file: file),
+      enqueue: (link, relativePath) async {
+        await controller.enqueue(
+          buildDownloadRequest(
+            platform: widget.platform,
+            account: widget.account,
+            link: link,
+            fileName: relativePath,
+          ),
+          refresh: false,
+        );
+        // 批量入队时不用每条都重读整张任务表；每 20 个刷一次，
+        // 弹窗关闭后再统一刷新一次。
+        if (++enqueued % 20 == 0) await controller.reload();
+      },
+    );
+    await showBatchDownloadSheet(context, session: batch);
+    if (!mounted) {
+      batch.dispose();
+      return;
+    }
+    await controller.reload();
+    final added = batch.added;
+    final failed = batch.failed;
+    batch.dispose();
+    if (!mounted) return;
+    if (added > 0) {
+      showYunxSnackBar(
         context,
-        links,
-        onDownload: _enqueueLinkDownload,
+        failed > 0 ? '已加入 $added 个下载任务（$failed 个失败）' : '已加入 $added 个下载任务',
       );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _busyMessage = null);
-      showYunxSnackBar(context, e.toString());
+    } else if (failed > 0) {
+      showYunxSnackBar(context, '没有加入下载任务：$failed 个失败');
     }
   }
 
@@ -753,7 +696,7 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
               child: _CloudSelectionBar(
                 count: _selected.length,
                 supportsShare: _provider.supportsShareCreate,
-                onDownload: () => _downloadMany(_selectedFiles),
+                onDownload: () => _downloadFiles(_selectedFiles),
                 onShare: () => _shareMany(_selectedFiles),
                 onMove: () => _moveMany(_selectedFiles),
                 onDelete: () => _deleteMany(_selectedFiles),

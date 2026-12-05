@@ -20,6 +20,8 @@ import '../../ui/cloud/cloud_widgets.dart';
 import '../../ui/cloud/download_link_views.dart';
 import '../../ui/cloud/share_file_action_sheet.dart';
 import '../../ui/snackbar.dart';
+import '../download/batch_download_session.dart';
+import '../download/batch_download_sheet.dart';
 import '../download/download_controller.dart';
 import '../preview/preview_kind.dart';
 import '../preview/preview_page.dart';
@@ -74,7 +76,6 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
   final _searchController = TextEditingController();
   String _query = '';
 
-  String? _batchProgress;
   bool _selectionMode = false;
   final Set<String> _selected = {};
 
@@ -249,63 +250,62 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
       if (_selected.contains(file.fid)) file,
   ];
 
-  Future<void> _downloadSelected() async {
+  /// 多选 / 文件夹下载共用：边扫描边取直链边入队，实时展示在底部弹窗里。
+  Future<void> _downloadFiles(List<ShareFile> files) async {
     final provider = _provider;
-    final session = _session;
-    if (provider == null || session == null) return;
-    final selected = _selectedFiles;
-    if (selected.isEmpty) return;
-    final links = <DownloadLink>[];
-    var scanned = 0;
-    setState(() => _batchProgress = '正在获取下载直链…');
-
-    Future<void> collect(ShareFile file) async {
-      if (links.length >= 200) return;
-      if (!file.isDir) {
-        setState(() => _batchProgress = '正在获取直链 ${links.length + 1}…');
-        try {
-          links.add(
-            await provider.getShareDownloadLink(
-              session: session,
-              file: file,
-              account: widget.account,
-            ),
-          );
-        } catch (_) {
-          // 单个失败不阻断
-        }
-        return;
-      }
-      if (scanned >= 200) return;
-      scanned++;
-      final children = await provider.listShareFiles(
-        session: session,
-        dirFid: file.fid,
-        account: widget.account,
-      );
-      for (final child in children) {
-        if (links.length >= 200) break;
-        await collect(child);
-      }
+    final shareSession = _session;
+    final controller = DownloadScope.maybeOf(context);
+    if (provider == null || shareSession == null || files.isEmpty) return;
+    if (controller == null) {
+      showYunxSnackBar(context, '下载器未初始化');
+      return;
     }
-
-    try {
-      for (final file in selected) {
-        if (links.length >= 200) break;
-        await collect(file);
-      }
-      if (!mounted) return;
-      setState(() => _batchProgress = null);
-      if (links.isEmpty) {
-        showYunxSnackBar(context, '没有取到可用的下载直链');
-        return;
-      }
-      _exitSelection();
-      await showFolderLinksSheet(context, links, onDownload: _enqueueDownload);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _batchProgress = null);
-      showYunxSnackBar(context, e.toString());
+    if (_selectionMode) _exitSelection();
+    var enqueued = 0;
+    final batch = BatchDownloadSession(
+      roots: files,
+      listChildren: (folder) => provider.listShareFiles(
+        session: shareSession,
+        dirFid: folder.fid,
+        account: widget.account,
+      ),
+      resolveLink: (file) => provider.getShareDownloadLink(
+        session: shareSession,
+        file: file,
+        account: widget.account,
+      ),
+      enqueue: (link, relativePath) async {
+        await controller.enqueue(
+          buildDownloadRequest(
+            platform: widget.platform,
+            account: widget.account,
+            link: link,
+            fileName: relativePath,
+          ),
+          refresh: false,
+        );
+        // 批量入队时不用每条都重读整张任务表；每 20 个刷一次，
+        // 弹窗关闭后再统一刷新一次。
+        if (++enqueued % 20 == 0) await controller.reload();
+      },
+    );
+    await showBatchDownloadSheet(context, session: batch);
+    if (!mounted) {
+      batch.dispose();
+      return;
+    }
+    await controller.reload();
+    final added = batch.added;
+    final failed = batch.failed;
+    batch.dispose();
+    if (!mounted) return;
+    if (added > 0) {
+      showYunxSnackBar(
+        context,
+        failed > 0 ? '已加入 $added 个下载任务（$failed 个失败）' : '已加入 $added 个下载任务',
+      );
+    } else if (failed > 0) {
+      showYunxSnackBar(context, '没有加入下载任务：$failed 个失败');
     }
   }
 
@@ -381,63 +381,6 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
     }
   }
 
-  Future<void> _fetchFolderLinks(ShareFile folder) async {
-    final provider = _provider;
-    final session = _session;
-    if (provider == null || session == null) return;
-    setState(() {
-      _batchProgress = '正在读取文件夹…';
-    });
-    final links = <DownloadLink>[];
-    var scanned = 0;
-    Future<void> walk(ShareFile dir) async {
-      if (links.length >= 200) return;
-      final files = await provider.listShareFiles(
-        session: session,
-        dirFid: dir.fid,
-        account: widget.account,
-      );
-      for (final file in files) {
-        if (links.length >= 200) break;
-        if (file.isDir) {
-          if (scanned < 200) {
-            scanned++;
-            setState(() => _batchProgress = '正在读取 ${file.name}…');
-            await walk(file);
-          }
-          continue;
-        }
-        setState(() => _batchProgress = '正在获取直链 ${links.length + 1}…');
-        try {
-          links.add(
-            await provider.getShareDownloadLink(
-              session: session,
-              file: file,
-              account: widget.account,
-            ),
-          );
-        } catch (_) {
-          // 单个文件失败不阻断整个文件夹
-        }
-      }
-    }
-
-    try {
-      await walk(folder);
-      if (!mounted) return;
-      setState(() => _batchProgress = null);
-      if (links.isEmpty) {
-        showYunxSnackBar(context, '没有取到可用的下载直链');
-        return;
-      }
-      await showFolderLinksSheet(context, links, onDownload: _enqueueDownload);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _batchProgress = null);
-      showYunxSnackBar(context, e.toString());
-    }
-  }
-
   Future<void> _openActions(ShareFile file) async {
     final provider = _provider;
     final session = _session;
@@ -449,7 +392,7 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
       provider: provider,
       account: account,
       onDownload: () => _fetchLink(file),
-      onDownloadFolder: () => _fetchFolderLinks(file),
+      onDownloadFolder: () => _downloadFiles([file]),
       onPreview: !file.isDir && PreviewRules.canPreview(file.name)
           ? () => _preview(file)
           : null,
@@ -601,33 +544,7 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
                 child: _ShareSelectionBar(
                   count: _selected.length,
                   canDownload: true,
-                  onDownload: _downloadSelected,
-                ),
-              ),
-            if (_batchProgress != null)
-              Positioned.fill(
-                child: ColoredBox(
-                  color: theme.colorScheme.scrim.withValues(alpha: 0.32),
-                  child: Center(
-                    child: Card(
-                      elevation: 3,
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                            const SizedBox(width: 14),
-                            Text(_batchProgress!),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
+                  onDownload: () => _downloadFiles(_selectedFiles),
                 ),
               ),
           ],
