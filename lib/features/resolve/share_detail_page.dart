@@ -274,13 +274,14 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
         file: file,
         account: widget.account,
       ),
-      enqueue: (link, relativePath) async {
+      enqueue: (link, relativePath, totalSize) async {
         await controller.enqueue(
           buildDownloadRequest(
             platform: widget.platform,
             account: widget.account,
             link: link,
             fileName: relativePath,
+            size: totalSize,
           ),
           refresh: false,
         );

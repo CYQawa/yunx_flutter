@@ -52,7 +52,12 @@ class BatchDownloadSession extends ChangeNotifier {
   final List<ShareFile> roots;
   final Future<List<ShareFile>> Function(ShareFile folder) listChildren;
   final Future<DownloadLink> Function(ShareFile file) resolveLink;
-  final Future<void> Function(DownloadLink link, String relativePath) enqueue;
+  final Future<void> Function(
+    DownloadLink link,
+    String relativePath,
+    int totalSize,
+  )
+  enqueue;
 
   /// 单次批量下载最多展开的文件数，防止超大目录把任务表和界面撑爆。
   final int maxFiles;
@@ -217,9 +222,9 @@ class BatchDownloadSession extends ChangeNotifier {
       final path = item.path.isEmpty
           ? (link.fileName.isEmpty ? item.file.name : link.fileName)
           : item.path;
-      await enqueue(link, path);
-      _added++;
       final size = link.size > 0 ? link.size : item.file.size;
+      await enqueue(link, path, size);
+      _added++;
       _addedBytes += size;
       _addEntry(
         BatchDownloadEntry(

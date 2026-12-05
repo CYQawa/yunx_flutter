@@ -441,13 +441,14 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
       ),
       resolveLink: (file) =>
           _provider.getCloudDownloadLink(account: widget.account, file: file),
-      enqueue: (link, relativePath) async {
+      enqueue: (link, relativePath, totalSize) async {
         await controller.enqueue(
           buildDownloadRequest(
             platform: widget.platform,
             account: widget.account,
             link: link,
             fileName: relativePath,
+            size: totalSize,
           ),
           refresh: false,
         );

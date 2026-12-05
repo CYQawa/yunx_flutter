@@ -144,7 +144,7 @@ void main() {
     expect(find.text('删除全部'), findsOneWidget);
   });
 
-  testWidgets('下载页按文件夹分组并可展开收起', (tester) async {
+  testWidgets('下载页文件夹总进度计入排队任务', (tester) async {
     tester.view.physicalSize = const Size(400, 1600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -160,18 +160,20 @@ void main() {
       const DownloadRequest(
         url: 'https://e.test/a.bin',
         fileName: '测试文件夹/一/a.bin',
+        totalSize: 100,
       ),
       workDir: '/tmp/yunx-folder-a',
     );
-    final second = await repository.insert(
+    await repository.insert(
       const DownloadRequest(
         url: 'https://e.test/b.bin',
         fileName: '测试文件夹/二/b.bin',
+        totalSize: 200,
       ),
       workDir: '/tmp/yunx-folder-b',
     );
+    await repository.updateProgress(first, 100, 100);
     await repository.updateStatus(first, DownloadStatus.completed);
-    await repository.updateStatus(second, DownloadStatus.completed);
     await controller.reload();
     await tester.pumpWidget(
       DownloadScope(
@@ -182,7 +184,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('测试文件夹'), findsOneWidget);
-    expect(find.textContaining('2/2 个文件'), findsOneWidget);
+    // 排队中的 200 B 也计入总大小，进度不能按已完成的 100 B 算成 100%。
+    expect(find.textContaining('1/2 个文件'), findsOneWidget);
+    expect(find.textContaining('100 B / 300 B'), findsOneWidget);
+    expect(find.text('33%'), findsOneWidget);
     expect(find.text('一/a.bin'), findsOneWidget);
 
     await tester.tap(find.text('测试文件夹'));

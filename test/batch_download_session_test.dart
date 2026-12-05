@@ -42,6 +42,7 @@ void main() {
     final c = _file('c', 'c.jpg', size: 300);
     final bad = _file('bad', '坏文件.bin', size: 1);
     final paths = <String>[];
+    final sizes = <int>[];
 
     final session = BatchDownloadSession(
       roots: [root],
@@ -54,8 +55,9 @@ void main() {
         if (file.fid == 'bad') throw Exception('直链获取失败');
         return _link(file);
       },
-      enqueue: (link, relativePath) async {
+      enqueue: (link, relativePath, totalSize) async {
         paths.add(relativePath);
+        sizes.add(totalSize);
       },
     );
     await session.start();
@@ -65,6 +67,7 @@ void main() {
     expect(session.added, 3);
     expect(session.failed, 1);
     expect(paths, ['相册/a.jpg', '相册/2024/b.jpg', '相册/2024/c.jpg']);
+    expect(sizes, [100, 200, 300]);
     expect(session.summary, contains('3 个文件'));
     expect(session.summary, contains('1 个失败'));
     expect(
@@ -93,7 +96,7 @@ void main() {
         return gate.future;
       },
       resolveLink: (file) async => _link(file),
-      enqueue: (link, relativePath) async {
+      enqueue: (link, relativePath, totalSize) async {
         paths.add(relativePath);
       },
     );
@@ -123,7 +126,7 @@ void main() {
       maxFiles: 3,
       listChildren: (_) async => children,
       resolveLink: (file) async => _link(file),
-      enqueue: (link, relativePath) async {},
+      enqueue: (link, relativePath, totalSize) async {},
     );
     await session.start();
 

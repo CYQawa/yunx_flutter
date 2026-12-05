@@ -27,6 +27,7 @@ DownloadRequest buildDownloadRequest({
   Account? account,
   required DownloadLink link,
   String? fileName,
+  int? size,
 }) {
   final headers = <String, String>{};
   final cookie = account?.cookie;
@@ -93,5 +94,6 @@ DownloadRequest buildDownloadRequest({
     accountId: account?.id,
     cleanupDirFid: link.cleanupDirFid,
     isHls: link.isHls,
+    totalSize: size ?? link.size,
   );
 }

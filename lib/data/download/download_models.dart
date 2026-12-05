@@ -26,6 +26,7 @@ class DownloadRequest {
     this.accountId,
     this.cleanupDirFid,
     this.isHls = false,
+    this.totalSize = 0,
   });
 
   final String url;
@@ -35,6 +36,12 @@ class DownloadRequest {
   final String? accountId;
   final String? cleanupDirFid;
   final bool isHls;
+
+  /// 入队时已知的文件大小（取自网盘直链/文件列表）。
+  ///
+  /// 排队中的任务还没有任何下载统计，文件夹总进度靠它把「等待中」的字节
+  /// 计入分母；否则进度只按正在下载的任务算，会虚高到接近 100%。
+  final int totalSize;
 }
 
 class DownloadProbe {

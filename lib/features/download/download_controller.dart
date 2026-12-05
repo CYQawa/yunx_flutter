@@ -191,6 +191,7 @@ class DownloadController extends ChangeNotifier {
       accountId: request.accountId,
       cleanupDirFid: request.cleanupDirFid,
       isHls: request.isHls,
+      totalSize: request.totalSize,
     );
     final id = await repository.insert(normalized, workDir: workDir);
     if (refresh) await _reloadTasks();

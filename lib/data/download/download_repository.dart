@@ -51,6 +51,7 @@ class DownloadRepository {
             engine: Value(request.isHls ? 'hls' : 'builtin'),
             accountId: Value(request.accountId),
             cleanupDirFid: Value(request.cleanupDirFid),
+            totalSize: Value(request.totalSize),
             createTime: DateTime.now().millisecondsSinceEpoch,
           ),
         );
