@@ -22,6 +22,7 @@ import '../../data/download/download_repository.dart';
 import '../../data/download/download_storage.dart';
 import '../../data/download/gopeed_engine.dart';
 import '../../data/log/app_log.dart';
+import '../../data/network/network_tls.dart';
 import '../../data/settings/app_settings.dart';
 
 /// 下载任务编排层。实际分片、断点续传和 HTTP 请求全部交给 Gopeed 内核，
@@ -426,6 +427,8 @@ class DownloadController extends ChangeNotifier {
           downloadDir: downloadDir.path,
           headers: _headers(task.headersJson),
           chunks: chunks,
+          // 隐藏调试开启后，Gopeed 下载也跳过证书校验，方便抓包。
+          skipVerifyCert: NetworkTls.allowBadCertificates,
         );
       }
 

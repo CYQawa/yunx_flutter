@@ -153,11 +153,14 @@ class GopeedEngine {
     required String downloadDir,
     required Map<String, String> headers,
     int chunks = 8,
+    bool skipVerifyCert = false,
   }) {
     return {
       'req': {
         'url': url,
         if (headers.isNotEmpty) 'extra': {'header': headers},
+        // Gopeed 的 Request.SkipVerifyCert：只影响这条下载任务，跟随隐藏调试开关。
+        if (skipVerifyCert) 'skipVerifyCert': true,
       },
       'opts': {
         'name': fileName,
@@ -174,6 +177,7 @@ class GopeedEngine {
     required String downloadDir,
     required Map<String, String> headers,
     int chunks = 8,
+    bool skipVerifyCert = false,
   }) async {
     final response = await _dio.post<Map<String, dynamic>>(
       '/tasks',
@@ -183,6 +187,7 @@ class GopeedEngine {
         downloadDir: downloadDir,
         headers: headers,
         chunks: chunks,
+        skipVerifyCert: skipVerifyCert,
       ),
     );
     final data = _unwrap(response.data);

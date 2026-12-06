@@ -23,6 +23,25 @@ void main() {
     expect(extra['connections'], 512);
   });
 
+  test('忽略 SSL 证书开关会传给 Gopeed 下载任务', () {
+    final normal = GopeedEngine.taskPayload(
+      url: 'https://example.com/a.bin',
+      fileName: 'a.bin',
+      downloadDir: '/tmp/work',
+      headers: const {},
+    );
+    expect((normal['req'] as Map)['skipVerifyCert'], isNull);
+
+    final insecure = GopeedEngine.taskPayload(
+      url: 'https://example.com/a.bin',
+      fileName: 'a.bin',
+      downloadDir: '/tmp/work',
+      headers: const {},
+      skipVerifyCert: true,
+    );
+    expect((insecure['req'] as Map)['skipVerifyCert'], isTrue);
+  });
+
   test('下载目录写入设置并可恢复默认', () async {
     final db = AppDatabase.memory();
     addTearDown(db.close);

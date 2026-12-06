@@ -9,6 +9,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yunx/data/db/app_database.dart';
+import 'package:yunx/data/network/network_tls.dart';
 import 'package:yunx/data/network/quark_models.dart';
 import 'package:yunx/data/settings/app_settings.dart';
 import 'package:yunx/features/settings/settings_page.dart';
@@ -36,6 +37,26 @@ Widget _leading(AppSettings settings, ShareFile file) {
 }
 
 void main() {
+  test('忽略 SSL 证书默认关闭，开启后落库并重新读取', () async {
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    addTearDown(() => NetworkTls.allowBadCertificates = false);
+
+    final settings = AppSettings(db);
+    await settings.load();
+    expect(settings.ignoreSslCert, isFalse);
+    expect(NetworkTls.allowBadCertificates, isFalse);
+
+    await settings.setIgnoreSslCert(true);
+    expect(settings.ignoreSslCert, isTrue);
+    expect(NetworkTls.allowBadCertificates, isTrue);
+
+    final reloaded = AppSettings(db);
+    await reloaded.load();
+    expect(reloaded.ignoreSslCert, isTrue);
+    expect(NetworkTls.allowBadCertificates, isTrue);
+  });
+
   test('列表缩略图设置：默认开启、关闭后落库并重新读取', () async {
     final db = AppDatabase.memory();
     addTearDown(db.close);

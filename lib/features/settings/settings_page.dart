@@ -20,6 +20,7 @@ import '../../data/auth/account_repository.dart';
 import '../../data/backup/auth_backup_service.dart';
 import '../../data/download/download_storage.dart';
 import '../../data/log/app_log.dart';
+import '../../data/network/network_tls.dart';
 import '../../data/system/open_url.dart';
 import '../../data/settings/app_settings.dart';
 import '../../ui/coming_soon.dart';
@@ -207,29 +208,60 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _showHiddenDebugDialog() async {
+    final settings = AppSettingsScope.maybeOf(context);
+    var ignoreSsl = settings?.ignoreSslCert ?? NetworkTls.allowBadCertificates;
     final run = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.bug_report_outlined),
-        title: const Text('隐藏调试'),
-        content: const Text(
-          '以下操作会先写入测试日志，然后立即强制退出应用，仅用于验证崩溃捕获。'
-          '重启后请到「设置 → 运行日志」查看测试标记与崩溃记录。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          icon: const Icon(Icons.bug_report_outlined),
+          title: const Text('隐藏调试'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  secondary: const Icon(Icons.shield_outlined),
+                  title: const Text('忽略 SSL 证书'),
+                  subtitle: Text(
+                    ignoreSsl
+                        ? '已开启：API、上传、预览与下载请求接受自签名证书，仅用于抓包调试'
+                        : '开启后 API、上传、预览与下载请求不再校验证书',
+                  ),
+                  value: ignoreSsl,
+                  onChanged: settings == null
+                      ? null
+                      : (value) async {
+                          setDialogState(() => ignoreSsl = value);
+                          await settings.setIgnoreSslCert(value);
+                        },
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '以下操作会先写入测试日志，然后立即强制退出应用，仅用于验证崩溃捕获。'
+                  '重启后请到「设置 → 运行日志」查看测试标记与崩溃记录。',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
             ),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('测试崩溃捕获'),
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+                foregroundColor: Theme.of(context).colorScheme.onError,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('测试崩溃捕获'),
+            ),
+          ],
+        ),
       ),
     );
     if (run != true || !mounted) return;

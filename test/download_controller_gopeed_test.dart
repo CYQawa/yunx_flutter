@@ -28,6 +28,7 @@ class _FakeGopeed extends GopeedEngine {
     required String downloadDir,
     required Map<String, String> headers,
     int chunks = 8,
+    bool skipVerifyCert = false,
   }) async {
     final dir = Directory(downloadDir);
     await dir.create(recursive: true);
@@ -54,6 +55,7 @@ class _RunningGopeed extends _FakeGopeed {
     required String downloadDir,
     required Map<String, String> headers,
     int chunks = 8,
+    bool skipVerifyCert = false,
   }) {
     lastChunks = chunks;
     return super.createTask(
@@ -62,6 +64,7 @@ class _RunningGopeed extends _FakeGopeed {
       downloadDir: downloadDir,
       headers: headers,
       chunks: chunks,
+      skipVerifyCert: skipVerifyCert,
     );
   }
 
@@ -131,6 +134,7 @@ class _BlockingGopeed extends _FakeGopeed {
     required String downloadDir,
     required Map<String, String> headers,
     int chunks = 8,
+    bool skipVerifyCert = false,
   }) async {
     return 'blocking-${_next++}';
   }

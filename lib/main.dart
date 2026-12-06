@@ -17,10 +17,12 @@ import 'data/auth/legacy_migrator.dart';
 import 'data/auth/xunlei_token_service.dart';
 import 'data/db/app_database.dart';
 import 'data/log/app_log.dart';
+import 'data/network/network_tls.dart';
 import 'data/network/pan123_device_id.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  installNetworkTlsOverrides();
   await AppLog.instance.init();
 
   FlutterError.onError = (details) {

@@ -14,9 +14,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme/app_shapes.dart';
 import '../../data/auth/account_repository.dart';
 import '../../data/cloud/drive_provider.dart';
-import '../../data/network/quark_models.dart';
 import '../../data/download/download_headers.dart';
+import '../../data/log/app_log.dart';
+import '../../data/log/log_redactor.dart';
+import '../../data/network/quark_models.dart';
 import '../../data/network/share_platform.dart';
+import '../../data/upload/upload_models.dart';
 import '../../data/upload/upload_picker.dart';
 import '../../data/upload/upload_runner.dart';
 import '../../ui/cloud/cloud_widgets.dart';
@@ -55,6 +58,7 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
   bool _loading = true;
   String? _error;
   String? _busyMessage;
+  bool _preparingUpload = false;
   bool _selectionMode = false;
   final Set<String> _selected = {};
   final UploadRunner _uploads = UploadRunner();
@@ -111,7 +115,8 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
           ..addAll(path);
         _loading = false;
       });
-    } catch (e) {
+    } catch (e, st) {
+      _logCloudFailure('加载目录', e, st);
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -187,7 +192,8 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
         link,
         onDownload: _enqueueLinkDownload,
       );
-    } catch (e) {
+    } catch (e, st) {
+      _logCloudFailure('获取下载直链', e, st);
       if (!mounted) return;
       setState(() => _busyMessage = null);
       showYunxSnackBar(context, e.toString());
@@ -212,7 +218,8 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
           ),
         ),
       );
-    } catch (e) {
+    } catch (e, st) {
+      _logCloudFailure('获取预览直链', e, st);
       if (!mounted) return;
       setState(() => _busyMessage = null);
       showYunxSnackBar(context, e.toString());
@@ -220,30 +227,71 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
   }
 
   Future<void> _pickUpload() async {
-    if (_uploads.isRunning || !_provider.supportsUpload) return;
-    final sources = await _uploadPicker.pickFiles();
-    if (!mounted || sources.isEmpty) return;
+    if (_preparingUpload || _uploads.isRunning || !_provider.supportsUpload) {
+      return;
+    }
+    // 先显示占位弹窗再拉起选择器：Android 的 file_picker 选完文件后会先把
+    // content:// 文档复制进应用缓存，大文件会停顿数秒，不能等复制完才给反馈。
+    setState(() => _preparingUpload = true);
+    List<UploadSource> sources;
+    try {
+      sources = await _uploadPicker.pickFiles();
+    } catch (error, stack) {
+      if (!mounted) return;
+      setState(() => _preparingUpload = false);
+      _logCloudFailure('选择上传文件', error, stack);
+      showYunxSnackBar(context, '读取文件失败：$error');
+      return;
+    }
+    if (!mounted) return;
+    if (sources.isEmpty) {
+      setState(() => _preparingUpload = false);
+      return;
+    }
     final parentFid = _currentFid;
     final parentPath = [for (final item in _path) item.name];
-    setState(() {});
-    final outcome = await _uploads.start(
-      provider: _provider,
-      account: widget.account,
-      parentFid: parentFid,
-      parentPath: parentPath,
-      sources: sources,
-    );
-    if (!mounted) return;
-    setState(() {});
-    await _reload();
-    if (!mounted) return;
-    if (outcome.cancelled) {
-      showYunxSnackBar(context, '已取消上传');
-    } else if (outcome.failed > 0) {
-      showYunxSnackBar(context, outcome.error ?? '上传失败');
-    } else if (outcome.uploaded > 0) {
-      showYunxSnackBar(context, '已上传 ${outcome.uploaded} 个文件');
+    try {
+      // start() 会同步写入第一条「准备中」进度；先拿到 Future 再收起占位弹窗，
+      // 避免中间出现一帧空白。
+      final future = _uploads.start(
+        provider: _provider,
+        account: widget.account,
+        parentFid: parentFid,
+        parentPath: parentPath,
+        sources: sources,
+      );
+      setState(() => _preparingUpload = false);
+      final outcome = await future;
+      if (!mounted) return;
+      setState(() {});
+      await _reload();
+      if (!mounted) return;
+      if (outcome.cancelled) {
+        showYunxSnackBar(context, '已取消上传');
+      } else if (outcome.failed > 0) {
+        final message = outcome.error ?? '上传失败';
+        AppLog.instance.warning(
+          '网盘[${widget.platform.displayName}] 上传失败：'
+          '${LogRedactor.line(message)}',
+        );
+        showYunxSnackBar(context, message);
+      } else if (outcome.uploaded > 0) {
+        showYunxSnackBar(context, '已上传 ${outcome.uploaded} 个文件');
+      }
+    } catch (error, stack) {
+      if (!mounted) return;
+      setState(() => _preparingUpload = false);
+      _logCloudFailure('上传', error, stack);
+      showYunxSnackBar(context, '上传失败：$error');
     }
+  }
+
+  void _logCloudFailure(String action, Object error, StackTrace stack) {
+    AppLog.instance.error(
+      '网盘[${widget.platform.displayName}] $action失败：'
+      '${LogRedactor.line('$error')}',
+      stack: stack,
+    );
   }
 
   Future<void> _createFolder() async {
@@ -264,7 +312,8 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
       setState(() => _busyMessage = null);
       await _reload();
       if (mounted) showYunxSnackBar(context, '文件夹已创建');
-    } catch (e) {
+    } catch (e, st) {
+      _logCloudFailure('新建文件夹', e, st);
       if (!mounted) return;
       setState(() => _busyMessage = null);
       showYunxSnackBar(context, e.toString());
@@ -503,7 +552,8 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
       setState(() => _busyMessage = null);
       _exitSelection();
       await _showShareResult(info);
-    } catch (e) {
+    } catch (e, st) {
+      _logCloudFailure('创建分享', e, st);
       if (!mounted) return;
       setState(() => _busyMessage = null);
       showYunxSnackBar(context, e.toString());
@@ -534,7 +584,8 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
       _exitSelection();
       await _reload();
       if (mounted) showYunxSnackBar(context, '已移动');
-    } catch (e) {
+    } catch (e, st) {
+      _logCloudFailure('移动文件', e, st);
       if (!mounted) return;
       setState(() => _busyMessage = null);
       showYunxSnackBar(context, e.toString());
@@ -578,7 +629,8 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
       _exitSelection();
       await _reload();
       if (mounted) showYunxSnackBar(context, '已删除');
-    } catch (e) {
+    } catch (e, st) {
+      _logCloudFailure('删除文件', e, st);
       if (!mounted) return;
       setState(() => _busyMessage = null);
       showYunxSnackBar(context, e.toString());
@@ -729,20 +781,21 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
                 ),
               ),
             ),
-          if (_uploads.isRunning)
+          if (_preparingUpload || _uploads.isRunning)
             Positioned.fill(
               child: AnimatedBuilder(
                 animation: _uploads,
                 builder: (context, _) {
                   final progress = _uploads.progress;
-                  if (progress == null) return const SizedBox.shrink();
                   return ColoredBox(
                     color: theme.colorScheme.scrim.withValues(alpha: 0.32),
                     child: Center(
-                      child: UploadProgressDialog(
-                        progress: progress,
-                        onCancel: _uploads.cancel,
-                      ),
+                      child: progress == null
+                          ? const UploadPreparingDialog()
+                          : UploadProgressDialog(
+                              progress: progress,
+                              onCancel: _uploads.cancel,
+                            ),
                     ),
                   );
                 },
@@ -1051,7 +1104,12 @@ class _MovePickerPageState extends State<_MovePickerPage> {
           ..addAll(path);
         _loading = false;
       });
-    } catch (e) {
+    } catch (e, st) {
+      AppLog.instance.error(
+        '网盘[${widget.provider.platform.displayName}] 加载移动目录失败：'
+        '${LogRedactor.line('$e')}',
+        stack: st,
+      );
       if (!mounted) return;
       setState(() {
         _loading = false;

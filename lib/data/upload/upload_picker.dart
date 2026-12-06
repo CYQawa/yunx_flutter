@@ -9,19 +9,42 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:mime/mime.dart';
 
+import '../log/app_log.dart';
 import 'upload_models.dart';
 
 class UploadPicker {
   const UploadPicker();
 
   Future<List<UploadSource>> pickFiles() async {
-    final result = await FilePicker.pickFiles();
+    final watch = Stopwatch()..start();
+    final List<PlatformFile> result;
+    try {
+      result = await FilePicker.pickFiles();
+    } catch (error, stack) {
+      AppLog.instance.error(
+        '[上传] 文件选择失败（${watch.elapsedMilliseconds}ms）',
+        error: error,
+        stack: stack,
+      );
+      rethrow;
+    }
+    AppLog.instance.info(
+      '[上传] 文件选择完成：${result.length} 个，'
+      '耗时 ${watch.elapsedMilliseconds}ms',
+    );
     final sources = <UploadSource>[];
     for (final file in result) {
       final path = file.path;
-      if (path == null || path.isEmpty) continue;
+      if (path == null || path.isEmpty) {
+        AppLog.instance.warning('[上传] 跳过没有本地路径的文件：${file.name}');
+        continue;
+      }
       final size = await file.length();
-      if (size == null) continue;
+      if (size == null) {
+        AppLog.instance.warning('[上传] 读取文件大小失败：${file.name}');
+        continue;
+      }
+      AppLog.instance.info('[上传] 已读取：${file.name}（$size 字节）');
       sources.add(
         UploadSource(
           path: path,

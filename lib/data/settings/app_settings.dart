@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../db/app_database.dart';
+import '../network/network_tls.dart';
 
 /// 全局设置（对应 Android 版 SettingsRepository + ThemeController）。
 ///
@@ -54,6 +55,7 @@ class AppSettings extends ChangeNotifier {
   static const downloadDirectoryNameKey = 'download_directory_name';
   static const driveOrderKey = 'drive_order';
   static const hideUnloggedDrivesKey = 'hide_unlogged_drives';
+  static const ignoreSslCertKey = 'ignore_ssl_cert';
 
   final AppDatabase _db;
 
@@ -74,6 +76,7 @@ class AppSettings extends ChangeNotifier {
   String _downloadDirectoryName = 'Download';
   List<String> _driveOrder = const <String>[];
   bool _hideUnloggedDrives = false;
+  bool _ignoreSslCert = false;
   int _systemSeedColor = 0;
   bool _loaded = false;
 
@@ -94,6 +97,7 @@ class AppSettings extends ChangeNotifier {
   bool get hasCustomDownloadDirectory => _downloadDirectoryUri.isNotEmpty;
   List<String> get driveOrder => _driveOrder;
   bool get hideUnloggedDrives => _hideUnloggedDrives;
+  bool get ignoreSslCert => _ignoreSslCert;
 
   int downloadThreadsFor(String platform) =>
       _platformDownloadThreads[platform] ?? _downloadThreads;
@@ -130,6 +134,7 @@ class AppSettings extends ChangeNotifier {
           .where((e) => e.isNotEmpty)
           .toList(growable: false);
       _hideUnloggedDrives = values[hideUnloggedDrivesKey] == 'true';
+      _ignoreSslCert = values[ignoreSslCertKey] == 'true';
       final directoryName = values[downloadDirectoryNameKey] ?? '';
       _downloadDirectoryName = directoryName.isEmpty
           ? 'Download'
@@ -155,6 +160,7 @@ class AppSettings extends ChangeNotifier {
     } catch (_) {
       // 设置读失败时保持默认值，不阻断启动
     }
+    NetworkTls.allowBadCertificates = _ignoreSslCert;
     _loaded = true;
     notifyListeners();
     unawaited(_loadSystemAccent());
@@ -249,6 +255,15 @@ class AppSettings extends ChangeNotifier {
     _hideUnloggedDrives = value;
     notifyListeners();
     await _write(hideUnloggedDrivesKey, value ? 'true' : 'false');
+  }
+
+  /// 隐藏调试里的「忽略 SSL 证书」：立即更新全局 TLS 策略并落库。
+  Future<void> setIgnoreSslCert(bool value) async {
+    if (_ignoreSslCert == value) return;
+    _ignoreSslCert = value;
+    NetworkTls.allowBadCertificates = value;
+    notifyListeners();
+    await _write(ignoreSslCertKey, value ? 'true' : 'false');
   }
 
   static bool _listEquals(List<String> a, List<String> b) {

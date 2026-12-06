@@ -115,6 +115,39 @@ void main() {
     expect(runner.isRunning, isFalse);
   });
 
+  test('上传执行器把中间进度通知给界面', () async {
+    final dir = await Directory.systemTemp.createTemp('yunx_upload_test');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/a.txt')..writeAsStringSync('aaaa');
+    final provider = _ChunkedProvider();
+    final runner = UploadRunner();
+    addTearDown(runner.dispose);
+    final sentValues = <int>[];
+    runner.addListener(() {
+      final progress = runner.progress;
+      if (progress != null) sentValues.add(progress.sent);
+    });
+
+    final outcome = await runner.start(
+      provider: provider,
+      account: _account(),
+      parentFid: '0',
+      parentPath: const [],
+      sources: [
+        UploadSource(
+          path: file.path,
+          name: 'a.txt',
+          size: 4,
+          mimeType: 'text/plain',
+        ),
+      ],
+    );
+
+    expect(outcome.uploaded, 1);
+    expect(sentValues, contains(2));
+    expect(sentValues, contains(4));
+  });
+
   test('上传执行器首文件失败后停止后续文件', () async {
     final dir = await Directory.systemTemp.createTemp('yunx_upload_test');
     addTearDown(() => dir.delete(recursive: true));
@@ -142,6 +175,22 @@ void main() {
     expect(outcome.failed, 1);
     expect(outcome.error, contains('上传失败'));
   });
+}
+
+class _ChunkedProvider extends _FakeUploadProvider {
+  @override
+  Future<void> uploadFile({
+    required Account account,
+    required String parentFid,
+    required List<String> parentPath,
+    required UploadSource source,
+    required UploadIo io,
+  }) async {
+    io.progress(UploadPhase.uploading, source.size ~/ 2);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    io.progress(UploadPhase.uploading, source.size);
+    uploaded.add(source.name);
+  }
 }
 
 class _FailingProvider extends _FakeUploadProvider {

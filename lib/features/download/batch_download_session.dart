@@ -203,8 +203,13 @@ class BatchDownloadSession extends ChangeNotifier {
         _discovered++;
         _queue.add(_QueuedItem(child, path, item.depth + 1));
       }
-    } catch (error) {
+    } catch (error, stack) {
       _failed++;
+      AppLog.instance.error(
+        '批量下载：读取文件夹失败 ${item.path.isEmpty ? item.file.name : item.path}',
+        error: error,
+        stack: stack,
+      );
       _addEntry(
         BatchDownloadEntry(
           kind: BatchDownloadEntryKind.failed,
@@ -233,8 +238,13 @@ class BatchDownloadSession extends ChangeNotifier {
           detail: size > 0 ? formatBytes(size) : '已加入下载队列',
         ),
       );
-    } catch (error) {
+    } catch (error, stack) {
       _failed++;
+      AppLog.instance.error(
+        '批量下载：加入任务失败 ${item.path.isEmpty ? item.file.name : item.path}',
+        error: error,
+        stack: stack,
+      );
       _addEntry(
         BatchDownloadEntry(
           kind: BatchDownloadEntryKind.failed,

@@ -47,14 +47,10 @@ class UploadHttp {
       ..autoUncompress = false
       ..connectionTimeout = const Duration(seconds: 20);
     HttpClientRequest? request;
-    IOSink? sink;
     var sent = 0;
     void abort() {
       try {
         request?.abort();
-      } catch (_) {}
-      try {
-        sink?.close();
       } catch (_) {}
     }
 
@@ -64,14 +60,18 @@ class UploadHttp {
       headers.forEach(request.headers.set);
       if (contentLength != null) request.contentLength = contentLength;
       if (body != null) {
-        sink = request;
-        await for (final chunk in body) {
-          cancelToken.throwIfCancelled();
-          sink.add(chunk);
-          sent += chunk.length;
-          onSent?.call(sent);
-        }
-        await sink.flush();
+        // 不能自己 for 循环 + sink.add：add 只把数据塞进缓冲区，不会等网络，
+        // 大文件会在几百毫秒内「跑」到 100%，界面看起来就是停在 0 然后成功。
+        // addStream 内部通过 socket.addStream 的 pause/resume 施加背压，
+        // 文件流不会被无限读进内存，onSent 也会跟着真实发送节奏前进。
+        await request.addStream(
+          body.map((chunk) {
+            cancelToken.throwIfCancelled();
+            sent += chunk.length;
+            onSent?.call(sent);
+            return chunk;
+          }),
+        );
       }
       final response = await request.close().timeout(
         const Duration(minutes: 30),
