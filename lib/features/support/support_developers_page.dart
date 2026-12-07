@@ -105,6 +105,13 @@ class _SupportDevelopersPageState extends State<SupportDevelopersPage> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
         children: [
+          if (_controller.usingFallback) ...[
+            _FallbackNotice(
+              refreshing: _controller.refreshing,
+              onRetry: () => unawaited(_controller.refresh()),
+            ),
+            const SizedBox(height: 12),
+          ],
           const _IntroCard(),
           const SizedBox(height: 16),
           for (var i = 0; i < items.length; i++)
@@ -138,6 +145,52 @@ class _SupportDevelopersPageState extends State<SupportDevelopersPage> {
       openBuilder: (context, action) => DeveloperDetailPage(
         developer: developer,
         gallerySaver: widget.gallerySaver,
+      ),
+    );
+  }
+}
+
+class _FallbackNotice extends StatelessWidget {
+  const _FallbackNotice({required this.refreshing, required this.onRetry});
+
+  final bool refreshing;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.cloud_off_outlined,
+            size: 18,
+            color: scheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '网络不可用，当前展示内置开发者列表',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: refreshing ? null : onRetry,
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+            ),
+            child: Text(refreshing ? '刷新中…' : '重试'),
+          ),
+        ],
       ),
     );
   }

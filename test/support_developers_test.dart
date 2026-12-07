@@ -76,6 +76,13 @@ DeveloperController _controller() {
   return DeveloperController(api: DeveloperApi(dio: dio));
 }
 
+class _FailingApi extends DeveloperApi {
+  @override
+  Future<List<Developer>> fetchDevelopers({bool force = false}) async {
+    throw const DeveloperApiException('网络不可用');
+  }
+}
+
 class _FakeSaver extends GallerySaver {
   const _FakeSaver(this.result);
 
@@ -113,6 +120,7 @@ void main() {
     expect(find.text('CYQawa'), findsOneWidget);
     expect(find.text('雑魚'), findsOneWidget);
     expect(find.text('客户端与后端开发'), findsOneWidget);
+    expect(find.textContaining('网络不可用'), findsNothing);
 
     await tester.tap(find.text('CYQawa'));
     await tester.pump();
@@ -121,6 +129,21 @@ void main() {
     expect(find.text('开发者详情'), findsOneWidget);
     expect(find.text('赞赏码'), findsOneWidget);
     expect(find.byKey(const ValueKey('developer-qr')), findsOneWidget);
+  });
+
+  testWidgets('接口失败时展示内置开发者列表并提示', (tester) async {
+    final controller = DeveloperController(api: _FailingApi());
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: SupportDevelopersPage(controller: controller)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+
+    expect(find.text('网络不可用，当前展示内置开发者列表'), findsOneWidget);
+    expect(find.text('CYQawa'), findsOneWidget);
+    expect(find.text('雑魚'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
   });
 
   testWidgets('Android 详情页可保存赞赏码到相册', (tester) async {
