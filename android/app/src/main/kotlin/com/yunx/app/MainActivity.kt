@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaScannerConnection
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
@@ -313,6 +314,25 @@ class MainActivity : FlutterActivity() {
                         } catch (e: Exception) {
                             result.error("install_failed", e.message, null)
                         }
+                    }
+                    "saveImage" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        val fileName = call.argument<String>("fileName") ?: "yunx_qr.webp"
+                        val mimeType = call.argument<String>("mimeType") ?: "image/webp"
+                        if (bytes == null || bytes.isEmpty()) {
+                            result.error("bad_args", "bytes required", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread {
+                            try {
+                                val saved = saveImageToGallery(bytes, fileName, mimeType)
+                                runOnUiThread { result.success(saved) }
+                            } catch (e: SecurityException) {
+                                runOnUiThread { result.error("permission_required", e.message, null) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("save_failed", e.message, null) }
+                            }
+                        }.start()
                     }
                     else -> result.notImplemented()
                 }
@@ -798,6 +818,87 @@ class MainActivity : FlutterActivity() {
 
     private fun sanitizeDownloadName(name: String): String =
         name.replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1f]"), "_").trim().take(120)
+
+    /** 把 Dart 下载好的赞赏码写入系统相册。Android 9- 需要存储权限。 */
+    private fun saveImageToGallery(
+        bytes: ByteArray,
+        fileName: String,
+        mimeType: String,
+    ): Map<String, String> {
+        val safeName = sanitizeDownloadName(fileName).ifEmpty {
+            "yunx_qr_${System.currentTimeMillis()}.webp"
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            val relative = "${Environment.DIRECTORY_PICTURES}/YunX/"
+            val displayName = uniqueImageName(safeName, relative)
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
+                put(MediaStore.Images.Media.MIME_TYPE, mimeType)
+                put(MediaStore.Images.Media.RELATIVE_PATH, relative)
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                values,
+            ) ?: throw IllegalStateException("无法创建相册图片")
+            try {
+                contentResolver.openOutputStream(uri)?.use { output ->
+                    output.write(bytes)
+                } ?: throw IllegalStateException("无法写入相册图片")
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                contentResolver.update(uri, values, null, null)
+                return mapOf("uri" to uri.toString(), "fileName" to displayName)
+            } catch (e: Exception) {
+                try { contentResolver.delete(uri, null, null) } catch (_: Exception) {}
+                throw e
+            }
+        }
+        if (checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            throw SecurityException("需要存储权限才能保存到相册")
+        }
+        @Suppress("DEPRECATION")
+        val pictures = Environment.getExternalStoragePublicDirectory(
+            Environment.DIRECTORY_PICTURES
+        )
+        val dir = File(pictures, "YunX")
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw IllegalStateException("无法创建相册目录")
+        }
+        var target = File(dir, safeName)
+        var index = 1
+        while (target.exists()) target = File(dir, suffixName(safeName, index++))
+        target.writeBytes(bytes)
+        MediaScannerConnection.scanFile(
+            this,
+            arrayOf(target.absolutePath),
+            arrayOf(mimeType),
+            null,
+        )
+        return mapOf("uri" to Uri.fromFile(target).toString(), "fileName" to target.name)
+    }
+
+    private fun uniqueImageName(name: String, relativePath: String): String {
+        var candidate = name
+        var index = 1
+        while (true) {
+            val projection = arrayOf(MediaStore.MediaColumns._ID)
+            val selection =
+                "${MediaStore.Images.Media.DISPLAY_NAME}=? AND " +
+                    "${MediaStore.Images.Media.RELATIVE_PATH}=?"
+            val exists = contentResolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                arrayOf(candidate, relativePath),
+                null,
+            )?.use { it.moveToFirst() } ?: false
+            if (!exists) return candidate
+            candidate = suffixName(name, index++)
+        }
+    }
 
     private fun saveDownloadFile(
         path: String,

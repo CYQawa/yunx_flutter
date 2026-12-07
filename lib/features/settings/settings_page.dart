@@ -27,6 +27,7 @@ import '../../ui/coming_soon.dart';
 import '../../ui/section_label.dart';
 import '../../ui/snackbar.dart';
 import '../../ui/transitions/yunx_open_container.dart';
+import '../support/support_developers_page.dart';
 import 'about_page.dart';
 import 'auth_backup_dialogs.dart';
 import 'download_settings_page.dart';
@@ -165,7 +166,12 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           onLongPress: _showHiddenDebugDialog,
         ),
-        _Item(icon: Icons.favorite_border, title: '支持开发者'),
+        _Item(
+          icon: Icons.favorite_border,
+          title: '支持开发者',
+          subtitle: '参与云析开发的小伙伴',
+          openPage: (context, close) => SupportDevelopersPage(onClose: close),
+        ),
         _Item(icon: Icons.forum_outlined, title: 'QQ 交流群', value: '635207650'),
         _Item(
           icon: Icons.code,
