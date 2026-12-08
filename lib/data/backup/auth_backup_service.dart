@@ -71,27 +71,19 @@ class AuthBackupService {
     final all = await repository.all();
     final accounts = <Map<String, dynamic>>[];
     for (final account in all) {
-      if (account.platform.startsWith('video:')) {
-        final fields = _videoFields;
-        if (loggedInOnly && !_hasPrimary(account, fields)) continue;
-        accounts.add({
-          'platform': account.platform,
-          'id': account.id,
-          ..._pick(account, fields),
-          'nickname': account.nickname,
-          'isPrimary': account.isPrimary,
-          'remark': account.remark,
-          'updatedAt': account.updatedAt.millisecondsSinceEpoch,
-        });
-        continue;
-      }
-      final fields = _driveFields[account.platform];
+      final isVideo = account.platform.startsWith('video:');
+      final fields = isVideo ? _videoFields : _driveFields[account.platform];
       if (fields == null) continue;
       if (loggedInOnly && !_hasPrimary(account, fields)) continue;
+      // 网盘和视频平台都按账号逐条导出：id / 备注 / 主账号是区分同一平台
+      // 多个账号的关键，缺一不可。
       accounts.add({
         'platform': account.platform,
+        'id': account.id,
         ..._pick(account, fields),
         'nickname': account.nickname,
+        'isPrimary': account.isPrimary,
+        'remark': account.remark,
         'updatedAt': account.updatedAt.millisecondsSinceEpoch,
       });
     }
@@ -193,6 +185,16 @@ class AuthBackupService {
     final list = decoded['accounts'];
     if (list is! List) throw const AuthBackupException('备份中没有账号数据');
 
+    // 先收集文件里所有显式 id。旧备份没有 id 时下面会生成回退 id，
+    // 生成时必须避开这些显式 id，否则会覆盖文件里后面的真实账号。
+    final reservedIds = <String>{};
+    for (final raw in list) {
+      if (raw is! Map) continue;
+      final id = '${raw['id'] ?? ''}'.trim();
+      if (id.isNotEmpty) reservedIds.add(id);
+    }
+    final usedIds = <String>{};
+
     var imported = 0;
     for (final raw in list) {
       if (raw is! Map) continue;
@@ -212,7 +214,14 @@ class AuthBackupService {
           ? false
           : credential.containsKey('accessToken') ||
                 credential.containsKey('appToken');
-      final id = isVideo ? '${item['id'] ?? platform}' : platform;
+      final rawId = '${item['id'] ?? ''}'.trim();
+      final String id;
+      if (rawId.isNotEmpty && !usedIds.contains(rawId)) {
+        usedIds.add(rawId);
+        id = rawId;
+      } else {
+        id = _fallbackAccountId(platform, reservedIds, usedIds);
+      }
       final updatedAt = item['updatedAt'];
       await repository.upsert(
         id: id,
@@ -231,6 +240,24 @@ class AuthBackupService {
     }
     if (imported == 0) throw const AuthBackupException('没有可恢复的认证信息');
     return imported;
+  }
+
+  /// 旧备份没有账号 id，或同一文件里 id 重复时，按平台生成稳定且唯一的
+  /// 回退 id：第一条沿用平台名，冲突时追加序号。这样旧版单账号备份仍能
+  /// 覆盖原来的 `<platform>` 行，同一平台多账号也不会互相覆盖。
+  static String _fallbackAccountId(
+    String platform,
+    Set<String> reservedIds,
+    Set<String> usedIds,
+  ) {
+    var candidate = platform;
+    var suffix = 0;
+    while (reservedIds.contains(candidate) || usedIds.contains(candidate)) {
+      suffix++;
+      candidate = '$platform:$suffix';
+    }
+    usedIds.add(candidate);
+    return candidate;
   }
 
   static bool _hasPrimary(Account account, List<String> fields) {

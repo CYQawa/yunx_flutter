@@ -395,7 +395,7 @@ class _SettingsPageState extends State<SettingsPage> {
       if (!mounted) return;
       dismissAuthBackupLoading(context);
       widget.onAuthImported?.call();
-      showYunxSnackBar(context, '已恢复 $count 个平台的认证信息');
+      showYunxSnackBar(context, '已恢复 $count 个账号的认证信息');
     } on AuthBackupException catch (e) {
       if (!mounted) return;
       dismissAuthBackupLoading(context);

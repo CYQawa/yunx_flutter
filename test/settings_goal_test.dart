@@ -246,6 +246,7 @@ void main() {
       kind: CredentialKind.cookie,
       credential: const {'cookie': '__pus=abc; __puus=def'},
     );
+    await repository.updateRemark('quark', '主号');
 
     final service = AuthBackupService(repository);
     final json = jsonDecode(
@@ -257,8 +258,11 @@ void main() {
     expect(accounts, hasLength(1));
     final quark = accounts.single as Map;
     expect(quark['platform'], 'quark');
+    expect(quark['id'], 'quark');
     expect(quark['cookie'], contains('__pus=abc'));
     expect(quark['nickname'], '测试账号');
+    expect(quark['remark'], '主号');
+    expect(quark['isPrimary'], isTrue);
 
     final anotherDb = AppDatabase.memory();
     addTearDown(anotherDb.close);
@@ -268,7 +272,109 @@ void main() {
     expect(count, 1);
     final restored = await anotherRepo.byPlatform('quark');
     expect(restored, hasLength(1));
+    expect(restored.single.id, 'quark');
+    expect(restored.single.remark, '主号');
+    expect(restored.single.isPrimary, isTrue);
     expect(restored.single.credential['cookie'], contains('__puus=def'));
+  });
+
+  test('认证备份：同一网盘多个账号可完整导出并恢复', () async {
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    final repository = AccountRepository(db);
+    await repository.upsert(
+      id: 'quark:1',
+      platform: 'quark',
+      nickname: '甲',
+      kind: CredentialKind.cookie,
+      credential: const {'cookie': '__pus=a; __puus=b'},
+    );
+    await repository.upsert(
+      id: 'quark:2',
+      platform: 'quark',
+      nickname: '乙',
+      kind: CredentialKind.cookie,
+      credential: const {'cookie': '__pus=c; __puus=d'},
+    );
+    await repository.updateRemark('quark:1', '主号');
+    await repository.updateRemark('quark:2', '小号');
+    await repository.setPrimary('quark', 'quark:2');
+
+    final service = AuthBackupService(repository);
+    final json = jsonDecode(
+      await service.buildJson(loggedInOnly: true),
+    ) as Map<String, dynamic>;
+    final accounts = json['accounts'] as List;
+    expect(accounts, hasLength(2));
+    final byId = <String, Map>{
+      for (final account in accounts.cast<Map>()) '${account['id']}': account,
+    };
+    expect(byId.keys, containsAll(<String>['quark:1', 'quark:2']));
+    expect(byId['quark:1']!['remark'], '主号');
+    expect(byId['quark:2']!['remark'], '小号');
+    expect(byId['quark:1']!['isPrimary'], isFalse);
+    expect(byId['quark:2']!['isPrimary'], isTrue);
+
+    final anotherDb = AppDatabase.memory();
+    addTearDown(anotherDb.close);
+    final anotherRepo = AccountRepository(anotherDb);
+    final backup = jsonEncode(json);
+    expect(await AuthBackupService(anotherRepo).restore(content: backup), 2);
+    var restored = await anotherRepo.byPlatform('quark');
+    expect(restored, hasLength(2));
+    final restoredById = {for (final account in restored) account.id: account};
+    expect(restoredById.keys, containsAll(<String>['quark:1', 'quark:2']));
+    expect(restoredById['quark:1']!.credential['cookie'], contains('__pus=a'));
+    expect(restoredById['quark:2']!.credential['cookie'], contains('__pus=c'));
+    expect(restoredById['quark:1']!.remark, '主号');
+    expect(restoredById['quark:2']!.remark, '小号');
+    expect(restoredById['quark:1']!.isPrimary, isFalse);
+    expect(restoredById['quark:2']!.isPrimary, isTrue);
+
+    // 同一份备份再导入一次应按 id 更新，不能重复新增。
+    expect(await AuthBackupService(anotherRepo).restore(content: backup), 2);
+    restored = await anotherRepo.byPlatform('quark');
+    expect(restored, hasLength(2));
+  });
+
+  test('认证备份：旧格式同平台多账号缺少 id 时不会互相覆盖', () async {
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    final repository = AccountRepository(db);
+    final backup = jsonEncode({
+      'app': AuthBackupService.appTag,
+      'version': 1,
+      'accounts': [
+        {
+          'platform': 'quark',
+          'cookie': '__pus=legacy-a; __puus=a',
+          'nickname': '旧甲',
+          'updatedAt': 1700000000000,
+        },
+        {
+          'platform': 'quark',
+          'cookie': '__pus=legacy-b; __puus=b',
+          'nickname': '旧乙',
+          'updatedAt': 1700000001000,
+        },
+      ],
+    });
+
+    final count = await AuthBackupService(repository).restore(content: backup);
+    expect(count, 2);
+    final restored = await repository.byPlatform('quark');
+    expect(restored, hasLength(2));
+    expect(
+      restored.map((account) => account.id),
+      containsAll(<String>['quark', 'quark:1']),
+    );
+    expect(
+      restored.map((account) => account.credential['cookie']),
+      containsAll(<String>[
+        '__pus=legacy-a; __puus=a',
+        '__pus=legacy-b; __puus=b',
+      ]),
+    );
   });
 
   test('认证备份：加密文件识别基于 base64 解码后的 magic', () {
@@ -354,6 +460,53 @@ void main() {
         ),
       ),
     );
+  });
+
+  testWidgets('设置页导入认证后提示恢复账号数量', (tester) async {
+    final channel = const MethodChannel('yunx/auth_backup');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final backup = jsonEncode({
+      'app': AuthBackupService.appTag,
+      'version': 1,
+      'accounts': [
+        {'platform': 'quark', 'cookie': '__pus=a; __puus=a', 'nickname': '甲'},
+        {'platform': 'quark', 'cookie': '__pus=b; __puus=b', 'nickname': '乙'},
+      ],
+    });
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'pickBackupFile') {
+        return <String, dynamic>{'name': 'backup.json', 'content': backup};
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    final repository = AccountRepository(db);
+    final settings = AppSettings(db);
+    await settings.load();
+
+    await tester.pumpWidget(
+      _scope(settings, Scaffold(body: SettingsPage(repository: repository))),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('导入认证信息'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('导入认证信息'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已恢复 2 个账号的认证信息'), findsOneWidget);
+    expect(await repository.byPlatform('quark'), hasLength(2));
   });
 
   test('网盘排序与隐藏未登录开关持久化', () async {
