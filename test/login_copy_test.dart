@@ -104,6 +104,24 @@ void main() {
     expect(pixiv.copy.formatHowto('Pixiv'), contains('开发者工具'));
   });
 
+  test('视频平台顺序、登录校验与小红书桌面 viewport', () {
+    expect(videoLoginSpecs.map((spec) => spec.platformId).toList(), [
+      'video:douyin',
+      'video:kuaishou',
+      'video:weibo',
+      'video:acfun',
+      'video:bilibili',
+      'video:xhs',
+      'video:pixiv',
+    ]);
+    expect(_spec('video:xhs').loginViewportWidth, 1280);
+    expect(_spec('video:bilibili').validate, isNotNull);
+    expect(_spec('video:xhs').validate, isNotNull);
+    expect(_spec('video:pixiv').validate, isNotNull);
+    expect(_spec('video:douyin').validate, isNull);
+    expect(_spec('video:pixiv').loginUrl, isEmpty);
+  });
+
   test('登录方式按原版分配（光鸭/优享版/蓝奏云/迅雷不走网页登录）', () {
     expect(_spec('guangya').kind, LoginKind.guangya);
     expect(_spec('ilanzou').kind, LoginKind.ilanzou);

@@ -184,7 +184,27 @@ class _WebLoginPageState extends State<WebLoginPage> {
     }
   }
 
-  static const _zoomFixScript = '''
+  String get _zoomFixScript {
+    final width = spec.loginViewportWidth;
+    if (width != null) {
+      return '''
+(function () {
+  try {
+    var m = document.querySelector('meta[name=viewport]');
+    if (!m) {
+      m = document.createElement('meta');
+      m.setAttribute('name', 'viewport');
+      document.head.appendChild(m);
+    }
+    m.setAttribute('content', 'width=$width, initial-scale=0.3, maximum-scale=5, user-scalable=yes');
+    var style = document.createElement('style');
+    style.textContent = 'html, body { min-width: ${width}px !important; overflow-x: auto !important; touch-action: auto !important; }';
+    document.head.appendChild(style);
+  } catch (e) {}
+})();
+''';
+    }
+    return '''
 (function () {
   try {
     var m = document.querySelector('meta[name=viewport]');
@@ -200,6 +220,7 @@ class _WebLoginPageState extends State<WebLoginPage> {
   } catch (e) {}
 })();
 ''';
+  }
 
   Future<Map<String, String>?> _sample() async {
     if (spec.source == CredentialSource.cookie) {

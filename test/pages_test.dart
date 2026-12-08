@@ -49,7 +49,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('粘贴分享链接或口令，一键解析分享内容'), findsOneWidget);
+    expect(find.text('粘贴分享链接或口令，一键解析网盘与视频内容'), findsOneWidget);
     expect(find.text('开始解析'), findsOneWidget);
     expect(find.text('提取码（可选）'), findsOneWidget);
     expect(find.text('快捷方式'), findsOneWidget);

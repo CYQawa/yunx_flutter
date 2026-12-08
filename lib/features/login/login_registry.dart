@@ -12,6 +12,8 @@ import 'package:dio/dio.dart';
 
 import '../../data/network/http_client.dart';
 import '../../data/network/quark_constants.dart';
+import '../../data/network/video/video_parsers.dart';
+import '../../data/network/video/video_platform.dart';
 import '../../data/network/xunlei_api.dart';
 import '../../data/network/xunlei_web_credential.dart';
 import 'login_copy.dart';
@@ -161,27 +163,32 @@ final LoginSpec xunleiWebSpec = LoginSpec(
   },
 );
 
-/// 视频平台（登录页与判定条件一致，只是域不同）。
-const _videoPlatforms = <(String, String, String, String)>[
-  ('bilibili', '哔哩哔哩', 'https://passport.bilibili.com/login', 'SESSDATA'),
-  ('douyin', '抖音', 'https://www.douyin.com/', 'sessionid'),
-  ('xhs', '小红书', 'https://www.xiaohongshu.com/', 'web_session'),
-  ('kuaishou', '快手', 'https://www.kuaishou.com/', 'kuaishou.web.cp.api_st'),
-  ('weibo', '微博', 'https://weibo.com/login.php', 'SUB'),
-  ('acfun', 'AcFun', 'https://www.acfun.cn/login/', 'acPasstoken'),
-  ('pixiv', 'Pixiv', 'https://accounts.pixiv.net/login', 'PHPSESSID'),
-];
+/// 视频平台的解析器实例，仅用于视频登录态校验（不在这里发解析请求）。
+final VideoParsers _videoParsers = VideoParsers();
 
+/// 视频平台登录配置。
+///
+/// 平台顺序与解析器注册表一致：免登录平台在前，需要登录的三个聚在最后。
+/// 小红书 / 哔哩哔哩 / Pixiv 保存前做行为校验，避免游客 Cookie 被误存成已登录账号。
 List<LoginSpec> get videoLoginSpecs => [
-  for (final (id, name, url, cookie) in _videoPlatforms)
+  for (final platform in VideoPlatform.accountOrder)
     LoginSpec(
-      platformId: 'video:$id',
-      displayName: name,
-      pageTitle: '$name 登录',
-      copy: id == 'pixiv' ? pixivLoginCopy : videoLoginCopy,
-      loginUrl: url,
+      platformId: platform.accountPlatform,
+      displayName: platform.displayName,
+      pageTitle: '${platform.displayName} 登录',
+      copy: platform == VideoPlatform.pixiv ? pixivLoginCopy : videoLoginCopy,
+      loginUrl: platform.loginUrl,
       source: CredentialSource.cookie,
-      requiredCookies: [cookie],
+      requiredCookies: [platform.cookieName],
+      loginViewportWidth: platform == VideoPlatform.xhs ? 1280 : null,
+      validate:
+          platform == VideoPlatform.bilibili ||
+              platform == VideoPlatform.xhs ||
+              platform == VideoPlatform.pixiv
+          ? (credential) => _videoParsers
+                .of(platform)!
+                .validateCookie(credential['cookie'] ?? '')
+          : null,
     ),
 ];
 

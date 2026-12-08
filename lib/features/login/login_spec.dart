@@ -40,6 +40,7 @@ class LoginSpec {
     this.copy = const LoginCopy(),
     this.pageTitle,
     this.plausible,
+    this.loginViewportWidth,
   });
 
   /// 与账号表 platform 字段一致；视频平台形如 `video:bilibili`
@@ -76,6 +77,12 @@ class LoginSpec {
 
   /// 覆盖页面标题（默认「<平台>登录」；迅雷网页登录有独立标题）
   final String? pageTitle;
+
+  /// 登录页强制使用的桌面 viewport 宽度；null 表示沿用页面自己的 viewport。
+  ///
+  /// 小红书的登录页是固定 440px 宽的容器，手机 WebView 会裁掉右侧确认按钮，
+  /// 与 Kotlin 版一样覆盖成 1280px 后使用桌面双栏登录页。
+  final int? loginViewportWidth;
 
   String get title => pageTitle ?? '$displayName登录';
 

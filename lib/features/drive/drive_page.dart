@@ -376,7 +376,7 @@ class _DrivePageState extends State<DrivePage> {
                       children: [
                         const SectionLabel('视频解析'),
                         Text(
-                          '登录后可解析更高清晰度的视频链接',
+                          '登录后可提升视频解析成功率与可用内容',
                           style: theme.textTheme.bodyMedium?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
