@@ -18,7 +18,8 @@ import '../../ui/snackbar.dart';
 /// 解析历史页。
 ///
 /// 记录只保存在本机：视频展示封面、作者与媒体数量，网盘分享展示文件数与
-/// 提取码。点击记录回到解析页并自动再次解析。
+/// 提取码。支持按标题、作者、平台、链接等搜索，点击记录回到解析页并自动
+/// 再次解析。
 class ParseHistoryPage extends StatefulWidget {
   const ParseHistoryPage({
     super.key,
@@ -41,12 +42,37 @@ class ParseHistoryPage extends StatefulWidget {
 
 class _ParseHistoryPageState extends State<ParseHistoryPage> {
   late Future<List<ParseHistoryEntry>> _future = widget.repository.all();
+  final _searchController = TextEditingController();
   ParseHistoryKind? _filter;
+  bool _searchOpen = false;
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   void _reload() {
     setState(() {
       _future = widget.repository.all();
     });
+  }
+
+  void _toggleSearch() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _searchOpen = !_searchOpen;
+      if (!_searchOpen) {
+        _query = '';
+        _searchController.clear();
+      }
+    });
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() => _query = '');
   }
 
   void _close() {
@@ -97,7 +123,12 @@ class _ParseHistoryPageState extends State<ParseHistoryPage> {
     if (confirmed != true || !mounted) return;
     await widget.repository.clear();
     if (!mounted) return;
-    _reload();
+    setState(() {
+      _searchOpen = false;
+      _query = '';
+      _searchController.clear();
+      _future = widget.repository.all();
+    });
     showYunxSnackBar(context, '已清空解析历史');
   }
 
@@ -204,21 +235,45 @@ class _ParseHistoryPageState extends State<ParseHistoryPage> {
       builder: (context, snapshot) {
         final entries = snapshot.data ?? const <ParseHistoryEntry>[];
         final ready = snapshot.connectionState != ConnectionState.waiting;
-        return Scaffold(
-          appBar: AppBar(
-            title: const Text('解析历史'),
-            leading: BackButton(onPressed: _close),
-            actions: [
-              IconButton(
-                tooltip: '清空解析历史',
-                onPressed: entries.isEmpty || !ready
-                    ? null
-                    : () => _confirmClear(entries.length),
-                icon: const Icon(Icons.delete_sweep_outlined),
+        return PopScope(
+          canPop: !_searchOpen,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && _searchOpen) _toggleSearch();
+          },
+          child: Scaffold(
+            appBar: AppBar(
+              title: const Text('解析历史'),
+              leading: BackButton(
+                onPressed: _searchOpen ? _toggleSearch : _close,
               ),
-            ],
+              actions: [
+                IconButton(
+                  tooltip: _searchOpen ? '关闭搜索' : '搜索解析历史',
+                  onPressed: entries.isEmpty || !ready ? null : _toggleSearch,
+                  icon: Icon(_searchOpen ? Icons.search_off : Icons.search),
+                ),
+                IconButton(
+                  tooltip: '清空解析历史',
+                  onPressed: entries.isEmpty || !ready
+                      ? null
+                      : () => _confirmClear(entries.length),
+                  icon: const Icon(Icons.delete_sweep_outlined),
+                ),
+              ],
+            ),
+            body: Column(
+              children: [
+                if (_searchOpen && entries.isNotEmpty)
+                  _HistorySearchField(
+                    controller: _searchController,
+                    query: _query,
+                    onChanged: (value) => setState(() => _query = value),
+                    onClear: _clearSearch,
+                  ),
+                Expanded(child: _buildBody(context, snapshot, entries)),
+              ],
+            ),
           ),
-          body: _buildBody(context, snapshot, entries),
         );
       },
     );
@@ -239,12 +294,13 @@ class _ParseHistoryPageState extends State<ParseHistoryPage> {
       return _EmptyState(onResolve: _close);
     }
 
-    final visible = _filter == null
-        ? entries
-        : [
-            for (final entry in entries)
-              if (entry.kind == _filter) entry,
-          ];
+    final query = _query.trim().toLowerCase();
+    final visible = [
+      for (final entry in entries)
+        if ((_filter == null || entry.kind == _filter) &&
+            _matchesQuery(entry, query))
+          entry,
+    ];
     final groups = _group(entries: visible);
     final items = <Object>[
       _HistoryHeader(entries: entries),
@@ -252,7 +308,10 @@ class _ParseHistoryPageState extends State<ParseHistoryPage> {
         selected: _filter,
         onSelected: (kind) => setState(() => _filter = kind),
       ),
-      if (groups.isEmpty) const _FilterEmpty(),
+      if (query.isNotEmpty && groups.isNotEmpty)
+        _SearchSummary(count: visible.length),
+      if (groups.isEmpty)
+        _NoResults(searching: query.isNotEmpty, onClearSearch: _clearSearch),
       for (final group in groups) ...[
         SectionLabel(
           _dayLabel(group.day),
@@ -274,7 +333,8 @@ class _ParseHistoryPageState extends State<ParseHistoryPage> {
         final item = items[index];
         if (item is _HistoryHeader) return item;
         if (item is _FilterBar) return item;
-        if (item is _FilterEmpty) return item;
+        if (item is _NoResults) return item;
+        if (item is _SearchSummary) return item;
         if (item is SectionLabel) return item;
         final entry = item as ParseHistoryEntry;
         return Padding(
@@ -286,6 +346,63 @@ class _ParseHistoryPageState extends State<ParseHistoryPage> {
           ),
         );
       },
+    );
+  }
+}
+
+class _HistorySearchField extends StatelessWidget {
+  const _HistorySearchField({
+    required this.controller,
+    required this.query,
+    required this.onChanged,
+    required this.onClear,
+  });
+
+  final TextEditingController controller;
+  final String query;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final shapes = AppShapes.of(context);
+    final border = OutlineInputBorder(
+      borderRadius: shapes.large,
+      borderSide: BorderSide.none,
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: TextField(
+        controller: controller,
+        autofocus: true,
+        textInputAction: TextInputAction.search,
+        onChanged: onChanged,
+        decoration: InputDecoration(
+          hintText: '搜索标题、作者、平台或链接',
+          prefixIcon: const Icon(Icons.search),
+          suffixIcon: query.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: '清空搜索',
+                  onPressed: onClear,
+                  icon: const Icon(Icons.close),
+                ),
+          filled: true,
+          fillColor: scheme.surfaceContainerLow,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 12,
+          ),
+          border: border,
+          enabledBorder: border,
+          focusedBorder: OutlineInputBorder(
+            borderRadius: shapes.large,
+            borderSide: BorderSide(color: scheme.primary, width: 1.5),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -474,28 +591,68 @@ class _FilterBar extends StatelessWidget {
   }
 }
 
-class _FilterEmpty extends StatelessWidget {
-  const _FilterEmpty();
+class _SearchSummary extends StatelessWidget {
+  const _SearchSummary({required this.count});
+
+  final int count;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 36, 8, 24),
+      padding: const EdgeInsets.fromLTRB(4, 2, 4, 6),
+      child: Text(
+        '找到 $count 条记录',
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
+class _NoResults extends StatelessWidget {
+  const _NoResults({required this.searching, required this.onClearSearch});
+
+  final bool searching;
+  final VoidCallback onClearSearch;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 32, 8, 24),
       child: Column(
         children: [
           Icon(
-            Icons.filter_alt_off_outlined,
+            searching ? Icons.search_off : Icons.filter_alt_off_outlined,
             size: 34,
-            color: theme.colorScheme.onSurfaceVariant,
+            color: scheme.onSurfaceVariant,
           ),
           const SizedBox(height: 10),
           Text(
-            '该分类下还没有记录',
+            searching ? '没有匹配的记录' : '该分类下还没有记录',
             style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+              color: scheme.onSurfaceVariant,
             ),
           ),
+          if (searching) ...[
+            const SizedBox(height: 4),
+            Text(
+              '换个关键词试试，或清除搜索查看全部记录',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: onClearSearch,
+              icon: const Icon(Icons.close, size: 18),
+              label: const Text('清除搜索'),
+            ),
+          ],
         ],
       ),
     );
@@ -872,6 +1029,24 @@ List<_HistoryGroup> _group({required List<ParseHistoryEntry> entries}) {
     }
   }
   return groups;
+}
+
+bool _matchesQuery(ParseHistoryEntry entry, String query) {
+  if (query.isEmpty) return true;
+  final haystack = [
+    entry.title,
+    entry.displayTitle,
+    entry.kind.label,
+    entry.platformName,
+    entry.author,
+    entry.link,
+    entry.pwd,
+    entry.detail,
+  ].join('\n').toLowerCase();
+  return query
+      .split(RegExp(r'\s+'))
+      .where((token) => token.isNotEmpty)
+      .every(haystack.contains);
 }
 
 String _metaLine(ParseHistoryEntry entry) {

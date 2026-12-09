@@ -55,7 +55,9 @@ class VideoParseRepository {
     final cookie = account?.cookie ?? '';
     try {
       final result = await parser.parse(resolved, cookie, webView: webView);
-      return _withSecureMediaUrls(result);
+      // 平台解析器常把短链展开成 CDN / 中间页地址；结果里保留用户原始链接，
+      // 收藏、解析历史和「复制链接」都应拿到用户能再次打开的地址。
+      return _withSecureMediaUrls(result).copyWith(url: link.url);
     } on VideoParseException {
       rethrow;
     } catch (error) {

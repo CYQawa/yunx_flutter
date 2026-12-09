@@ -23,13 +23,13 @@ import 'package:yunx/data/network/video/video_platform.dart';
 import 'package:yunx/data/network/video/video_webview.dart';
 
 class _FakeParser extends VideoParser {
-  _FakeParser();
+  _FakeParser({this.platform = VideoPlatform.bilibili});
+
+  @override
+  final VideoPlatform platform;
 
   String? lastCookie;
   DetectedVideoLink? lastLink;
-
-  @override
-  VideoPlatform get platform => VideoPlatform.bilibili;
 
   @override
   Future<VideoParseResult> parse(
@@ -141,9 +141,40 @@ void main() {
     final result = await repository.parse('https://b23.tv/AbC123');
 
     expect(result, isNotNull);
+    expect(result!.url, 'https://b23.tv/AbC123');
     expect(parser.lastLink?.isShortLink, isFalse);
     expect(parser.lastLink?.id, 'BV1xx411c7mD');
     expect(adapter.requests.single.headers['User-Agent'], VideoHttp.uaChrome);
+    await database.close();
+  });
+
+  test('快手短链展开解析后仍保留用户原始链接', () async {
+    final database = AppDatabase.memory();
+    final accounts = AccountRepository(database);
+    const shortUrl = 'https://v.kuaishou.com/K22NSXQz';
+    const expandedUrl =
+        'https://kph8gvfz.m.chenzhongtech.com/fw/photo/3xcmy9x75dw5sug';
+    final adapter = _FakeAdapter((options) {
+      return ResponseBody.fromString(
+        '',
+        302,
+        headers: {
+          'location': [expandedUrl],
+        },
+      );
+    });
+    final parser = _FakeParser(platform: VideoPlatform.kuaishou);
+    final repository = VideoParseRepository(
+      accounts: accounts,
+      parsers: VideoParsers(http: VideoHttp(), parsers: [parser]),
+      http: VideoHttp(dio: _dioWith(adapter)),
+    );
+
+    final result = await repository.parse(shortUrl);
+
+    expect(result, isNotNull);
+    expect(parser.lastLink?.url, expandedUrl);
+    expect(result!.url, shortUrl, reason: '收藏和历史应保存用户粘贴的原始快手短链');
     await database.close();
   });
 

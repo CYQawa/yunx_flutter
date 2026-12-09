@@ -101,6 +101,65 @@ void main() {
     expect(find.text('还没有解析记录'), findsOneWidget);
   });
 
+  testWidgets('解析历史页可按标题、作者和链接搜索并清除', (tester) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    final repository = ParseHistoryRepository(db);
+    await repository.recordVideo(
+      result: _video(),
+      detected: VideoLinkParser.parse(
+        'https://www.bilibili.com/video/BV1xx411c7mD',
+      )!,
+    );
+    await repository.recordShare(
+      platform: SharePlatform.quark,
+      shareId: 'share-1',
+      title: '网盘分享',
+      link: 'https://pan.quark.cn/s/abc',
+      pwd: 'a1B2',
+      fileCount: 4,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(brightness: Brightness.light),
+        home: ParseHistoryPage(repository: repository),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('搜索解析历史'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '测试作者');
+    await tester.pump();
+    expect(find.text('视频作品'), findsOneWidget);
+    expect(find.text('网盘分享'), findsNothing);
+    expect(find.text('找到 1 条记录'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'pan.quark.cn');
+    await tester.pump();
+    expect(find.text('视频作品'), findsNothing);
+    expect(find.text('网盘分享'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '不存在的关键词');
+    await tester.pump();
+    expect(find.text('没有匹配的记录'), findsOneWidget);
+
+    await tester.tap(find.text('清除搜索'));
+    await tester.pump();
+    expect(find.text('视频作品'), findsOneWidget);
+    expect(find.text('网盘分享'), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pump();
+    expect(find.byType(TextField), findsNothing);
+  });
+
   testWidgets('空历史页提供去解析入口', (tester) async {
     final db = AppDatabase.memory();
     addTearDown(db.close);
@@ -153,5 +212,11 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.textContaining('一个比较长的视频标题'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('搜索解析历史'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '标题');
+    await tester.pump();
+    expect(tester.takeException(), isNull);
   });
 }
