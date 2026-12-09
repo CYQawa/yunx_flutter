@@ -39,7 +39,9 @@ class _BookmarksPageState extends State<BookmarksPage> {
   String _category = '全部';
 
   void _reload() {
-    setState(() => _future = widget.repository.all());
+    setState(() {
+      _future = widget.repository.all();
+    });
   }
 
   Future<void> _add() async {
@@ -136,17 +138,12 @@ class _BookmarksPageState extends State<BookmarksPage> {
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.category_outlined),
-                title: const Text('修改分类'),
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('编辑收藏'),
+                subtitle: const Text('修改标题、链接、分类等信息'),
                 onTap: () async {
                   Navigator.of(sheetContext).pop();
-                  final category = await _pickCategory(
-                    context,
-                    bookmark.category,
-                  );
-                  if (category == null) return;
-                  await widget.repository.setCategory(bookmark.id, category);
-                  _reload();
+                  await _edit(bookmark);
                 },
               ),
               ListTile(
@@ -174,6 +171,24 @@ class _BookmarksPageState extends State<BookmarksPage> {
         ),
       ),
     );
+  }
+
+  Future<void> _edit(Bookmark bookmark) async {
+    final result = await _showEditDialog(context, bookmark);
+    if (result == null) return;
+    await widget.repository.update(
+      bookmark.id,
+      link: result.link,
+      title: result.title,
+      platform: result.platform,
+      pwd: result.pwd,
+      category: result.category,
+      // 主页快捷方式自定义文字由原版独立入口维护；这里只编辑收藏正文信息，保留原值。
+      homeLabel: bookmark.homeLabel,
+    );
+    if (!mounted) return;
+    _reload();
+    showYunxSnackBar(context, '收藏已更新');
   }
 
   @override
@@ -302,6 +317,127 @@ class _BookmarksPageState extends State<BookmarksPage> {
   }
 }
 
+class _EditResult {
+  const _EditResult({
+    required this.link,
+    required this.title,
+    required this.platform,
+    required this.pwd,
+    required this.category,
+  });
+
+  final String link;
+  final String title;
+  final String platform;
+  final String pwd;
+  final String category;
+}
+
+Future<_EditResult?> _showEditDialog(BuildContext context, Bookmark bookmark) {
+  final linkController = TextEditingController(text: bookmark.link);
+  final titleController = TextEditingController(text: bookmark.title);
+  final platformController = TextEditingController(text: bookmark.platform);
+  final pwdController = TextEditingController(text: bookmark.pwd);
+  var category = BookmarkRepository.categories.contains(bookmark.category)
+      ? bookmark.category
+      : BookmarkRepository.categories.first;
+  String? linkError;
+  return showDialog<_EditResult>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: const Text('编辑收藏'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleController,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: '标题',
+                  hintText: '留空则显示链接',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: linkController,
+                keyboardType: TextInputType.url,
+                minLines: 1,
+                maxLines: 2,
+                decoration: InputDecoration(
+                  labelText: '分享链接',
+                  hintText: 'https://pan.quark.cn/s/...',
+                  border: const OutlineInputBorder(),
+                  errorText: linkError,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: platformController,
+                decoration: const InputDecoration(
+                  labelText: '平台（可选）',
+                  hintText: '例如：夸克网盘、哔哩哔哩',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: pwdController,
+                decoration: const InputDecoration(
+                  labelText: '提取码（可选）',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: category,
+                decoration: const InputDecoration(
+                  labelText: '分类',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  for (final item in BookmarkRepository.categories)
+                    DropdownMenuItem(value: item, child: Text(item)),
+                ],
+                onChanged: (value) {
+                  if (value != null) setState(() => category = value);
+                },
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final link = linkController.text.trim();
+              if (link.isEmpty) {
+                setState(() => linkError = '链接不能为空');
+                return;
+              }
+              Navigator.of(dialogContext).pop(
+                _EditResult(
+                  link: link,
+                  title: titleController.text.trim(),
+                  platform: platformController.text.trim(),
+                  pwd: pwdController.text.trim(),
+                  category: category,
+                ),
+              );
+            },
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 class _AddResult {
   const _AddResult({
     required this.link,
@@ -383,35 +519,6 @@ Future<_AddResult?> _showAddDialog(BuildContext context) {
           ),
         ],
       ),
-    ),
-  );
-}
-
-Future<String?> _pickCategory(BuildContext context, String current) {
-  return showDialog<String>(
-    context: context,
-    builder: (dialogContext) => SimpleDialog(
-      title: const Text('选择分类'),
-      children: [
-        for (final category in BookmarkRepository.categories)
-          SimpleDialogOption(
-            onPressed: () => Navigator.of(dialogContext).pop(category),
-            child: Row(
-              children: [
-                if (category == current)
-                  Icon(
-                    Icons.check,
-                    size: 18,
-                    color: Theme.of(dialogContext).colorScheme.primary,
-                  )
-                else
-                  const SizedBox(width: 18),
-                const SizedBox(width: 8),
-                Text(category),
-              ],
-            ),
-          ),
-      ],
     ),
   );
 }

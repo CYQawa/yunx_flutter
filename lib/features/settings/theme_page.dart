@@ -100,18 +100,16 @@ class _ThemePageState extends State<ThemePage> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
-                    for (var i = 0; i < 3; i++) ...[
-                      if (i > 0) const SizedBox(width: 8),
-                      Expanded(
-                        child: _ChoiceChip(
-                          label: const ['跟随系统', '浅色', '深色'][i],
-                          selected: settings.darkMode == i,
-                          onTap: () => unawaited(settings.setDarkMode(i)),
-                        ),
+                    for (var i = 0; i < 3; i++)
+                      _ChoiceChip(
+                        label: const ['跟随系统', '浅色', '深色'][i],
+                        selected: settings.darkMode == i,
+                        onTap: () => unawaited(settings.setDarkMode(i)),
                       ),
-                    ],
                   ],
                 ),
               ],
@@ -131,24 +129,21 @@ class _ThemePageState extends State<ThemePage> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
-                    Expanded(
-                      child: _ChoiceChip(
-                        label: '跑马灯滚动',
-                        selected: !settings.fileNameMultiLine,
-                        onTap: () =>
-                            unawaited(settings.setFileNameMultiLine(false)),
-                      ),
+                    _ChoiceChip(
+                      label: '跑马灯滚动',
+                      selected: !settings.fileNameMultiLine,
+                      onTap: () =>
+                          unawaited(settings.setFileNameMultiLine(false)),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _ChoiceChip(
-                        label: '多行显示',
-                        selected: settings.fileNameMultiLine,
-                        onTap: () =>
-                            unawaited(settings.setFileNameMultiLine(true)),
-                      ),
+                    _ChoiceChip(
+                      label: '多行显示',
+                      selected: settings.fileNameMultiLine,
+                      onTap: () =>
+                          unawaited(settings.setFileNameMultiLine(true)),
                     ),
                   ],
                 ),
@@ -456,18 +451,12 @@ class _ChoiceChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 48,
-      child: FilterChip(
-        selected: selected,
-        onSelected: (_) => onTap(),
-        label: SizedBox(
-          width: double.infinity,
-          child: Text(label, textAlign: TextAlign.center),
-        ),
-        labelStyle: Theme.of(context).textTheme.labelLarge,
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-      ),
+    // 与收藏页分类筛选用同一套普通 FilterChip 形态：宽度随文案、不拉满整行。
+    return FilterChip(
+      selected: selected,
+      onSelected: (_) => onTap(),
+      label: Text(label),
+      labelStyle: Theme.of(context).textTheme.labelLarge,
     );
   }
 }
