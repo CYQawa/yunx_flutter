@@ -127,6 +127,15 @@ class VideoParseResult {
   int get audioCount =>
       medias.where((media) => media.kind == VideoMediaKind.audio).length;
 
+  /// 结果页与解析历史共用的标题回退：无标题时取正文首行。
+  String get displayTitle {
+    if (title.trim().isNotEmpty) return title.trim();
+    final body = text.trim();
+    if (body.isEmpty) return '无标题作品';
+    final firstLine = body.split('\n').first.trim();
+    return firstLine.isEmpty ? '无标题作品' : firstLine;
+  }
+
   VideoParseResult copyWith({
     String? title,
     String? author,

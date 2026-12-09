@@ -146,5 +146,9 @@ void main() {
     addTearDown(upgraded.close);
     final rows = await upgraded.select(upgraded.bookmarks).get();
     expect(rows, isEmpty);
+    final historyRows = await upgraded
+        .select(upgraded.parseHistoryEntries)
+        .get();
+    expect(historyRows, isEmpty);
   });
 }

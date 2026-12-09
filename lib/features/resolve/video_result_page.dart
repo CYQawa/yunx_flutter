@@ -16,6 +16,8 @@ import '../../app/theme/app_motion.dart';
 import '../../data/auth/account_repository.dart';
 import '../../data/auth/bookmark_repository.dart';
 import '../../data/download/download_models.dart';
+import '../../data/history/parse_history_repository.dart';
+import '../../data/log/app_log.dart';
 import '../../data/network/video/video_download.dart';
 import '../../data/network/video/video_link_parser.dart';
 import '../../data/network/video/video_models.dart';
@@ -40,12 +42,14 @@ class VideoResultPage extends StatefulWidget {
     required this.link,
     required this.repository,
     this.bookmarks,
+    this.history,
     this.onDownload,
   });
 
   final DetectedVideoLink link;
   final VideoParseRepository repository;
   final BookmarkRepository? bookmarks;
+  final ParseHistoryRepository? history;
 
   /// 测试或外部调用方可注入下载动作；为空时使用全局 [DownloadScope]。
   final Future<void> Function(List<DownloadRequest> requests)? onDownload;
@@ -54,12 +58,14 @@ class VideoResultPage extends StatefulWidget {
     required DetectedVideoLink link,
     required VideoParseRepository repository,
     BookmarkRepository? bookmarks,
+    ParseHistoryRepository? history,
   }) {
     return MaterialPageRoute<void>(
       builder: (_) => VideoResultPage(
         link: link,
         repository: repository,
         bookmarks: bookmarks,
+        history: history,
       ),
     );
   }
@@ -111,6 +117,7 @@ class _VideoResultPageState extends State<VideoResultPage> {
         _result = result;
         _loading = false;
       });
+      await _recordHistory(result);
     } on VideoParseException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -129,6 +136,17 @@ class _VideoResultPageState extends State<VideoResultPage> {
         );
         _loading = false;
       });
+    }
+  }
+
+  Future<void> _recordHistory(VideoParseResult result) async {
+    final history = widget.history;
+    if (history == null) return;
+    try {
+      await history.recordVideo(result: result, detected: widget.link);
+    } catch (error) {
+      // 历史写入失败不能影响已经展示的解析结果。
+      AppLog.instance.warning('写入视频解析历史失败：$error');
     }
   }
 
@@ -226,7 +244,7 @@ class _VideoResultPageState extends State<VideoResultPage> {
     final repo = widget.bookmarks;
     final result = _result;
     if (repo == null || result == null) return;
-    final titleController = TextEditingController(text: _displayTitle(result));
+    final titleController = TextEditingController(text: result.displayTitle);
     final linkController = TextEditingController(
       text: result.url.isEmpty ? widget.link.url : result.url,
     );
@@ -893,7 +911,7 @@ class _HeroCard extends StatelessWidget {
         ? const <String, String>{}
         : result.medias.first.headers;
     final cover = _secureUrl(result.cover);
-    final title = _displayTitle(result);
+    final title = result.displayTitle;
     return ClipRRect(
       borderRadius: BorderRadius.circular(28),
       child: SizedBox(
@@ -1775,14 +1793,6 @@ Color _brandColor(VideoPlatform platform) {
     VideoPlatform.xhs => const Color(0xFFFF2442),
     VideoPlatform.pixiv => const Color(0xFF0096FA),
   };
-}
-
-String _displayTitle(VideoParseResult result) {
-  if (result.title.trim().isNotEmpty) return result.title.trim();
-  final text = result.text.trim();
-  if (text.isEmpty) return '无标题作品';
-  final firstLine = text.split('\n').first.trim();
-  return firstLine.isEmpty ? '无标题作品' : firstLine;
 }
 
 String _secureUrl(String url) {

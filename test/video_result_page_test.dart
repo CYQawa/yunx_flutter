@@ -14,6 +14,7 @@ import 'package:yunx/data/auth/account_repository.dart';
 import 'package:yunx/data/auth/bookmark_repository.dart';
 import 'package:yunx/data/db/app_database.dart';
 import 'package:yunx/data/download/download_models.dart';
+import 'package:yunx/data/history/parse_history_repository.dart';
 import 'package:yunx/data/network/video/video_link_parser.dart';
 import 'package:yunx/data/network/video/video_models.dart';
 import 'package:yunx/data/network/video/video_parse_repository.dart';
@@ -111,6 +112,41 @@ void main() {
     expect(downloaded.single.length, 2);
     expect(downloaded.single.first.fileName, '作品_标题/视频.mp4');
     expect(downloaded.single.last.fileName, '作品_标题/图片.jpg');
+    await database.close();
+  });
+
+  testWidgets('解析成功后写入解析历史', (tester) async {
+    final database = AppDatabase.memory();
+    final accounts = AccountRepository(database);
+    final history = ParseHistoryRepository(database);
+    final parser = _FakeParser();
+    final repository = VideoParseRepository(
+      accounts: accounts,
+      parsers: VideoParsers(parsers: [parser]),
+    );
+    final link = VideoLinkParser.parse(
+      'https://www.bilibili.com/video/BV1xx411c7mD',
+    )!;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(brightness: Brightness.light),
+        home: VideoResultPage(
+          link: link,
+          repository: repository,
+          history: history,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final entries = await history.all();
+    expect(entries, hasLength(1));
+    expect(entries.single.title, '作品/标题');
+    expect(entries.single.platformName, '哔哩哔哩');
+    expect(entries.single.author, '测试作者 @12345');
+    expect(entries.single.detail, '1 个视频 · 1 张图片');
+    expect(entries.single.link, link.url);
     await database.close();
   });
 
@@ -288,6 +324,54 @@ void main() {
     expect(find.text('视频链接无需提取码，解析后会直接展示可下载的视频或图片'), findsOneWidget);
 
     await tester.tap(find.text('开始解析'));
+    await tester.pumpAndSettle();
+
+    expect(parser.calls, 1);
+    expect(find.text('作品/标题'), findsWidgets);
+    expect(find.text('下载全部 2 项'), findsOneWidget);
+    await database.close();
+  });
+
+  testWidgets('解析历史中的视频记录可再次解析', (tester) async {
+    final database = AppDatabase.memory();
+    final accounts = AccountRepository(database);
+    final bookmarks = BookmarkRepository(database);
+    final history = ParseHistoryRepository(database);
+    final parser = _FakeParser();
+    final repository = VideoParseRepository(
+      accounts: accounts,
+      parsers: VideoParsers(parsers: [parser]),
+    );
+    final detected = VideoLinkParser.parse(
+      'https://www.bilibili.com/video/BV1xx411c7mD',
+    )!;
+    await history.recordVideo(
+      result: VideoParseResult(
+        platform: VideoPlatform.bilibili,
+        title: '历史作品',
+        url: detected.url,
+      ),
+      detected: detected,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(brightness: Brightness.light),
+        home: Scaffold(
+          body: ResolvePage(
+            repository: accounts,
+            bookmarks: bookmarks,
+            videoRepository: repository,
+            history: history,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('解析历史'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('历史作品'));
     await tester.pumpAndSettle();
 
     expect(parser.calls, 1);

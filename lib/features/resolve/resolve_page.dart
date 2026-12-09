@@ -13,9 +13,11 @@ import '../../app/navigation/app_top_bar.dart';
 import '../../app/navigation/main_tab.dart';
 import '../../app/theme/app_shapes.dart';
 import '../../data/auth/account_repository.dart';
+import '../../data/history/parse_history_repository.dart';
 import '../../data/settings/app_settings.dart';
 import '../../data/auth/bookmark_repository.dart';
 import '../bookmarks/bookmarks_page.dart';
+import '../history/parse_history_page.dart';
 import '../../data/cloud/drive_providers.dart';
 import '../../data/network/share_link_parser.dart';
 import '../../data/network/video/video_link_parser.dart';
@@ -32,10 +34,14 @@ class ResolvePage extends StatefulWidget {
     required this.repository,
     required this.bookmarks,
     this.videoRepository,
+    this.history,
   });
 
   final AccountRepository repository;
   final BookmarkRepository bookmarks;
+
+  /// 测试可注入；正式由数据库创建。
+  final ParseHistoryRepository? history;
 
   /// 测试可注入；正式由账号仓库创建。
   final VideoParseRepository? videoRepository;
@@ -50,6 +56,8 @@ class _ResolvePageState extends State<ResolvePage> with WidgetsBindingObserver {
   late final VideoParseRepository _videoRepository =
       widget.videoRepository ??
       VideoParseRepository(accounts: widget.repository);
+  late final ParseHistoryRepository _history =
+      widget.history ?? ParseHistoryRepository(widget.repository.database);
   ParsedShare? _parsed;
   DetectedVideoLink? _videoLink;
   late Future<List<Bookmark>> _homeFuture = widget.bookmarks.homePinned();
@@ -165,6 +173,33 @@ class _ResolvePageState extends State<ResolvePage> with WidgetsBindingObserver {
     );
   }
 
+  Widget _historyContainer() {
+    return YunXOpenContainer<ParseHistoryEntry>(
+      closedColor: Colors.transparent,
+      openColor: Theme.of(context).colorScheme.surface,
+      closedShape: const CircleBorder(),
+      closedBuilder: (context, open) => IconButton(
+        icon: const Icon(Icons.history),
+        tooltip: '解析历史',
+        onPressed: open,
+      ),
+      openBuilder: (context, action) => ParseHistoryPage(
+        repository: _history,
+        onClose: () => action(),
+        onOpenEntry: (entry) => action(returnValue: entry),
+      ),
+      onClosed: _handleHistoryEntry,
+    );
+  }
+
+  Future<void> _handleHistoryEntry(ParseHistoryEntry? entry) async {
+    if (!mounted || entry == null || entry.link.trim().isEmpty) return;
+    _linkController.text = entry.link;
+    _pwdController.text = entry.pwd;
+    _onLinkChanged(entry.link);
+    await _onResolve();
+  }
+
   Future<void> _handleBookmarkLink(String? link) async {
     if (!mounted) return;
     setState(() => _homeFuture = widget.bookmarks.homePinned());
@@ -192,6 +227,7 @@ class _ResolvePageState extends State<ResolvePage> with WidgetsBindingObserver {
           link: video,
           repository: _videoRepository,
           bookmarks: widget.bookmarks,
+          history: _history,
         ),
       );
       return;
@@ -233,6 +269,7 @@ class _ResolvePageState extends State<ResolvePage> with WidgetsBindingObserver {
           account: account,
           provider: provider,
           bookmarks: widget.bookmarks,
+          history: _history,
           shareUrl: _linkController.text.trim(),
         ),
       ),
@@ -272,6 +309,7 @@ class _ResolvePageState extends State<ResolvePage> with WidgetsBindingObserver {
         buildTopBar(
           tab: MainTab.resolve,
           actions: [
+            _historyContainer(),
             _bookmarksContainer(
               closedShape: const CircleBorder(),
               closedBuilder: (open) => IconButton(

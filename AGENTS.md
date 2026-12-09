@@ -56,7 +56,7 @@ dart run tool/gen_icons.dart
 | `lib/data/download/` | 下载任务模型与仓库、Gopeed 客户端、HLS、保存 / 打开 / 安装 APK |
 | `lib/data/upload/` | 上传编排（`UploadRunner`）、上传 IO 与模型 |
 | `lib/data/db/` | Drift 表定义、迁移、生成码 |
-| `lib/data/{settings,system,announcement,backup,log}/` | 设置、系统能力、公告、账号备份、日志 |
+| `lib/data/{settings,system,announcement,backup,history,log}/` | 设置、系统能力、公告、账号备份、解析历史、日志 |
 | `lib/features/` | 按页面拆分，页面与自己的 controller 同目录 |
 | `lib/ui/` | 跨页面复用组件（文件列表、进度、转场、格式化等） |
 | `test/` | 与 `lib/` 对应的单元测试与 Widget 测试 |
@@ -76,7 +76,7 @@ dart run tool/gen_icons.dart
 
 ## 数据与设置
 
-- Drift 数据库是私有目录下的 `yunx_flutter.db`，当前 `schemaVersion = 3`。改表必须 `schemaVersion + 1` 并在 `onUpgrade` 补迁移，再跑 build_runner；否则老用户升级会崩。
+- Drift 数据库是私有目录下的 `yunx_flutter.db`，当前 `schemaVersion = 4`。改表必须 `schemaVersion + 1` 并在 `onUpgrade` 补迁移，再跑 build_runner；否则老用户升级会崩。
 - 旧版 Kotlin / Room 数据库 `<app>/databases/yunx.db` 由 `LegacyMigrator` 以只读方式一次性导入（标记 `legacy_imported`），不要改写或删除旧库。
 - 账号凭证格式必须与 Kotlin 版一致（明文 JSON 存应用私有目录），改格式会导致旧账号读不出来。
 - 设置项的 key、默认值和读写集中在 `AppSettings`；新增设置要同时处理默认值、落库、页面绑定与测试。

@@ -13,6 +13,8 @@ import '../../data/auth/account_repository.dart';
 import '../../data/auth/bookmark_repository.dart';
 import '../../data/cloud/drive_provider.dart';
 import '../../data/cloud/drive_providers.dart';
+import '../../data/history/parse_history_repository.dart';
+import '../../data/log/app_log.dart';
 import '../../data/network/quark_models.dart';
 import '../../data/download/download_headers.dart';
 import '../../data/network/share_platform.dart';
@@ -38,6 +40,7 @@ class ShareDetailPage extends StatefulWidget {
     this.account,
     this.provider,
     this.bookmarks,
+    this.history,
     this.shareUrl,
   });
 
@@ -53,7 +56,10 @@ class ShareDetailPage extends StatefulWidget {
 
   final BookmarkRepository? bookmarks;
 
-  /// 原始分享链接/文案（收藏用）
+  /// 测试可注入；为空时不记录解析历史。
+  final ParseHistoryRepository? history;
+
+  /// 原始分享链接/文案（收藏与历史用）
   final String? shareUrl;
 
   @override
@@ -134,12 +140,31 @@ class _ShareDetailPageState extends State<ShareDetailPage> {
         _path.clear();
         _loading = false;
       });
+      await _recordHistory(session, files.length);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _loading = false;
         _error = e.toString();
       });
+    }
+  }
+
+  Future<void> _recordHistory(ShareSession session, int fileCount) async {
+    final history = widget.history;
+    if (history == null) return;
+    try {
+      await history.recordShare(
+        platform: widget.platform,
+        shareId: widget.shareId,
+        title: session.title,
+        link: widget.shareUrl ?? '',
+        pwd: widget.pwd ?? '',
+        fileCount: fileCount,
+      );
+    } catch (error) {
+      // 历史写入失败不能影响分享浏览。
+      AppLog.instance.warning('写入网盘解析历史失败：$error');
     }
   }
 

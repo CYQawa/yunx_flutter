@@ -54,6 +54,7 @@ void main() {
     expect(find.text('提取码（可选）'), findsOneWidget);
     expect(find.text('快捷方式'), findsOneWidget);
     expect(find.text('还没有快捷方式'), findsOneWidget);
+    expect(find.byTooltip('解析历史'), findsOneWidget);
   });
 
   testWidgets('粘贴链接后显示识别结果', (tester) async {
@@ -74,6 +75,23 @@ void main() {
 
     expect(find.textContaining('识别到 夸克网盘'), findsOneWidget);
     expect(find.textContaining('提取码 a1B2'), findsOneWidget);
+  });
+
+  testWidgets('解析页解析历史入口可打开历史页', (tester) async {
+    tester.view.physicalSize = const Size(400, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _wrap(ResolvePage(repository: _repo(), bookmarks: _bookmarks)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('解析历史'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('解析历史'), findsOneWidget);
+    expect(find.text('还没有解析记录'), findsOneWidget);
   });
 
   testWidgets('账号页两个分组都在', (tester) async {

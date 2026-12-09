@@ -2735,6 +2735,683 @@ class DownloadTasksCompanion extends UpdateCompanion<DownloadTaskRow> {
   }
 }
 
+class $ParseHistoryEntriesTable extends ParseHistoryEntries
+    with TableInfo<$ParseHistoryEntriesTable, ParseHistoryRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ParseHistoryEntriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _identityMeta = const VerificationMeta(
+    'identity',
+  );
+  @override
+  late final GeneratedColumn<String> identity = GeneratedColumn<String>(
+    'identity',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _platformIdMeta = const VerificationMeta(
+    'platformId',
+  );
+  @override
+  late final GeneratedColumn<String> platformId = GeneratedColumn<String>(
+    'platform_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _platformNameMeta = const VerificationMeta(
+    'platformName',
+  );
+  @override
+  late final GeneratedColumn<String> platformName = GeneratedColumn<String>(
+    'platform_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _linkMeta = const VerificationMeta('link');
+  @override
+  late final GeneratedColumn<String> link = GeneratedColumn<String>(
+    'link',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pwdMeta = const VerificationMeta('pwd');
+  @override
+  late final GeneratedColumn<String> pwd = GeneratedColumn<String>(
+    'pwd',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _authorMeta = const VerificationMeta('author');
+  @override
+  late final GeneratedColumn<String> author = GeneratedColumn<String>(
+    'author',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _coverMeta = const VerificationMeta('cover');
+  @override
+  late final GeneratedColumn<String> cover = GeneratedColumn<String>(
+    'cover',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _detailMeta = const VerificationMeta('detail');
+  @override
+  late final GeneratedColumn<String> detail = GeneratedColumn<String>(
+    'detail',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _createTimeMeta = const VerificationMeta(
+    'createTime',
+  );
+  @override
+  late final GeneratedColumn<int> createTime = GeneratedColumn<int>(
+    'create_time',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    identity,
+    kind,
+    platformId,
+    platformName,
+    title,
+    link,
+    pwd,
+    author,
+    cover,
+    detail,
+    createTime,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'parse_history_entries';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ParseHistoryRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('identity')) {
+      context.handle(
+        _identityMeta,
+        identity.isAcceptableOrUnknown(data['identity']!, _identityMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_identityMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('platform_id')) {
+      context.handle(
+        _platformIdMeta,
+        platformId.isAcceptableOrUnknown(data['platform_id']!, _platformIdMeta),
+      );
+    }
+    if (data.containsKey('platform_name')) {
+      context.handle(
+        _platformNameMeta,
+        platformName.isAcceptableOrUnknown(
+          data['platform_name']!,
+          _platformNameMeta,
+        ),
+      );
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    }
+    if (data.containsKey('link')) {
+      context.handle(
+        _linkMeta,
+        link.isAcceptableOrUnknown(data['link']!, _linkMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_linkMeta);
+    }
+    if (data.containsKey('pwd')) {
+      context.handle(
+        _pwdMeta,
+        pwd.isAcceptableOrUnknown(data['pwd']!, _pwdMeta),
+      );
+    }
+    if (data.containsKey('author')) {
+      context.handle(
+        _authorMeta,
+        author.isAcceptableOrUnknown(data['author']!, _authorMeta),
+      );
+    }
+    if (data.containsKey('cover')) {
+      context.handle(
+        _coverMeta,
+        cover.isAcceptableOrUnknown(data['cover']!, _coverMeta),
+      );
+    }
+    if (data.containsKey('detail')) {
+      context.handle(
+        _detailMeta,
+        detail.isAcceptableOrUnknown(data['detail']!, _detailMeta),
+      );
+    }
+    if (data.containsKey('create_time')) {
+      context.handle(
+        _createTimeMeta,
+        createTime.isAcceptableOrUnknown(data['create_time']!, _createTimeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createTimeMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ParseHistoryRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ParseHistoryRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      identity: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}identity'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      platformId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}platform_id'],
+      )!,
+      platformName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}platform_name'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      link: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}link'],
+      )!,
+      pwd: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pwd'],
+      )!,
+      author: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}author'],
+      )!,
+      cover: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cover'],
+      )!,
+      detail: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}detail'],
+      )!,
+      createTime: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}create_time'],
+      )!,
+    );
+  }
+
+  @override
+  $ParseHistoryEntriesTable createAlias(String alias) {
+    return $ParseHistoryEntriesTable(attachedDatabase, alias);
+  }
+}
+
+class ParseHistoryRow extends DataClass implements Insertable<ParseHistoryRow> {
+  final int id;
+  final String identity;
+
+  /// video | share
+  final String kind;
+  final String platformId;
+  final String platformName;
+  final String title;
+  final String link;
+  final String pwd;
+  final String author;
+  final String cover;
+  final String detail;
+  final int createTime;
+  const ParseHistoryRow({
+    required this.id,
+    required this.identity,
+    required this.kind,
+    required this.platformId,
+    required this.platformName,
+    required this.title,
+    required this.link,
+    required this.pwd,
+    required this.author,
+    required this.cover,
+    required this.detail,
+    required this.createTime,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['identity'] = Variable<String>(identity);
+    map['kind'] = Variable<String>(kind);
+    map['platform_id'] = Variable<String>(platformId);
+    map['platform_name'] = Variable<String>(platformName);
+    map['title'] = Variable<String>(title);
+    map['link'] = Variable<String>(link);
+    map['pwd'] = Variable<String>(pwd);
+    map['author'] = Variable<String>(author);
+    map['cover'] = Variable<String>(cover);
+    map['detail'] = Variable<String>(detail);
+    map['create_time'] = Variable<int>(createTime);
+    return map;
+  }
+
+  ParseHistoryEntriesCompanion toCompanion(bool nullToAbsent) {
+    return ParseHistoryEntriesCompanion(
+      id: Value(id),
+      identity: Value(identity),
+      kind: Value(kind),
+      platformId: Value(platformId),
+      platformName: Value(platformName),
+      title: Value(title),
+      link: Value(link),
+      pwd: Value(pwd),
+      author: Value(author),
+      cover: Value(cover),
+      detail: Value(detail),
+      createTime: Value(createTime),
+    );
+  }
+
+  factory ParseHistoryRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ParseHistoryRow(
+      id: serializer.fromJson<int>(json['id']),
+      identity: serializer.fromJson<String>(json['identity']),
+      kind: serializer.fromJson<String>(json['kind']),
+      platformId: serializer.fromJson<String>(json['platformId']),
+      platformName: serializer.fromJson<String>(json['platformName']),
+      title: serializer.fromJson<String>(json['title']),
+      link: serializer.fromJson<String>(json['link']),
+      pwd: serializer.fromJson<String>(json['pwd']),
+      author: serializer.fromJson<String>(json['author']),
+      cover: serializer.fromJson<String>(json['cover']),
+      detail: serializer.fromJson<String>(json['detail']),
+      createTime: serializer.fromJson<int>(json['createTime']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'identity': serializer.toJson<String>(identity),
+      'kind': serializer.toJson<String>(kind),
+      'platformId': serializer.toJson<String>(platformId),
+      'platformName': serializer.toJson<String>(platformName),
+      'title': serializer.toJson<String>(title),
+      'link': serializer.toJson<String>(link),
+      'pwd': serializer.toJson<String>(pwd),
+      'author': serializer.toJson<String>(author),
+      'cover': serializer.toJson<String>(cover),
+      'detail': serializer.toJson<String>(detail),
+      'createTime': serializer.toJson<int>(createTime),
+    };
+  }
+
+  ParseHistoryRow copyWith({
+    int? id,
+    String? identity,
+    String? kind,
+    String? platformId,
+    String? platformName,
+    String? title,
+    String? link,
+    String? pwd,
+    String? author,
+    String? cover,
+    String? detail,
+    int? createTime,
+  }) => ParseHistoryRow(
+    id: id ?? this.id,
+    identity: identity ?? this.identity,
+    kind: kind ?? this.kind,
+    platformId: platformId ?? this.platformId,
+    platformName: platformName ?? this.platformName,
+    title: title ?? this.title,
+    link: link ?? this.link,
+    pwd: pwd ?? this.pwd,
+    author: author ?? this.author,
+    cover: cover ?? this.cover,
+    detail: detail ?? this.detail,
+    createTime: createTime ?? this.createTime,
+  );
+  ParseHistoryRow copyWithCompanion(ParseHistoryEntriesCompanion data) {
+    return ParseHistoryRow(
+      id: data.id.present ? data.id.value : this.id,
+      identity: data.identity.present ? data.identity.value : this.identity,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      platformId: data.platformId.present
+          ? data.platformId.value
+          : this.platformId,
+      platformName: data.platformName.present
+          ? data.platformName.value
+          : this.platformName,
+      title: data.title.present ? data.title.value : this.title,
+      link: data.link.present ? data.link.value : this.link,
+      pwd: data.pwd.present ? data.pwd.value : this.pwd,
+      author: data.author.present ? data.author.value : this.author,
+      cover: data.cover.present ? data.cover.value : this.cover,
+      detail: data.detail.present ? data.detail.value : this.detail,
+      createTime: data.createTime.present
+          ? data.createTime.value
+          : this.createTime,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ParseHistoryRow(')
+          ..write('id: $id, ')
+          ..write('identity: $identity, ')
+          ..write('kind: $kind, ')
+          ..write('platformId: $platformId, ')
+          ..write('platformName: $platformName, ')
+          ..write('title: $title, ')
+          ..write('link: $link, ')
+          ..write('pwd: $pwd, ')
+          ..write('author: $author, ')
+          ..write('cover: $cover, ')
+          ..write('detail: $detail, ')
+          ..write('createTime: $createTime')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    identity,
+    kind,
+    platformId,
+    platformName,
+    title,
+    link,
+    pwd,
+    author,
+    cover,
+    detail,
+    createTime,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ParseHistoryRow &&
+          other.id == this.id &&
+          other.identity == this.identity &&
+          other.kind == this.kind &&
+          other.platformId == this.platformId &&
+          other.platformName == this.platformName &&
+          other.title == this.title &&
+          other.link == this.link &&
+          other.pwd == this.pwd &&
+          other.author == this.author &&
+          other.cover == this.cover &&
+          other.detail == this.detail &&
+          other.createTime == this.createTime);
+}
+
+class ParseHistoryEntriesCompanion extends UpdateCompanion<ParseHistoryRow> {
+  final Value<int> id;
+  final Value<String> identity;
+  final Value<String> kind;
+  final Value<String> platformId;
+  final Value<String> platformName;
+  final Value<String> title;
+  final Value<String> link;
+  final Value<String> pwd;
+  final Value<String> author;
+  final Value<String> cover;
+  final Value<String> detail;
+  final Value<int> createTime;
+  const ParseHistoryEntriesCompanion({
+    this.id = const Value.absent(),
+    this.identity = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.platformId = const Value.absent(),
+    this.platformName = const Value.absent(),
+    this.title = const Value.absent(),
+    this.link = const Value.absent(),
+    this.pwd = const Value.absent(),
+    this.author = const Value.absent(),
+    this.cover = const Value.absent(),
+    this.detail = const Value.absent(),
+    this.createTime = const Value.absent(),
+  });
+  ParseHistoryEntriesCompanion.insert({
+    this.id = const Value.absent(),
+    required String identity,
+    required String kind,
+    this.platformId = const Value.absent(),
+    this.platformName = const Value.absent(),
+    this.title = const Value.absent(),
+    required String link,
+    this.pwd = const Value.absent(),
+    this.author = const Value.absent(),
+    this.cover = const Value.absent(),
+    this.detail = const Value.absent(),
+    required int createTime,
+  }) : identity = Value(identity),
+       kind = Value(kind),
+       link = Value(link),
+       createTime = Value(createTime);
+  static Insertable<ParseHistoryRow> custom({
+    Expression<int>? id,
+    Expression<String>? identity,
+    Expression<String>? kind,
+    Expression<String>? platformId,
+    Expression<String>? platformName,
+    Expression<String>? title,
+    Expression<String>? link,
+    Expression<String>? pwd,
+    Expression<String>? author,
+    Expression<String>? cover,
+    Expression<String>? detail,
+    Expression<int>? createTime,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (identity != null) 'identity': identity,
+      if (kind != null) 'kind': kind,
+      if (platformId != null) 'platform_id': platformId,
+      if (platformName != null) 'platform_name': platformName,
+      if (title != null) 'title': title,
+      if (link != null) 'link': link,
+      if (pwd != null) 'pwd': pwd,
+      if (author != null) 'author': author,
+      if (cover != null) 'cover': cover,
+      if (detail != null) 'detail': detail,
+      if (createTime != null) 'create_time': createTime,
+    });
+  }
+
+  ParseHistoryEntriesCompanion copyWith({
+    Value<int>? id,
+    Value<String>? identity,
+    Value<String>? kind,
+    Value<String>? platformId,
+    Value<String>? platformName,
+    Value<String>? title,
+    Value<String>? link,
+    Value<String>? pwd,
+    Value<String>? author,
+    Value<String>? cover,
+    Value<String>? detail,
+    Value<int>? createTime,
+  }) {
+    return ParseHistoryEntriesCompanion(
+      id: id ?? this.id,
+      identity: identity ?? this.identity,
+      kind: kind ?? this.kind,
+      platformId: platformId ?? this.platformId,
+      platformName: platformName ?? this.platformName,
+      title: title ?? this.title,
+      link: link ?? this.link,
+      pwd: pwd ?? this.pwd,
+      author: author ?? this.author,
+      cover: cover ?? this.cover,
+      detail: detail ?? this.detail,
+      createTime: createTime ?? this.createTime,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (identity.present) {
+      map['identity'] = Variable<String>(identity.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (platformId.present) {
+      map['platform_id'] = Variable<String>(platformId.value);
+    }
+    if (platformName.present) {
+      map['platform_name'] = Variable<String>(platformName.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (link.present) {
+      map['link'] = Variable<String>(link.value);
+    }
+    if (pwd.present) {
+      map['pwd'] = Variable<String>(pwd.value);
+    }
+    if (author.present) {
+      map['author'] = Variable<String>(author.value);
+    }
+    if (cover.present) {
+      map['cover'] = Variable<String>(cover.value);
+    }
+    if (detail.present) {
+      map['detail'] = Variable<String>(detail.value);
+    }
+    if (createTime.present) {
+      map['create_time'] = Variable<int>(createTime.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ParseHistoryEntriesCompanion(')
+          ..write('id: $id, ')
+          ..write('identity: $identity, ')
+          ..write('kind: $kind, ')
+          ..write('platformId: $platformId, ')
+          ..write('platformName: $platformName, ')
+          ..write('title: $title, ')
+          ..write('link: $link, ')
+          ..write('pwd: $pwd, ')
+          ..write('author: $author, ')
+          ..write('cover: $cover, ')
+          ..write('detail: $detail, ')
+          ..write('createTime: $createTime')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -2743,6 +3420,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $MetaEntriesTable metaEntries = $MetaEntriesTable(this);
   late final $BookmarksTable bookmarks = $BookmarksTable(this);
   late final $DownloadTasksTable downloadTasks = $DownloadTasksTable(this);
+  late final $ParseHistoryEntriesTable parseHistoryEntries =
+      $ParseHistoryEntriesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2753,6 +3432,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     metaEntries,
     bookmarks,
     downloadTasks,
+    parseHistoryEntries,
   ];
 }
 
@@ -4160,6 +4840,366 @@ typedef $$DownloadTasksTableProcessedTableManager =
       DownloadTaskRow,
       PrefetchHooks Function()
     >;
+typedef $$ParseHistoryEntriesTableCreateCompanionBuilder =
+    ParseHistoryEntriesCompanion Function({
+      Value<int> id,
+      required String identity,
+      required String kind,
+      Value<String> platformId,
+      Value<String> platformName,
+      Value<String> title,
+      required String link,
+      Value<String> pwd,
+      Value<String> author,
+      Value<String> cover,
+      Value<String> detail,
+      required int createTime,
+    });
+typedef $$ParseHistoryEntriesTableUpdateCompanionBuilder =
+    ParseHistoryEntriesCompanion Function({
+      Value<int> id,
+      Value<String> identity,
+      Value<String> kind,
+      Value<String> platformId,
+      Value<String> platformName,
+      Value<String> title,
+      Value<String> link,
+      Value<String> pwd,
+      Value<String> author,
+      Value<String> cover,
+      Value<String> detail,
+      Value<int> createTime,
+    });
+
+class $$ParseHistoryEntriesTableFilterComposer
+    extends Composer<_$AppDatabase, $ParseHistoryEntriesTable> {
+  $$ParseHistoryEntriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get identity => $composableBuilder(
+    column: $table.identity,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get platformId => $composableBuilder(
+    column: $table.platformId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get platformName => $composableBuilder(
+    column: $table.platformName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get link => $composableBuilder(
+    column: $table.link,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pwd => $composableBuilder(
+    column: $table.pwd,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get author => $composableBuilder(
+    column: $table.author,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cover => $composableBuilder(
+    column: $table.cover,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get detail => $composableBuilder(
+    column: $table.detail,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createTime => $composableBuilder(
+    column: $table.createTime,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ParseHistoryEntriesTableOrderingComposer
+    extends Composer<_$AppDatabase, $ParseHistoryEntriesTable> {
+  $$ParseHistoryEntriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get identity => $composableBuilder(
+    column: $table.identity,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get platformId => $composableBuilder(
+    column: $table.platformId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get platformName => $composableBuilder(
+    column: $table.platformName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get link => $composableBuilder(
+    column: $table.link,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get pwd => $composableBuilder(
+    column: $table.pwd,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get author => $composableBuilder(
+    column: $table.author,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cover => $composableBuilder(
+    column: $table.cover,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get detail => $composableBuilder(
+    column: $table.detail,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createTime => $composableBuilder(
+    column: $table.createTime,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ParseHistoryEntriesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ParseHistoryEntriesTable> {
+  $$ParseHistoryEntriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get identity =>
+      $composableBuilder(column: $table.identity, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get platformId => $composableBuilder(
+    column: $table.platformId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get platformName => $composableBuilder(
+    column: $table.platformName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get link =>
+      $composableBuilder(column: $table.link, builder: (column) => column);
+
+  GeneratedColumn<String> get pwd =>
+      $composableBuilder(column: $table.pwd, builder: (column) => column);
+
+  GeneratedColumn<String> get author =>
+      $composableBuilder(column: $table.author, builder: (column) => column);
+
+  GeneratedColumn<String> get cover =>
+      $composableBuilder(column: $table.cover, builder: (column) => column);
+
+  GeneratedColumn<String> get detail =>
+      $composableBuilder(column: $table.detail, builder: (column) => column);
+
+  GeneratedColumn<int> get createTime => $composableBuilder(
+    column: $table.createTime,
+    builder: (column) => column,
+  );
+}
+
+class $$ParseHistoryEntriesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ParseHistoryEntriesTable,
+          ParseHistoryRow,
+          $$ParseHistoryEntriesTableFilterComposer,
+          $$ParseHistoryEntriesTableOrderingComposer,
+          $$ParseHistoryEntriesTableAnnotationComposer,
+          $$ParseHistoryEntriesTableCreateCompanionBuilder,
+          $$ParseHistoryEntriesTableUpdateCompanionBuilder,
+          (
+            ParseHistoryRow,
+            BaseReferences<
+              _$AppDatabase,
+              $ParseHistoryEntriesTable,
+              ParseHistoryRow
+            >,
+          ),
+          ParseHistoryRow,
+          PrefetchHooks Function()
+        > {
+  $$ParseHistoryEntriesTableTableManager(
+    _$AppDatabase db,
+    $ParseHistoryEntriesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ParseHistoryEntriesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ParseHistoryEntriesTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$ParseHistoryEntriesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> identity = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String> platformId = const Value.absent(),
+                Value<String> platformName = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> link = const Value.absent(),
+                Value<String> pwd = const Value.absent(),
+                Value<String> author = const Value.absent(),
+                Value<String> cover = const Value.absent(),
+                Value<String> detail = const Value.absent(),
+                Value<int> createTime = const Value.absent(),
+              }) => ParseHistoryEntriesCompanion(
+                id: id,
+                identity: identity,
+                kind: kind,
+                platformId: platformId,
+                platformName: platformName,
+                title: title,
+                link: link,
+                pwd: pwd,
+                author: author,
+                cover: cover,
+                detail: detail,
+                createTime: createTime,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String identity,
+                required String kind,
+                Value<String> platformId = const Value.absent(),
+                Value<String> platformName = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                required String link,
+                Value<String> pwd = const Value.absent(),
+                Value<String> author = const Value.absent(),
+                Value<String> cover = const Value.absent(),
+                Value<String> detail = const Value.absent(),
+                required int createTime,
+              }) => ParseHistoryEntriesCompanion.insert(
+                id: id,
+                identity: identity,
+                kind: kind,
+                platformId: platformId,
+                platformName: platformName,
+                title: title,
+                link: link,
+                pwd: pwd,
+                author: author,
+                cover: cover,
+                detail: detail,
+                createTime: createTime,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ParseHistoryEntriesTable, ParseHistoryRow>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $ParseHistoryEntriesTable,
+                    ParseHistoryRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ParseHistoryEntriesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ParseHistoryEntriesTable,
+      ParseHistoryRow,
+      $$ParseHistoryEntriesTableFilterComposer,
+      $$ParseHistoryEntriesTableOrderingComposer,
+      $$ParseHistoryEntriesTableAnnotationComposer,
+      $$ParseHistoryEntriesTableCreateCompanionBuilder,
+      $$ParseHistoryEntriesTableUpdateCompanionBuilder,
+      (
+        ParseHistoryRow,
+        BaseReferences<
+          _$AppDatabase,
+          $ParseHistoryEntriesTable,
+          ParseHistoryRow
+        >,
+      ),
+      ParseHistoryRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -4174,4 +5214,6 @@ class $AppDatabaseManager {
       $$BookmarksTableTableManager(_db, _db.bookmarks);
   $$DownloadTasksTableTableManager get downloadTasks =>
       $$DownloadTasksTableTableManager(_db, _db.downloadTasks);
+  $$ParseHistoryEntriesTableTableManager get parseHistoryEntries =>
+      $$ParseHistoryEntriesTableTableManager(_db, _db.parseHistoryEntries);
 }

@@ -64,6 +64,28 @@ class Bookmarks extends Table {
   IntColumn get createTime => integer()();
 }
 
+/// 解析历史。
+///
+/// 只保存成功解析后的展示快照，原始链接仍指向平台；同一作品 / 分享按
+/// `identity` 去重更新，避免重复解析把列表撑满。
+@DataClassName('ParseHistoryRow')
+class ParseHistoryEntries extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get identity => text()();
+
+  /// video | share
+  TextColumn get kind => text()();
+  TextColumn get platformId => text().withDefault(const Constant(''))();
+  TextColumn get platformName => text().withDefault(const Constant(''))();
+  TextColumn get title => text().withDefault(const Constant(''))();
+  TextColumn get link => text()();
+  TextColumn get pwd => text().withDefault(const Constant(''))();
+  TextColumn get author => text().withDefault(const Constant(''))();
+  TextColumn get cover => text().withDefault(const Constant(''))();
+  TextColumn get detail => text().withDefault(const Constant(''))();
+  IntColumn get createTime => integer()();
+}
+
 /// 内部元信息（迁移标记等）。
 class MetaEntries extends Table {
   TextColumn get key => text()();
@@ -102,7 +124,14 @@ class DownloadTasks extends Table {
 }
 
 @DriftDatabase(
-  tables: [Accounts, Settings, MetaEntries, Bookmarks, DownloadTasks],
+  tables: [
+    Accounts,
+    Settings,
+    MetaEntries,
+    Bookmarks,
+    DownloadTasks,
+    ParseHistoryEntries,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
@@ -113,7 +142,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.memory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -124,6 +153,9 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 3) {
         await m.createTable(downloadTasks);
+      }
+      if (from < 4) {
+        await m.createTable(parseHistoryEntries);
       }
     },
   );

@@ -12,6 +12,7 @@ import 'package:yunx/data/auth/account_repository.dart';
 import 'package:yunx/data/auth/bookmark_repository.dart';
 import 'package:yunx/data/db/app_database.dart';
 import 'package:yunx/data/cloud/drive_provider.dart';
+import 'package:yunx/data/history/parse_history_repository.dart';
 import 'package:yunx/data/network/quark_models.dart';
 import 'package:yunx/data/network/share_platform.dart';
 import 'package:yunx/features/resolve/share_detail_page.dart';
@@ -252,6 +253,32 @@ void main() {
     expect(find.text('收藏分享'), findsNothing);
     expect(find.text('关闭'), findsNothing);
   });
+  testWidgets('分享加载成功后写入解析历史', (tester) async {
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    final history = ParseHistoryRepository(db);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ShareDetailPage(
+          platform: SharePlatform.quark,
+          shareId: 'share1',
+          pwd: 'a1B2',
+          provider: _FakeProvider(),
+          history: history,
+          shareUrl: 'https://pan.quark.cn/s/share1',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final entries = await history.all();
+    expect(entries, hasLength(1));
+    expect(entries.single.title, '夸克网盘分享');
+    expect(entries.single.link, 'https://pan.quark.cn/s/share1');
+    expect(entries.single.pwd, 'a1B2');
+    expect(entries.single.detail, '2 项文件');
+  });
+
   testWidgets('横屏矮屏转存：底栏固定可见，文件夹列表独立滚动', (tester) async {
     tester.view.physicalSize = const Size(640, 360);
     tester.view.devicePixelRatio = 1.0;
