@@ -187,9 +187,13 @@ class _ResolvePageState extends State<ResolvePage> with WidgetsBindingObserver {
     final text = _linkController.text;
     final video = _videoLink ?? VideoLinkParser.parse(text);
     if (video != null) {
-      await Navigator.of(
-        context,
-      ).push(VideoResultPage.route(link: video, repository: _videoRepository));
+      await Navigator.of(context).push(
+        VideoResultPage.route(
+          link: video,
+          repository: _videoRepository,
+          bookmarks: widget.bookmarks,
+        ),
+      );
       return;
     }
 

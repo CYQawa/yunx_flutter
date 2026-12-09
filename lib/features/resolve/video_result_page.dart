@@ -14,6 +14,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../app/theme/app_motion.dart';
 import '../../data/auth/account_repository.dart';
+import '../../data/auth/bookmark_repository.dart';
 import '../../data/download/download_models.dart';
 import '../../data/network/video/video_download.dart';
 import '../../data/network/video/video_link_parser.dart';
@@ -38,11 +39,13 @@ class VideoResultPage extends StatefulWidget {
     super.key,
     required this.link,
     required this.repository,
+    this.bookmarks,
     this.onDownload,
   });
 
   final DetectedVideoLink link;
   final VideoParseRepository repository;
+  final BookmarkRepository? bookmarks;
 
   /// 测试或外部调用方可注入下载动作；为空时使用全局 [DownloadScope]。
   final Future<void> Function(List<DownloadRequest> requests)? onDownload;
@@ -50,9 +53,14 @@ class VideoResultPage extends StatefulWidget {
   static Route<void> route({
     required DetectedVideoLink link,
     required VideoParseRepository repository,
+    BookmarkRepository? bookmarks,
   }) {
     return MaterialPageRoute<void>(
-      builder: (_) => VideoResultPage(link: link, repository: repository),
+      builder: (_) => VideoResultPage(
+        link: link,
+        repository: repository,
+        bookmarks: bookmarks,
+      ),
     );
   }
 
@@ -199,16 +207,102 @@ class _VideoResultPageState extends State<VideoResultPage> {
     }
   }
 
+  Future<void> _copyValue(String value, String label) async {
+    final text = value.trim();
+    if (text.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: text));
+    if (mounted) showYunxSnackBar(context, '$label已复制');
+  }
+
   Future<void> _copyText([String? text]) async {
-    final value = text ?? _result?.text ?? '';
-    if (value.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: value));
-    if (mounted) showYunxSnackBar(context, '文案已复制');
+    await _copyValue(text ?? _result?.text ?? '', '文案');
   }
 
   Future<void> _copyLink() async {
-    await Clipboard.setData(ClipboardData(text: widget.link.url));
-    if (mounted) showYunxSnackBar(context, '链接已复制');
+    await _copyValue(widget.link.url, '链接');
+  }
+
+  Future<void> _addBookmark() async {
+    final repo = widget.bookmarks;
+    final result = _result;
+    if (repo == null || result == null) return;
+    final titleController = TextEditingController(text: _displayTitle(result));
+    final linkController = TextEditingController(
+      text: result.url.isEmpty ? widget.link.url : result.url,
+    );
+    var category = '视频';
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('收藏视频'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: titleController,
+                  decoration: const InputDecoration(
+                    labelText: '标题',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: linkController,
+                  minLines: 1,
+                  maxLines: 2,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    labelText: '作品链接',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: category,
+                  decoration: const InputDecoration(
+                    labelText: '分类',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final item in BookmarkRepository.categories)
+                      DropdownMenuItem(value: item, child: Text(item)),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) setState(() => category = value);
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved != true || !mounted) return;
+    final link = linkController.text.trim();
+    if (link.isEmpty) {
+      showYunxSnackBar(context, '链接不能为空');
+      return;
+    }
+    await repo.insert(
+      link: link,
+      title: titleController.text.trim(),
+      platform: _platform.displayName,
+      category: category,
+    );
+    if (!mounted) return;
+    showYunxSnackBar(context, '已收藏到「$category」');
   }
 
   @override
@@ -251,6 +345,12 @@ class _VideoResultPageState extends State<VideoResultPage> {
           ],
         ),
         actions: [
+          if (widget.bookmarks != null)
+            IconButton(
+              tooltip: '添加收藏',
+              onPressed: _result == null || _loading ? null : _addBookmark,
+              icon: const Icon(Icons.bookmark_add_outlined),
+            ),
           if ((_result?.text ?? '').isNotEmpty)
             IconButton(
               tooltip: '复制文案',
@@ -342,6 +442,7 @@ class _VideoResultPageState extends State<VideoResultPage> {
       onDownloadMedia: _downloadMedia,
       busy: _downloading,
       onCopyText: _copyText,
+      onCopyValue: _copyValue,
     );
   }
 }
@@ -355,6 +456,7 @@ class _ResultView extends StatelessWidget {
     required this.onDownloadMedia,
     required this.busy,
     required this.onCopyText,
+    required this.onCopyValue,
   });
 
   final VideoParseResult result;
@@ -363,6 +465,7 @@ class _ResultView extends StatelessWidget {
   final Future<void> Function(VideoMedia media) onDownloadMedia;
   final bool busy;
   final Future<void> Function([String? text]) onCopyText;
+  final Future<void> Function(String value, String label) onCopyValue;
 
   @override
   Widget build(BuildContext context) {
@@ -392,9 +495,17 @@ class _ResultView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _HeroCard(result: result),
+                _HeroCard(
+                  result: result,
+                  onCopyAuthor: () {
+                    final text = result.authorId.isEmpty
+                        ? result.author
+                        : '${result.author} @${result.authorId}';
+                    onCopyValue(text, '作者信息');
+                  },
+                ),
                 const SizedBox(height: 14),
-                _MetaRow(result: result, account: account),
+                _MetaRow(result: result, account: account, onCopy: onCopyValue),
                 if (showLoginHint) ...[
                   const SizedBox(height: 14),
                   _HintBanner(
@@ -769,9 +880,10 @@ class _ErrorView extends StatelessWidget {
 }
 
 class _HeroCard extends StatelessWidget {
-  const _HeroCard({required this.result});
+  const _HeroCard({required this.result, required this.onCopyAuthor});
 
   final VideoParseResult result;
+  final VoidCallback onCopyAuthor;
 
   @override
   Widget build(BuildContext context) {
@@ -875,14 +987,36 @@ class _HeroCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (result.author.isNotEmpty)
-                    Text(
-                      result.authorId.isEmpty
-                          ? result.author
-                          : '${result.author}  @${result.authorId}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: Colors.white70,
+                    Tooltip(
+                      message: '点击复制作者信息',
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: onCopyAuthor,
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  result.authorId.isEmpty
+                                      ? result.author
+                                      : '${result.author}  @${result.authorId}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    color: Colors.white70,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              const Icon(
+                                Icons.content_copy,
+                                size: 12,
+                                color: Colors.white54,
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   if (result.author.isNotEmpty) const SizedBox(height: 4),
@@ -907,10 +1041,11 @@ class _HeroCard extends StatelessWidget {
 }
 
 class _MetaRow extends StatelessWidget {
-  const _MetaRow({required this.result, this.account});
+  const _MetaRow({required this.result, required this.onCopy, this.account});
 
   final VideoParseResult result;
   final Account? account;
+  final Future<void> Function(String value, String label) onCopy;
 
   @override
   Widget build(BuildContext context) {
@@ -921,12 +1056,26 @@ class _MetaRow extends StatelessWidget {
       if (result.author.isNotEmpty)
         _MetaItem(
           icon: Icons.person_outline,
-          text: result.authorId.isEmpty
-              ? result.author
-              : '${result.author} · @${result.authorId}',
+          text: result.author,
+          tooltip: '点击复制作者',
+          onTap: () => onCopy(result.author, '作者'),
+        ),
+      if (result.authorId.isNotEmpty)
+        _MetaItem(
+          icon: Icons.alternate_email,
+          text: '@${result.authorId}',
+          tooltip: '点击复制作者 ID',
+          onTap: () => onCopy(result.authorId, '作者 ID'),
         ),
       if (date.isNotEmpty) _MetaItem(icon: Icons.schedule, text: date),
-      if (result.platform.needsLogin)
+      if (account != null)
+        _MetaItem(
+          icon: Icons.verified_user_outlined,
+          text: '已登录 · ${account!.displayName}',
+          tooltip: '点击复制账号',
+          onTap: () => onCopy(account!.displayName, '账号'),
+        )
+      else if (result.platform.needsLogin)
         _MetaItem(icon: Icons.verified_user_outlined, text: '支持登录'),
     ];
     return Wrap(
@@ -948,15 +1097,22 @@ class _MetaRow extends StatelessWidget {
 }
 
 class _MetaItem extends StatelessWidget {
-  const _MetaItem({required this.icon, required this.text});
+  const _MetaItem({
+    required this.icon,
+    required this.text,
+    this.onTap,
+    this.tooltip,
+  });
 
   final IconData icon;
   final String text;
+  final VoidCallback? onTap;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
+    final row = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(icon, size: 14, color: theme.colorScheme.onSurfaceVariant),
@@ -972,8 +1128,29 @@ class _MetaItem extends StatelessWidget {
             ),
           ),
         ),
+        if (onTap != null) ...[
+          const SizedBox(width: 4),
+          Icon(
+            Icons.content_copy,
+            size: 11,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ],
       ],
     );
+    final content = onTap == null
+        ? row
+        : MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onTap,
+              child: row,
+            ),
+          );
+    return tooltip == null
+        ? content
+        : Tooltip(message: tooltip!, child: content);
   }
 }
 
@@ -1027,15 +1204,17 @@ class _TextCardState extends State<_TextCard> {
               duration: AppMotion.spatialFast,
               curve: AppMotion.spatialCurve,
               alignment: Alignment.topCenter,
-              child: Text(
-                widget.text,
-                maxLines: _expanded ? null : 5,
-                overflow: _expanded
-                    ? TextOverflow.visible
-                    : TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: scheme.onSurface,
-                  height: 1.5,
+              child: SelectionArea(
+                child: Text(
+                  widget.text,
+                  maxLines: _expanded ? null : 5,
+                  overflow: _expanded
+                      ? TextOverflow.visible
+                      : TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: scheme.onSurface,
+                    height: 1.5,
+                  ),
                 ),
               ),
             ),

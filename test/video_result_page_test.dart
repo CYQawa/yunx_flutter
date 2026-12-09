@@ -93,7 +93,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('作品/标题'), findsWidgets);
-    expect(find.text('测试作者  @12345'), findsWidgets);
+    expect(find.text('测试作者  @12345'), findsOneWidget);
+    expect(find.text('测试作者'), findsOneWidget);
+    expect(find.text('@12345'), findsOneWidget);
+    expect(find.byType(SelectionArea), findsOneWidget);
     expect(find.text('视频'), findsWidgets);
     expect(find.text('图片'), findsWidgets);
     expect(find.text('下载全部 2 项'), findsOneWidget);
@@ -108,6 +111,70 @@ void main() {
     expect(downloaded.single.length, 2);
     expect(downloaded.single.first.fileName, '作品_标题/视频.mp4');
     expect(downloaded.single.last.fileName, '作品_标题/图片.jpg');
+    await database.close();
+  });
+
+  testWidgets('作者信息可点击复制，右上角可添加收藏', (tester) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final database = AppDatabase.memory();
+    final accounts = AccountRepository(database);
+    final bookmarks = BookmarkRepository(database);
+    final parser = _FakeParser();
+    final repository = VideoParseRepository(
+      accounts: accounts,
+      parsers: VideoParsers(parsers: [parser]),
+    );
+    final link = VideoLinkParser.parse(
+      'https://www.bilibili.com/video/BV1xx411c7mD',
+    )!;
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(brightness: Brightness.light),
+        home: VideoResultPage(
+          link: link,
+          repository: repository,
+          bookmarks: bookmarks,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('测试作者  @12345'));
+    await tester.pumpAndSettle();
+    expect(copied, contains('测试作者'));
+    expect(find.text('作者信息已复制'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('添加收藏'));
+    await tester.pumpAndSettle();
+    expect(find.text('收藏视频'), findsOneWidget);
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    final saved = await bookmarks.all();
+    expect(saved, hasLength(1));
+    expect(saved.single.title, '作品/标题');
+    expect(saved.single.link, link.url);
+    expect(saved.single.platform, '哔哩哔哩');
+    expect(saved.single.category, '视频');
     await database.close();
   });
 
