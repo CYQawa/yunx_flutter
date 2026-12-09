@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/navigation/app_top_bar.dart';
 import '../../app/navigation/main_tab.dart';
 import '../../app/theme/app_shapes.dart';
+import '../../core/platform.dart';
 import '../../data/auth/account_repository.dart';
 import '../../data/cloud/drive_provider.dart';
 import '../../data/cloud/drive_providers.dart';
@@ -227,7 +228,7 @@ class _DrivePageState extends State<DrivePage> {
       LoginKind.lanzou => const LanzouLoginPage(),
       LoginKind.xunlei => XunleiApiLoginPage(repository: _repo),
       LoginKind.web =>
-        spec.copy.manualOnly
+        spec.copy.manualOnly || !AppPlatform.supportsWebView
             ? ManualCookiePage(spec: spec)
             : WebLoginPage(spec: spec),
     };

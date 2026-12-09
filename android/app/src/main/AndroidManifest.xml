@@ -16,8 +16,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop"
-            android:taskAffinity=""
+            android:launchMode="singleTask"
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
@@ -35,6 +34,307 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+
+        <!-- 微信 / 浏览器 / 网盘 App 的长按链接「打开方式」。
+             清单里的 intent-filter 不能运行时修改，因此每种链接挂一个 activity-alias，
+             由 MainActivity 按 SharedPreferences 里的开关启停；关闭某项不会影响其它入口。
+             不启用 autoVerify：这些域名不属于云析，无法托管 assetlinks.json。 -->
+        <activity-alias
+            android:name="com.yunx.app.link.QuarkLink"
+            android:exported="true"
+            android:label="云析"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="pan.quark.cn" android:pathPrefix="/s/"/>
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.yunx.app.link.UcLink"
+            android:exported="true"
+            android:label="云析"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="drive.uc.cn" android:pathPrefix="/s/"/>
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.yunx.app.link.XunleiLink"
+            android:exported="true"
+            android:label="云析"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="pan.xunlei.com" android:pathPrefix="/s/"/>
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.yunx.app.link.BaiduLink"
+            android:exported="true"
+            android:label="云析"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="pan.baidu.com" android:pathPrefix="/s/"/>
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.yunx.app.link.C139Link"
+            android:exported="true"
+            android:label="云析"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="yun.139.com" android:pathPrefix="/shareweb/"/>
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 123 云盘的路径规则不同，不能合并到同一个 filter（同 filter 内的
+             scheme/host/path 会按集合求交，路径会串到别的 host 上）。 -->
+        <activity-alias
+            android:name="com.yunx.app.link.Pan123Link"
+            android:exported="true"
+            android:label="云析"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="www.123pan.com" android:pathPrefix="/s/"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="www.123865.com" android:pathPrefix="/s/"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="www.123pan.cn" android:pathPrefix="/s/"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="share.123pan.cn" android:pathPrefix="/123pan/"/>
+                <data android:scheme="https" android:host="*.share.123pan.cn" android:pathPrefix="/123pan/"/>
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.yunx.app.link.Pan115Link"
+            android:exported="true"
+            android:label="云析"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="115.com" android:pathPrefix="/s/"/>
+                <data android:scheme="https" android:host="115cdn.com" android:pathPrefix="/s/"/>
+                <data android:scheme="https" android:host="115rc.com" android:pathPrefix="/s/"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="115.com" android:pathPrefix="/sw"/>
+                <data android:scheme="https" android:host="115cdn.com" android:pathPrefix="/sw"/>
+                <data android:scheme="https" android:host="115rc.com" android:pathPrefix="/sw"/>
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.yunx.app.link.GuangyaLink"
+            android:exported="true"
+            android:label="云析"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="www.guangyapan.com" android:pathPrefix="/s/"/>
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.yunx.app.link.LanzouLink"
+            android:exported="true"
+            android:label="云析"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="lanzou.com"/>
+                <data android:scheme="https" android:host="*.lanzou.com"/>
+                <data android:scheme="https" android:host="lanzoua.com"/>
+                <data android:scheme="https" android:host="*.lanzoua.com"/>
+                <data android:scheme="https" android:host="lanzoub.com"/>
+                <data android:scheme="https" android:host="*.lanzoub.com"/>
+                <data android:scheme="https" android:host="lanzouc.com"/>
+                <data android:scheme="https" android:host="*.lanzouc.com"/>
+                <data android:scheme="https" android:host="lanzoud.com"/>
+                <data android:scheme="https" android:host="*.lanzoud.com"/>
+                <data android:scheme="https" android:host="lanzoue.com"/>
+                <data android:scheme="https" android:host="*.lanzoue.com"/>
+                <data android:scheme="https" android:host="lanzouf.com"/>
+                <data android:scheme="https" android:host="*.lanzouf.com"/>
+                <data android:scheme="https" android:host="lanzoug.com"/>
+                <data android:scheme="https" android:host="*.lanzoug.com"/>
+                <data android:scheme="https" android:host="lanzouh.com"/>
+                <data android:scheme="https" android:host="*.lanzouh.com"/>
+                <data android:scheme="https" android:host="lanzoui.com"/>
+                <data android:scheme="https" android:host="*.lanzoui.com"/>
+                <data android:scheme="https" android:host="lanzouj.com"/>
+                <data android:scheme="https" android:host="*.lanzouj.com"/>
+                <data android:scheme="https" android:host="lanzouk.com"/>
+                <data android:scheme="https" android:host="*.lanzouk.com"/>
+                <data android:scheme="https" android:host="lanzoul.com"/>
+                <data android:scheme="https" android:host="*.lanzoul.com"/>
+                <data android:scheme="https" android:host="lanzoum.com"/>
+                <data android:scheme="https" android:host="*.lanzoum.com"/>
+                <data android:scheme="https" android:host="lanzoun.com"/>
+                <data android:scheme="https" android:host="*.lanzoun.com"/>
+                <data android:scheme="https" android:host="lanzouo.com"/>
+                <data android:scheme="https" android:host="*.lanzouo.com"/>
+                <data android:scheme="https" android:host="lanzoup.com"/>
+                <data android:scheme="https" android:host="*.lanzoup.com"/>
+                <data android:scheme="https" android:host="lanzouq.com"/>
+                <data android:scheme="https" android:host="*.lanzouq.com"/>
+                <data android:scheme="https" android:host="lanzour.com"/>
+                <data android:scheme="https" android:host="*.lanzour.com"/>
+                <data android:scheme="https" android:host="lanzous.com"/>
+                <data android:scheme="https" android:host="*.lanzous.com"/>
+                <data android:scheme="https" android:host="lanzout.com"/>
+                <data android:scheme="https" android:host="*.lanzout.com"/>
+                <data android:scheme="https" android:host="lanzouu.com"/>
+                <data android:scheme="https" android:host="*.lanzouu.com"/>
+                <data android:scheme="https" android:host="lanzouv.com"/>
+                <data android:scheme="https" android:host="*.lanzouv.com"/>
+                <data android:scheme="https" android:host="lanzouw.com"/>
+                <data android:scheme="https" android:host="*.lanzouw.com"/>
+                <data android:scheme="https" android:host="lanzoux.com"/>
+                <data android:scheme="https" android:host="*.lanzoux.com"/>
+                <data android:scheme="https" android:host="lanzouy.com"/>
+                <data android:scheme="https" android:host="*.lanzouy.com"/>
+                <data android:scheme="https" android:host="lanzouz.com"/>
+                <data android:scheme="https" android:host="*.lanzouz.com"/>
+                <data android:scheme="https" android:host="lanzn.com"/>
+                <data android:scheme="https" android:host="*.lanzn.com"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="ilanzou.com" android:pathPrefix="/s/"/>
+                <data android:scheme="https" android:host="ilanzou.net" android:pathPrefix="/s/"/>
+                <data android:scheme="https" android:host="ilanzou.org" android:pathPrefix="/s/"/>
+                <data android:scheme="https" android:host="ilanzou.cn" android:pathPrefix="/s/"/>
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 视频平台：短链和长链都要能被系统识别，路径不限制，交给 VideoLinkParser 判断。 -->
+        <activity-alias
+            android:name="com.yunx.app.link.VideoLink"
+            android:exported="true"
+            android:label="云析"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="v.douyin.com"/>
+                <data android:scheme="https" android:host="jx.douyin.com"/>
+                <data android:scheme="https" android:host="douyin.com"/>
+                <data android:scheme="https" android:host="www.douyin.com"/>
+                <data android:scheme="https" android:host="m.douyin.com"/>
+                <data android:scheme="https" android:host="iesdouyin.com"/>
+                <data android:scheme="https" android:host="jingxuan.douyin.com"/>
+                <data android:scheme="https" android:host="v.kuaishou.com"/>
+                <data android:scheme="https" android:host="kuaishou.com"/>
+                <data android:scheme="https" android:host="www.kuaishou.com"/>
+                <data android:scheme="https" android:host="chenzhongtech.com"/>
+                <data android:scheme="https" android:host="*.chenzhongtech.com"/>
+                <data android:scheme="https" android:host="m.chenzhongtech.com"/>
+                <data android:scheme="https" android:host="*.m.chenzhongtech.com"/>
+                <data android:scheme="https" android:host="b23.tv"/>
+                <data android:scheme="https" android:host="bili2233.cn"/>
+                <data android:scheme="https" android:host="bilibili.com"/>
+                <data android:scheme="https" android:host="www.bilibili.com"/>
+                <data android:scheme="https" android:host="m.bilibili.com"/>
+                <data android:scheme="https" android:host="weibo.com"/>
+                <data android:scheme="https" android:host="www.weibo.com"/>
+                <data android:scheme="https" android:host="m.weibo.cn"/>
+                <data android:scheme="https" android:host="video.weibo.com"/>
+                <data android:scheme="https" android:host="xhslink.com"/>
+                <data android:scheme="https" android:host="xhslink.cn"/>
+                <data android:scheme="https" android:host="xiaohongshu.com"/>
+                <data android:scheme="https" android:host="www.xiaohongshu.com"/>
+                <data android:scheme="https" android:host="acfun.cn"/>
+                <data android:scheme="https" android:host="www.acfun.cn"/>
+                <data android:scheme="https" android:host="m.acfun.cn"/>
+                <data android:scheme="https" android:host="pixiv.net"/>
+                <data android:scheme="https" android:host="www.pixiv.net"/>
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 自有协议：yunx://resolve?url=<encode 后的链接>&pwd=xxxx -->
+        <activity-alias
+            android:name="com.yunx.app.link.YunxLink"
+            android:exported="true"
+            android:label="云析"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="yunx"/>
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 在其它应用里「分享 → 云析」：文本、口令、链接都接收。 -->
+        <activity-alias
+            android:name="com.yunx.app.link.ShareLink"
+            android:exported="true"
+            android:label="云析"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 长按选中文字 → 系统文本菜单里的「用云析解析」。 -->
+        <activity-alias
+            android:name="com.yunx.app.link.ProcessTextLink"
+            android:exported="true"
+            android:label="用云析解析"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+        </activity-alias>
         <activity
             android:name=".crash.CrashActivity"
             android:exported="false"

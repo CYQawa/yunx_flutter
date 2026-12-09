@@ -10,6 +10,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/platform.dart';
 import '../../data/auth/account_repository.dart';
 import '../../data/network/xunlei_api.dart';
 import '../../data/system/open_url.dart';
@@ -314,6 +315,7 @@ class _XunleiApiLoginPageState extends State<XunleiApiLoginPage> {
 
   /// 网页登录：拿到网页凭证后先校验再返回
   Future<void> _openWebLogin() async {
+    if (!AppPlatform.supportsWebView) return;
     final result = await Navigator.of(context).push<LoginResult>(
       MaterialPageRoute(builder: (_) => WebLoginPage(spec: xunleiWebSpec)),
     );
@@ -398,24 +400,26 @@ class _XunleiApiLoginPageState extends State<XunleiApiLoginPage> {
               style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
             ),
           ],
-          const SizedBox(height: 8),
-          const Divider(),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 48,
-            child: OutlinedButton.icon(
-              onPressed: _busy ? null : _openWebLogin,
-              icon: const Icon(Icons.language, size: 18),
-              label: const Text('网页登录（扫码 / 验证码）'),
+          if (AppPlatform.supportsWebView) ...[
+            const SizedBox(height: 8),
+            const Divider(),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 48,
+              child: OutlinedButton.icon(
+                onPressed: _busy ? null : _openWebLogin,
+                icon: const Icon(Icons.language, size: 18),
+                label: const Text('网页登录（扫码 / 验证码）'),
+              ),
             ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '在应用内打开迅雷网页版登录，登录态自动保存；收不到短信或密码登录被拦截时用这个最稳',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.labelSmall
-                ?.copyWith(color: scheme.onSurfaceVariant),
-          ),
+            const SizedBox(height: 6),
+            Text(
+              '在应用内打开迅雷网页版登录，登录态自动保存；收不到短信或密码登录被拦截时用这个最稳',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.labelSmall
+                  ?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ],
           if (_mode == _LoginMode.password && !_needSmsStep)
             Center(
               child: TextButton(

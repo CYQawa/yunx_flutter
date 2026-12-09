@@ -61,12 +61,22 @@ void main() {
     expect(shapes.listGroup(0, 1), const BorderRadius.all(outer));
     expect(
       shapes.listGroup(0, 3),
-      const BorderRadius.only(topLeft: outer, topRight: outer, bottomLeft: inner, bottomRight: inner),
+      const BorderRadius.only(
+        topLeft: outer,
+        topRight: outer,
+        bottomLeft: inner,
+        bottomRight: inner,
+      ),
     );
     expect(shapes.listGroup(1, 3), const BorderRadius.all(inner));
     expect(
       shapes.listGroup(2, 3),
-      const BorderRadius.only(topLeft: inner, topRight: inner, bottomLeft: outer, bottomRight: outer),
+      const BorderRadius.only(
+        topLeft: inner,
+        topRight: inner,
+        bottomLeft: outer,
+        bottomRight: outer,
+      ),
     );
   });
 
@@ -74,5 +84,17 @@ void main() {
     final theme = buildTheme(brightness: Brightness.light);
     expect(theme.textTheme.headlineMedium?.fontSize, 28);
     expect(theme.extension<AppShapes>(), AppShapes.standard);
+  });
+
+  test('系统栏透明且图标明暗跟随主题', () {
+    final light = systemBarStyleFor(Brightness.light);
+    expect(light.statusBarColor, Colors.transparent);
+    expect(light.statusBarIconBrightness, Brightness.dark);
+    expect(light.systemNavigationBarColor, Colors.transparent);
+    expect(light.systemNavigationBarContrastEnforced, isFalse);
+
+    final dark = systemBarStyleFor(Brightness.dark);
+    expect(dark.statusBarIconBrightness, Brightness.light);
+    expect(dark.systemNavigationBarIconBrightness, Brightness.light);
   });
 }

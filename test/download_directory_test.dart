@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:yunx/data/db/app_database.dart';
 import 'package:yunx/data/download/download_storage.dart';
 import 'package:yunx/data/download/gopeed_engine.dart';
@@ -131,5 +134,37 @@ void main() {
       await storage.installApk(fileName: '更新.apk'),
       ApkInstallResult.opened,
     );
+  });
+
+  test('Windows 桌面保存会复制到自定义目录并自动避开重名', () async {
+    final temp = await Directory.systemTemp.createTemp('yunx-download-test-');
+    addTearDown(() async {
+      if (await temp.exists()) await temp.delete(recursive: true);
+    });
+    final source = File(p.join(temp.path, 'source.bin'));
+    await source.writeAsBytes([1, 2, 3, 4]);
+    final target = Directory(p.join(temp.path, '我的下载'));
+
+    const storage = DownloadStorage(desktopOverride: true);
+    expect(storage.usesLocalFiles, isTrue);
+
+    final first = await storage.save(
+      path: source.path,
+      fileName: '资料/文件.bin',
+      mimeType: 'application/octet-stream',
+      treeUri: target.path,
+    );
+    expect(File(first.uri).existsSync(), isTrue);
+    expect(p.basename(first.uri), '文件.bin');
+    expect(first.uri, contains(p.join('我的下载', '资料')));
+
+    final second = await storage.save(
+      path: source.path,
+      fileName: '资料/文件.bin',
+      mimeType: 'application/octet-stream',
+      treeUri: target.path,
+    );
+    expect(File(second.uri).existsSync(), isTrue);
+    expect(p.basename(second.uri), isNot(p.basename(first.uri)));
   });
 }

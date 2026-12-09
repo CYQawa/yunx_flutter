@@ -5,7 +5,7 @@
 **网盘分享链接解析与高速下载 —— Flutter 重写**
 
 ![Flutter](https://img.shields.io/badge/Flutter-3.50-02569B?logo=flutter)
-![Platform](https://img.shields.io/badge/platform-Android-3DDC84)
+![Platform](https://img.shields.io/badge/platform-Android%20%7C%20Windows-3DDC84)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
 </div>
@@ -16,7 +16,7 @@
 
 本仓库是 [云析 YunX](https://github.com/CYQawa/YunX) Android 版（Kotlin / Jetpack Compose）的 **Flutter 重写工程**。
 
-> **状态：主要功能已完成迁移。** 解析、账号、云盘、上传、下载、预览、书签、公告、设置等链路均已接入，仍在持续对齐 Android 原版细节。
+> **状态：主要功能已完成迁移。** 解析、账号、云盘、上传、下载、预览、书签、公告、设置等链路均已接入，仍在持续对齐 Android 原版细节。Android 版已可直接安装；Windows 桌面版已适配布局、下载目录与桌面设置。
 
 下载引擎使用 [Gopeed](https://github.com/GopeedLab/gopeed) 内核。
 
@@ -30,6 +30,8 @@
 - **下载**：Gopeed 内核，多线程分片与断点续传；并发数与线程数设置、自定义下载目录、前台通知、锁屏继续；完成后可打开、删除或直接安装 APK。
 - **预览**：图片与文本在线查看，视频、音频交给系统播放器。
 - **解析历史**：成功解析的视频与网盘分享自动保存在本机，支持关键词搜索、分类筛选、复制链接/提取码、再次解析、删除与清空；最多保留 200 条。
+- **链接唤起**：Android 上可从浏览器「打开方式」、系统分享或长按选中文字直接进入解析；设置页可按平台启停。
+- **桌面端**：Windows 使用双栏欢迎页、固定侧边导航和桌面设置；下载保存位置可选择文件夹，支持完成后在资源管理器中定位文件。
 - **其他**：书签、公告、运行日志、深色模式与主题色、应用图标变体、首次启动引导。
 
 ## 平台
@@ -37,7 +39,7 @@
 | 平台 | 状态 |
 |---|---|
 | Android | 主要功能已迁移，持续对齐原版 |
-| Windows | 保留脚手架，暂未启用 |
+| Windows | 已适配桌面布局、文件保存目录与桌面设置；网页登录暂以 Cookie / 账号密码替代 |
 
 ## 构建
 
@@ -46,9 +48,10 @@
 ```bash
 flutter pub get
 flutter build apk --release
+flutter build windows --release
 ```
 
-产物为 `build/app/outputs/flutter-apk/app-release.apk`，**未签名**，安装前需要自行签名：
+APK 产物为 `build/app/outputs/flutter-apk/app-release.apk`，**未签名**，安装前需要自行签名：
 
 ```bash
 apksigner sign --ks your-release.jks \
@@ -64,6 +67,8 @@ flutter run
 flutter analyze
 flutter test
 ```
+
+Windows 桌面版使用与 Android 相同的 Dart 业务层；没有内置 WebView，因此需要网页登录的平台会回退到 Cookie / 账号密码入口。Android 专属的通知、电池优化、应用图标变体和认证备份设置不会出现在 Windows 设置页。
 
 ## 包名与版本
 
@@ -93,7 +98,7 @@ lib/
 ├── features/                页面与 controller（解析、账号、下载、设置、登录、预览等）
 └── ui/                      跨页面复用组件
 android/                     Kotlin 原生桥、前台下载服务
-windows/                     Windows 工程（暂未启用）
+windows/                     Windows 桌面工程（Gopeed 运行库与桌面窗口）
 tool/                        图标生成脚本
 assets/                      平台图标与应用图标
 test/                        单元与 Widget 测试

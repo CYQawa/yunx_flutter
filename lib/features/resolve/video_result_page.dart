@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../app/theme/app_motion.dart';
+import '../../core/platform.dart';
 import '../../data/auth/account_repository.dart';
 import '../../data/auth/bookmark_repository.dart';
 import '../../data/download/download_models.dart';
@@ -156,7 +157,7 @@ class _VideoResultPageState extends State<VideoResultPage> {
       showYunxSnackBar(context, '${_platform.displayName} 暂不支持登录');
       return;
     }
-    final page = spec.copy.manualOnly
+    final page = spec.copy.manualOnly || !AppPlatform.supportsWebView
         ? ManualCookiePage(spec: spec)
         : WebLoginPage(spec: spec);
     final result = await Navigator.of(context)

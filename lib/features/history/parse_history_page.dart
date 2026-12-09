@@ -43,6 +43,7 @@ class ParseHistoryPage extends StatefulWidget {
 class _ParseHistoryPageState extends State<ParseHistoryPage> {
   late Future<List<ParseHistoryEntry>> _future = widget.repository.all();
   final _searchController = TextEditingController();
+  final _searchFocus = FocusNode();
   ParseHistoryKind? _filter;
   bool _searchOpen = false;
   String _query = '';
@@ -50,6 +51,7 @@ class _ParseHistoryPageState extends State<ParseHistoryPage> {
   @override
   void dispose() {
     _searchController.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -68,6 +70,13 @@ class _ParseHistoryPageState extends State<ParseHistoryPage> {
         _searchController.clear();
       }
     });
+    if (_searchOpen) {
+      // 等展开动画开始后把焦点交给输入框；这里不用 autofocus，避免页面第一次
+      // build 时输入栏还处于收起状态就弹出键盘。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _searchOpen) _searchFocus.requestFocus();
+      });
+    }
   }
 
   void _clearSearch() {
@@ -121,6 +130,7 @@ class _ParseHistoryPageState extends State<ParseHistoryPage> {
       ),
     );
     if (confirmed != true || !mounted) return;
+    _searchFocus.unfocus();
     await widget.repository.clear();
     if (!mounted) return;
     setState(() {
@@ -263,13 +273,16 @@ class _ParseHistoryPageState extends State<ParseHistoryPage> {
             ),
             body: Column(
               children: [
-                if (_searchOpen && entries.isNotEmpty)
-                  _HistorySearchField(
+                _SearchReveal(
+                  visible: _searchOpen && entries.isNotEmpty,
+                  child: _HistorySearchField(
                     controller: _searchController,
+                    focusNode: _searchFocus,
                     query: _query,
                     onChanged: (value) => setState(() => _query = value),
                     onClear: _clearSearch,
                   ),
+                ),
                 Expanded(child: _buildBody(context, snapshot, entries)),
               ],
             ),
@@ -350,15 +363,89 @@ class _ParseHistoryPageState extends State<ParseHistoryPage> {
   }
 }
 
+class _SearchReveal extends StatefulWidget {
+  const _SearchReveal({required this.visible, required this.child});
+
+  final bool visible;
+  final Widget child;
+
+  @override
+  State<_SearchReveal> createState() => _SearchRevealState();
+}
+
+class _SearchRevealState extends State<_SearchReveal>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 240),
+    reverseDuration: const Duration(milliseconds: 190),
+    value: widget.visible ? 1 : 0,
+  );
+  late bool _keepChild = widget.visible;
+
+  @override
+  void didUpdateWidget(covariant _SearchReveal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.visible == oldWidget.visible) return;
+    if (widget.visible) {
+      _keepChild = true;
+      _controller.forward();
+    } else {
+      _controller.reverse().whenComplete(() {
+        if (mounted && !widget.visible) setState(() => _keepChild = false);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_keepChild) return const SizedBox(width: double.infinity, height: 0);
+    return ClipRect(
+      child: ExcludeFocus(
+        excluding: !widget.visible,
+        child: IgnorePointer(
+          ignoring: !widget.visible,
+          child: AnimatedBuilder(
+            animation: _controller,
+            builder: (context, child) {
+              final value = Curves.easeOutCubic.transform(_controller.value);
+              return Align(
+                alignment: Alignment.topCenter,
+                heightFactor: value,
+                child: Opacity(
+                  opacity: value,
+                  child: Transform.translate(
+                    offset: Offset(0, (1 - value) * -8),
+                    child: child,
+                  ),
+                ),
+              );
+            },
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _HistorySearchField extends StatelessWidget {
   const _HistorySearchField({
     required this.controller,
+    required this.focusNode,
     required this.query,
     required this.onChanged,
     required this.onClear,
   });
 
   final TextEditingController controller;
+  final FocusNode focusNode;
   final String query;
   final ValueChanged<String> onChanged;
   final VoidCallback onClear;
@@ -376,7 +463,7 @@ class _HistorySearchField extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       child: TextField(
         controller: controller,
-        autofocus: true,
+        focusNode: focusNode,
         textInputAction: TextInputAction.search,
         onChanged: onChanged,
         decoration: InputDecoration(

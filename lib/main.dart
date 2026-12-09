@@ -7,11 +7,14 @@
  */
 
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app/app.dart';
+import 'app/theme/app_theme.dart';
 import 'data/auth/account_repository.dart';
 import 'data/auth/legacy_migrator.dart';
 import 'data/auth/xunlei_token_service.dart';
@@ -19,11 +22,19 @@ import 'data/db/app_database.dart';
 import 'data/log/app_log.dart';
 import 'data/network/network_tls.dart';
 import 'data/network/pan123_device_id.dart';
+import 'data/system/deep_links.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isAndroid) {
+    // 内容画到状态栏 / 导航栏下面：显式开启 edge-to-edge，配合顶层
+    // AnnotatedRegion 的透明系统栏样式，避免部分设备显示黑色状态栏。
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    SystemChrome.setSystemUIOverlayStyle(systemBarStyleFor(Brightness.light));
+  }
   installNetworkTlsOverrides();
   await AppLog.instance.init();
+  unawaited(DeepLinkService.instance.start());
 
   FlutterError.onError = (details) {
     AppLog.instance.error(

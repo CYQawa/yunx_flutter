@@ -156,7 +156,47 @@ void main() {
     expect(find.text('网盘分享'), findsOneWidget);
 
     await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+  });
+
+  testWidgets('搜索栏展开和收起有尺寸与淡入过渡', (tester) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    final repository = ParseHistoryRepository(db);
+    await repository.recordShare(
+      platform: SharePlatform.quark,
+      shareId: 'share-1',
+      title: '网盘分享',
+      link: 'https://pan.quark.cn/s/abc',
+      pwd: 'a1B2',
+      fileCount: 4,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(brightness: Brightness.light),
+        home: ParseHistoryPage(repository: repository),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('搜索解析历史'));
     await tester.pump();
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.byType(ClipRect), findsWidgets);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('关闭搜索'));
+    await tester.pump();
+    expect(find.byType(TextField), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 110));
+    expect(find.byType(TextField), findsOneWidget);
+
+    await tester.pumpAndSettle();
     expect(find.byType(TextField), findsNothing);
   });
 

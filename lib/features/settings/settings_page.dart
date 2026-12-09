@@ -16,6 +16,7 @@ import '../../app/navigation/app_top_bar.dart';
 import '../../app/navigation/main_tab.dart';
 import '../../app/theme/app_shapes.dart';
 import '../../core/constants.dart';
+import '../../core/platform.dart';
 import '../../data/auth/account_repository.dart';
 import '../../data/backup/auth_backup_service.dart';
 import '../../data/download/download_storage.dart';
@@ -32,6 +33,7 @@ import 'about_page.dart';
 import 'auth_backup_dialogs.dart';
 import 'download_settings_page.dart';
 import 'download_threads_page.dart';
+import 'link_open_page.dart';
 import 'log_page.dart';
 import 'theme_page.dart';
 
@@ -60,6 +62,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final settings = AppSettingsScope.maybeOf(context);
     final thumbnails = settings?.cloudThumbnails ?? true;
+    final desktop = AppPlatform.isDesktop;
     final groups = <_Group>[
       _Group('下载', [
         _Item(
@@ -73,15 +76,17 @@ class _SettingsPageState extends State<SettingsPage> {
           icon: Icons.folder_outlined,
           title: '下载目录',
           subtitle: settings?.hasCustomDownloadDirectory ?? false
-              ? '下载完成后保存到自定义文件夹'
-              : '文件保存到系统 Download 目录',
-          value: settings?.downloadDirectoryName ?? 'Download',
+              ? (desktop ? '文件保存到自定义文件夹' : '下载完成后保存到自定义文件夹')
+              : (desktop ? '文件保存到系统「下载」文件夹' : '文件保存到系统 Download 目录'),
+          value: (settings?.hasCustomDownloadDirectory ?? false)
+              ? settings?.downloadDirectoryName ?? 'Download'
+              : (desktop ? '系统下载文件夹' : 'Download'),
           onTap: _pickDownloadDirectory,
         ),
         _Item(
           icon: Icons.tune,
           title: '其他下载设置',
-          subtitle: '并发任务、通知与后台下载',
+          subtitle: desktop ? '并发任务与下载引擎诊断' : '并发任务、通知与后台下载',
           openPage: (context, close) => DownloadSettingsPage(onClose: close),
         ),
       ]),
@@ -89,7 +94,7 @@ class _SettingsPageState extends State<SettingsPage> {
         _Item(
           icon: Icons.palette_outlined,
           title: '主题与外观',
-          subtitle: '主题色、动态色彩与深色模式',
+          subtitle: desktop ? '主题色与深色模式' : '主题色、动态色彩与深色模式',
           openPage: (context, close) => ThemePage(onClose: close),
         ),
         _Item(icon: Icons.translate, title: '语言', subtitle: '界面语言：简体中文'),
@@ -117,8 +122,10 @@ class _SettingsPageState extends State<SettingsPage> {
               ? null
               : (v) => unawaited(settings.setClipboardSuggestEnabled(v)),
         ),
-        _Item(icon: Icons.system_update_alt, title: '检查更新'),
-        _Item(icon: Icons.wifi_outlined, title: '网络与更新'),
+        if (!desktop) ...[
+          _Item(icon: Icons.system_update_alt, title: '检查更新'),
+          _Item(icon: Icons.wifi_outlined, title: '网络与更新'),
+        ],
         _Item(
           icon: Icons.visibility_off_outlined,
           title: '隐藏未登录网盘',
@@ -137,21 +144,56 @@ class _SettingsPageState extends State<SettingsPage> {
           openPage: (context, close) => LogPage(onClose: close),
         ),
       ]),
-      _Group('认证备份', [
-        _Item(
-          icon: Icons.upload_file_outlined,
-          title: '导出认证信息',
-          subtitle: '使用至少 8 位口令加密网盘与视频平台的 Cookie/JWT 后导出',
-          onTap: _exportAuth,
-        ),
-        _Item(
-          icon: Icons.download_outlined,
-          title: '导入认证信息',
-          subtitle: '选择加密或明文的认证备份文件，恢复网盘与视频平台登录',
-          onTap: _importAuth,
-        ),
-      ]),
-      _Group('链接唤起', [_Item(icon: Icons.link_outlined, title: '链接打开')]),
+      if (desktop)
+        _Group('Windows', [
+          _Item(
+            icon: Icons.folder_open_outlined,
+            title: '打开下载文件夹',
+            subtitle: '在资源管理器中打开当前保存位置',
+            onTap: () => unawaited(_openDownloadFolder(settings)),
+          ),
+          _Item(
+            icon: Icons.description_outlined,
+            title: '打开日志文件夹',
+            subtitle: '查看本地运行日志与崩溃记录',
+            onTap: () => unawaited(_openLogFolder()),
+          ),
+          _Item(
+            icon: Icons.notifications_active_outlined,
+            title: '完成后打开文件夹',
+            subtitle: (settings?.openFolderAfterDownload ?? false)
+                ? '下载完成后在资源管理器中定位文件'
+                : '已关闭，下载完成后停在下载页',
+            switchValue: settings?.openFolderAfterDownload ?? false,
+            onSwitch: settings == null
+                ? null
+                : (v) => unawaited(settings.setOpenFolderAfterDownload(v)),
+          ),
+        ]),
+      if (!desktop)
+        _Group('认证备份', [
+          _Item(
+            icon: Icons.upload_file_outlined,
+            title: '导出认证信息',
+            subtitle: '使用至少 8 位口令加密网盘与视频平台的 Cookie/JWT 后导出',
+            onTap: _exportAuth,
+          ),
+          _Item(
+            icon: Icons.download_outlined,
+            title: '导入认证信息',
+            subtitle: '选择加密或明文的认证备份文件，恢复网盘与视频平台登录',
+            onTap: _importAuth,
+          ),
+        ]),
+      if (!desktop)
+        _Group('链接唤起', [
+          _Item(
+            icon: Icons.link_outlined,
+            title: '链接打开',
+            subtitle: '管理哪些链接可以由云析直接打开和解析',
+            openPage: (context, close) => LinkOpenPage(onClose: close),
+          ),
+        ]),
       _Group('关于', [
         _Item(
           icon: Icons.info_outline,
@@ -298,47 +340,74 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _pickDownloadDirectory() async {
     final settings = AppSettingsScope.maybeOf(context);
     if (settings == null) return;
-    final action = await showModalBottomSheet<_DirectoryAction>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      builder: (context) {
-        final theme = Theme.of(context);
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text('下载目录', style: theme.textTheme.titleMedium),
-              ),
+    final desktop = AppPlatform.isDesktop;
+
+    Widget options(BuildContext popupContext) {
+      final theme = Theme.of(popupContext);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.download_outlined),
+            title: Text(desktop ? '系统下载文件夹' : '系统下载目录'),
+            subtitle: Text(desktop ? '保存到系统「下载」文件夹' : '保存到系统 Download 文件夹'),
+            trailing: !settings.hasCustomDownloadDirectory
+                ? Icon(Icons.check, color: theme.colorScheme.primary)
+                : null,
+            onTap: () =>
+                Navigator.of(popupContext).pop(_DirectoryAction.system),
+          ),
+          ListTile(
+            leading: const Icon(Icons.create_new_folder_outlined),
+            title: const Text('选择文件夹'),
+            subtitle: Text(
+              settings.hasCustomDownloadDirectory
+                  ? '当前：${settings.downloadDirectoryName}'
+                  : '使用系统文件选择器指定保存位置',
             ),
-            ListTile(
-              leading: const Icon(Icons.download_outlined),
-              title: const Text('系统下载目录'),
-              subtitle: const Text('保存到系统 Download 文件夹'),
-              trailing: !settings.hasCustomDownloadDirectory
-                  ? Icon(Icons.check, color: theme.colorScheme.primary)
-                  : null,
-              onTap: () => Navigator.of(context).pop(_DirectoryAction.system),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(popupContext).pop(_DirectoryAction.pick),
+          ),
+        ],
+      );
+    }
+
+    final action = desktop
+        ? await showDialog<_DirectoryAction>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: const Text('下载目录'),
+              content: SizedBox(width: 420, child: options(dialogContext)),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('取消'),
+                ),
+              ],
             ),
-            ListTile(
-              leading: const Icon(Icons.create_new_folder_outlined),
-              title: const Text('选择文件夹'),
-              subtitle: Text(
-                settings.hasCustomDownloadDirectory
-                    ? '当前：${settings.downloadDirectoryName}'
-                    : '使用系统文件选择器指定保存位置',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).pop(_DirectoryAction.pick),
+          )
+        : await showModalBottomSheet<_DirectoryAction>(
+            context: context,
+            showDragHandle: true,
+            useSafeArea: true,
+            builder: (sheetContext) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '下载目录',
+                      style: Theme.of(sheetContext).textTheme.titleMedium,
+                    ),
+                  ),
+                ),
+                options(sheetContext),
+                const SizedBox(height: 12),
+              ],
             ),
-            const SizedBox(height: 12),
-          ],
-        );
-      },
-    );
+          );
     if (action == null) return;
     if (action == _DirectoryAction.system) {
       await settings.clearDownloadDirectory();
@@ -358,6 +427,29 @@ class _SettingsPageState extends State<SettingsPage> {
       if (mounted) {
         showYunxSnackBar(context, '选择下载目录失败：$error');
       }
+    }
+  }
+
+  Future<void> _openDownloadFolder(AppSettings? settings) async {
+    try {
+      await const DownloadStorage().openDownloadFolder(
+        settings?.downloadDirectoryUri ?? '',
+      );
+    } catch (error) {
+      if (mounted) showYunxSnackBar(context, '无法打开下载文件夹：$error');
+    }
+  }
+
+  Future<void> _openLogFolder() async {
+    final directory = AppLog.instance.directory;
+    if (directory == null) {
+      if (mounted) showYunxSnackBar(context, '日志目录暂不可用');
+      return;
+    }
+    try {
+      await const DownloadStorage().reveal(directory.path);
+    } catch (error) {
+      if (mounted) showYunxSnackBar(context, '无法打开日志文件夹：$error');
     }
   }
 

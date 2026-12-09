@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/app_shapes.dart';
+import '../../core/platform.dart';
 import '../../data/download/gopeed_engine.dart';
 import '../../data/settings/app_settings.dart';
 import '../../data/system/permissions_client.dart';
@@ -34,7 +35,7 @@ class _DownloadSettingsPageState extends State<DownloadSettingsPage> {
   @override
   void initState() {
     super.initState();
-    unawaited(_loadPermissions());
+    if (!AppPlatform.isDesktop) unawaited(_loadPermissions());
   }
 
   Future<void> _loadPermissions() async {
@@ -77,43 +78,45 @@ class _DownloadSettingsPageState extends State<DownloadSettingsPage> {
               ],
             ),
             const SizedBox(height: 20),
-            const _SectionLabel('通知与后台'),
-            _SettingsCard(
-              children: [
-                _SwitchRow(
-                  icon: Icons.notifications_outlined,
-                  title: '通知栏下载进度',
-                  subtitle: settings.notificationShowSpeed
-                      ? '完整通知：进度条 + 下载速度'
-                      : '简洁通知：只显示进度，隐藏速度',
-                  value: settings.notificationShowSpeed,
-                  onChanged: (value) async {
-                    await settings.setNotificationShowSpeed(value);
-                    await _applyToController();
-                  },
-                ),
-                _SwitchRow(
-                  icon: Icons.battery_saver_outlined,
-                  title: '锁屏后保持下载',
-                  subtitle: settings.keepDownloadWhenLocked
-                      ? '使用前台服务保持下载，锁屏后不冻结'
-                      : '已关闭，锁屏后系统可能暂停下载',
-                  value: settings.keepDownloadWhenLocked,
-                  onChanged: (value) async {
-                    await settings.setKeepDownloadWhenLocked(value);
-                    if (value && mounted) {
-                      final snapshot =
-                          _permissionSnapshot ?? await _permissions.status();
-                      if (!snapshot.batteryIgnored) {
-                        await _permissions.requestBatteryOptimization();
+            if (!AppPlatform.isDesktop) ...[
+              const _SectionLabel('通知与后台'),
+              _SettingsCard(
+                children: [
+                  _SwitchRow(
+                    icon: Icons.notifications_outlined,
+                    title: '通知栏下载进度',
+                    subtitle: settings.notificationShowSpeed
+                        ? '完整通知：进度条 + 下载速度'
+                        : '简洁通知：只显示进度，隐藏速度',
+                    value: settings.notificationShowSpeed,
+                    onChanged: (value) async {
+                      await settings.setNotificationShowSpeed(value);
+                      await _applyToController();
+                    },
+                  ),
+                  _SwitchRow(
+                    icon: Icons.battery_saver_outlined,
+                    title: '锁屏后保持下载',
+                    subtitle: settings.keepDownloadWhenLocked
+                        ? '使用前台服务保持下载，锁屏后不冻结'
+                        : '已关闭，锁屏后系统可能暂停下载',
+                    value: settings.keepDownloadWhenLocked,
+                    onChanged: (value) async {
+                      await settings.setKeepDownloadWhenLocked(value);
+                      if (value && mounted) {
+                        final snapshot =
+                            _permissionSnapshot ?? await _permissions.status();
+                        if (!snapshot.batteryIgnored) {
+                          await _permissions.requestBatteryOptimization();
+                        }
                       }
-                    }
-                    await _applyToController();
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
+                      await _applyToController();
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+            ],
             const _SectionLabel('引擎与诊断'),
             _SettingsCard(
               children: [

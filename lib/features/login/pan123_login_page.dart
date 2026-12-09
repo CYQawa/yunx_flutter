@@ -8,6 +8,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/platform.dart';
 import '../../data/network/credential_text.dart';
 import '../../data/network/pan123_api.dart';
 import 'login_copy.dart';
@@ -32,7 +33,9 @@ class _Pan123LoginPageState extends State<Pan123LoginPage> {
   final _passwordController = TextEditingController();
   final Pan123Api _api = Pan123Api();
 
-  _Pan123Mode _mode = _Pan123Mode.web;
+  _Pan123Mode _mode = AppPlatform.supportsWebView
+      ? _Pan123Mode.web
+      : _Pan123Mode.password;
   bool _busy = false;
   bool _obscure = true;
   String? _error;
@@ -60,6 +63,7 @@ class _Pan123LoginPageState extends State<Pan123LoginPage> {
   }
 
   Future<void> _openWeb() async {
+    if (!AppPlatform.supportsWebView) return;
     final result = await Navigator.of(context).push<LoginResult>(
       MaterialPageRoute(builder: (_) => WebLoginPage(spec: widget.spec)),
     );
@@ -136,25 +140,26 @@ class _Pan123LoginPageState extends State<Pan123LoginPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
         children: [
-          SegmentedButton<_Pan123Mode>(
-            segments: const [
-              ButtonSegment(
-                value: _Pan123Mode.web,
-                icon: Icon(Icons.language),
-                label: Text('网页登录'),
-              ),
-              ButtonSegment(
-                value: _Pan123Mode.password,
-                icon: Icon(Icons.password_outlined),
-                label: Text('账号密码'),
-              ),
-            ],
-            selected: {_mode},
-            onSelectionChanged: (values) => setState(() {
-              _mode = values.first;
-              _error = null;
-            }),
-          ),
+          if (AppPlatform.supportsWebView)
+            SegmentedButton<_Pan123Mode>(
+              segments: const [
+                ButtonSegment(
+                  value: _Pan123Mode.web,
+                  icon: Icon(Icons.language),
+                  label: Text('网页登录'),
+                ),
+                ButtonSegment(
+                  value: _Pan123Mode.password,
+                  icon: Icon(Icons.password_outlined),
+                  label: Text('账号密码'),
+                ),
+              ],
+              selected: {_mode},
+              onSelectionChanged: (values) => setState(() {
+                _mode = values.first;
+                _error = null;
+              }),
+            ),
           const SizedBox(height: 24),
           if (isWeb) ...[
             Icon(
@@ -196,7 +201,9 @@ class _Pan123LoginPageState extends State<Pan123LoginPage> {
             ),
             const SizedBox(height: 8),
             Text(
-              '部分账号会要求安全验证；遇到时请改用网页登录。',
+              AppPlatform.supportsWebView
+                  ? '部分账号会要求安全验证；遇到时请改用网页登录。'
+                  : '部分账号会要求安全验证；桌面版遇到时请稍后重试。',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: scheme.onSurfaceVariant,
               ),

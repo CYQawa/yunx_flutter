@@ -4,11 +4,15 @@ import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Color
 import android.media.MediaScannerConnection
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import androidx.documentfile.provider.DocumentFile
 import com.yunx.app.crash.CrashActivity
 import com.yunx.app.crash.CrashReport
@@ -29,6 +33,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.net.URLDecoder
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -41,10 +46,211 @@ import javax.crypto.spec.GCMParameterSpec
 class MainActivity : FlutterActivity() {
 
     private val installLogLock = Any()
+    private var deepLinkChannel: MethodChannel? = null
+    private var deepLinkReady = false
+    private var pendingDeepLink: Map<String, String>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureEdgeToEdge()
         installCrashLogger()
+        syncLinkOpenTargets()
+        // 只在首次创建时消费启动 intent：配置变化 / 进程重建会重放同一个 intent。
+        if (savedInstanceState == null) captureDeepLink(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureDeepLink(intent)
+    }
+
+    /** 内容延伸到系统栏下方，避免部分设备在顶部留出黑色状态栏。 */
+    private fun configureEdgeToEdge() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+        val night = (resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !night
+            isAppearanceLightNavigationBars = !night
+        }
+    }
+
+    private fun captureDeepLink(intent: Intent?) {
+        val payload = deepLinkPayload(intent) ?: return
+        val channel = deepLinkChannel
+        if (channel == null || !deepLinkReady) {
+            pendingDeepLink = payload
+        } else {
+            channel.invokeMethod("open", payload)
+        }
+    }
+
+    private fun deepLinkPayload(intent: Intent?): Map<String, String>? {
+        if (intent == null) return null
+        val text: String?
+        val source: String
+        when (intent.action) {
+            Intent.ACTION_VIEW -> {
+                text = viewText(intent.dataString)
+                source = "link"
+            }
+            Intent.ACTION_SEND -> {
+                text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+                source = "share"
+            }
+            Intent.ACTION_PROCESS_TEXT -> {
+                text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)
+                    ?.toString()?.trim()
+                source = "process"
+            }
+            else -> return null
+        }
+        if (text.isNullOrEmpty()) return null
+        return mapOf("text" to text, "source" to source)
+    }
+
+    /** ACTION_VIEW 的 data：`yunx://` 拆出真实链接，http(s) 原样返回。 */
+    private fun viewText(data: String?): String? {
+        val raw = data?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        if (!raw.startsWith("yunx://", ignoreCase = true)) return raw
+        val url = queryParam(raw, "url")?.let(::urlDecode)?.trim().orEmpty()
+        if (url.isEmpty()) return null
+        val pwd = queryParam(raw, "pwd")?.let(::urlDecode)?.trim().orEmpty()
+        if (pwd.isEmpty() || url.contains("pwd=", ignoreCase = true)) return url
+        return url + if (url.contains('?')) "&pwd=$pwd" else "?pwd=$pwd"
+    }
+
+    private fun queryParam(data: String, name: String): String? {
+        val query = data.substringAfter('?', "")
+        if (query.isEmpty()) return null
+        return query.split('&')
+            .firstOrNull { it.substringBefore('=') == name }
+            ?.substringAfter('=', "")
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun urlDecode(value: String): String =
+        runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
+
+    private fun setupDeepLinkChannel(flutterEngine: FlutterEngine) {
+        val channel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            DEEP_LINK_CHANNEL,
+        )
+        deepLinkChannel = channel
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "ready" -> {
+                    result.success(null)
+                    deepLinkReady = true
+                    val pending = pendingDeepLink
+                    pendingDeepLink = null
+                    if (pending != null) channel.invokeMethod("open", pending)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun setupLinkOpenChannel(flutterEngine: FlutterEngine) {
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            LINK_OPEN_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "status" -> result.success(
+                    linkOpenAliases.mapValues { (id, _) ->
+                        linkOpenPrefs.getBoolean(id, true)
+                    },
+                )
+                "setEnabled" -> {
+                    val id = call.argument<String>("id")
+                    val enabled = call.argument<Boolean>("enabled") ?: true
+                    val alias = id?.let(linkOpenAliases::get)
+                    if (id == null || alias == null) {
+                        result.error("bad_args", "unknown link target", null)
+                    } else {
+                        linkOpenPrefs.edit().putBoolean(id, enabled).apply()
+                        applyLinkOpenComponent(alias, enabled)
+                        result.success(true)
+                    }
+                }
+                "openSettings" -> {
+                    openLinkHandlingSettings()
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private val linkOpenPrefs: SharedPreferences by lazy {
+        getSharedPreferences("yunx_link_open", MODE_PRIVATE)
+    }
+
+    /** alias 必须与 AndroidManifest.xml 里的 activity-alias 逐字一致。 */
+    private val linkOpenAliases: Map<String, String> = linkedMapOf(
+        "quark" to "com.yunx.app.link.QuarkLink",
+        "uc" to "com.yunx.app.link.UcLink",
+        "xunlei" to "com.yunx.app.link.XunleiLink",
+        "baidu" to "com.yunx.app.link.BaiduLink",
+        "c139" to "com.yunx.app.link.C139Link",
+        "pan123" to "com.yunx.app.link.Pan123Link",
+        "pan115" to "com.yunx.app.link.Pan115Link",
+        "guangya" to "com.yunx.app.link.GuangyaLink",
+        "lanzou" to "com.yunx.app.link.LanzouLink",
+        "video" to "com.yunx.app.link.VideoLink",
+        "yunx" to "com.yunx.app.link.YunxLink",
+        "share" to "com.yunx.app.link.ShareLink",
+        "processText" to "com.yunx.app.link.ProcessTextLink",
+    )
+
+    private fun syncLinkOpenTargets() {
+        for ((id, alias) in linkOpenAliases) {
+            applyLinkOpenComponent(alias, linkOpenPrefs.getBoolean(id, true))
+        }
+    }
+
+    private fun applyLinkOpenComponent(alias: String, enabled: Boolean) {
+        try {
+            val pm = packageManager
+            val desired = if (enabled) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+            val component = ComponentName(this, alias)
+            if (pm.getComponentEnabledSetting(component) == desired) return
+            pm.setComponentEnabledSetting(
+                component,
+                desired,
+                PackageManager.DONT_KILL_APP,
+            )
+        } catch (e: Exception) {
+            Log.w("YunX-Link", "设置链接唤起组件失败：$alias enabled=$enabled", e)
+        }
+    }
+
+    private fun openLinkHandlingSettings() {
+        val packageUri = Uri.parse("package:$packageName")
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, packageUri)
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            openAppDetails()
+        }
     }
 
     private var pendingPermissionResult: MethodChannel.Result? = null
@@ -53,6 +259,8 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        setupDeepLinkChannel(flutterEngine)
+        setupLinkOpenChannel(flutterEngine)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CRYPTO_CHANNEL)
             .setMethodCallHandler { call, result ->
@@ -1239,6 +1447,8 @@ class MainActivity : FlutterActivity() {
         private const val AUTH_BACKUP_CHANNEL = "yunx/auth_backup"
         private const val DOWNLOAD_STORAGE_CHANNEL = "yunx/download_storage"
         private const val DOWNLOAD_SERVICE_CHANNEL = "yunx/download_service"
+        private const val DEEP_LINK_CHANNEL = "yunx/deep_links"
+        private const val LINK_OPEN_CHANNEL = "yunx/link_open"
         private const val REQUEST_NOTIFICATIONS = 4101
         private const val REQUEST_STORAGE = 4102
         private const val REQUEST_BACKUP_FILE = 4201

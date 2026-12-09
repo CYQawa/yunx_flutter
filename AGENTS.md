@@ -17,8 +17,9 @@
 ## 项目定位
 
 - 云析 YunX 的 Flutter 重写版，业务行为对齐 Kotlin + Jetpack Compose 原版：<https://github.com/CYQawa/YunX>。
-- 实际目标平台是 Android；`windows/` 只是 Flutter 脚手架，暂未启用，不要为它适配功能。
-- 包名固定 `com.yunx.app`，`minSdk 24`、`targetSdk 34`，与原版一致：只有同包名 + 同证书才能覆盖升级原版。debug 变体带 `.debug` 后缀，可与原版并存，调试时不要改包名。
+- 目标平台是 Android 与 Windows 桌面。Windows 使用独立桌面布局、原生文件选择与 Gopeed DLL，不要删除 `windows/runner/gopeed/` 下的运行库。
+- Android 包名固定 `com.yunx.app`，`minSdk 24`、`targetSdk 34`，与原版一致：只有同包名 + 同证书才能覆盖升级原版。debug 变体带 `.debug` 后缀，可与原版并存，调试时不要改包名。
+- Windows 只发布 x64；网页登录依赖的 `webview_flutter` 没有 Windows 实现，桌面端登录会回退到 Cookie / 账号密码。新增登录入口时必须判断 `AppPlatform.supportsWebView`。
 - 版本号 `1.3.1 (15)` 同时写在 `pubspec.yaml` 和 `lib/core/constants.dart`，`test/pages_test.dart` 会断言，升级时三处一起改。
 - 主要功能已经接入，仍有细节在与原版对齐；README 是面向用户的功能与构建说明，代码结构以本文件为准。
 
@@ -30,6 +31,7 @@ flutter analyze                 # 必须 No issues found
 flutter test                    # 全量单元 / Widget 测试
 flutter run -d <device>
 flutter build apk --release     # 未配置签名证书时产物未签名
+flutter build windows --release # Windows x64，产物在 build/windows/x64/runner/Release
 ```
 
 修改 Drift 表后重新生成（`lib/data/db/app_database.g.dart` 是生成文件，不要手改）：
@@ -48,19 +50,20 @@ dart run tool/gen_icons.dart
 
 | 路径 | 内容 |
 |---|---|
-| `lib/app/` | 根 Widget、底部导航与顶栏、MD3 主题（配色、圆角、排版） |
-| `lib/core/` | 全局常量（`AppInfo`） |
+| `lib/app/` | 根 Widget、桌面侧栏/移动底栏、顶栏、MD3 主题（配色、圆角、排版） |
+| `lib/core/` | 全局常量（`AppInfo`）与平台判断（`AppPlatform`） |
 | `lib/data/auth/` | 多账号、书签、旧版数据库迁移、迅雷 token 续期 |
 | `lib/data/cloud/` | `DriveProvider` 抽象、各网盘实现、`drive_providers.dart` 注册表 |
 | `lib/data/network/` | 各平台 HTTP 接口、Cookie / 凭证解析、分享链接解析 |
 | `lib/data/download/` | 下载任务模型与仓库、Gopeed 客户端、HLS、保存 / 打开 / 安装 APK |
 | `lib/data/upload/` | 上传编排（`UploadRunner`）、上传 IO 与模型 |
 | `lib/data/db/` | Drift 表定义、迁移、生成码 |
-| `lib/data/{settings,system,announcement,backup,history,log}/` | 设置、系统能力、公告、账号备份、解析历史、日志 |
+| `lib/data/{settings,system,announcement,backup,history,log}/` | 设置、系统能力、公告、账号备份、解析历史、日志；`system/deep_links.dart` 与 `system/link_open.dart` 是 Android 链接唤起桥 |
 | `lib/features/` | 按页面拆分，页面与自己的 controller 同目录 |
 | `lib/ui/` | 跨页面复用组件（文件列表、进度、转场、格式化等） |
 | `test/` | 与 `lib/` 对应的单元测试与 Widget 测试 |
-| `android/app/src/main/kotlin/com/yunx/app/` | Kotlin 原生桥、前台下载服务、崩溃页 |
+| `android/app/src/main/kotlin/com/yunx/app/` | Kotlin 原生桥、深链接/链接唤起、前台下载服务、崩溃页 |
+| `windows/runner/` | Windows 窗口、最小尺寸、Gopeed DLL 复制 |
 | `tool/gen_icons.dart` | 应用图标生成脚本 |
 
 分层约定：
@@ -73,6 +76,7 @@ dart run tool/gen_icons.dart
 - 日志统一用 `AppLog.instance.info/warning/error`，不要 `print`；后台异常也要兜住并记录。
 - 颜色、圆角、字号从 `Theme.of(context)`（`colorScheme`、`AppShapes` 扩展）取，不要硬编码。
 - 平台通道调用失败要降级而不是崩溃（参考 `DownloadForeground` 的静默降级）。
+- 平台差异用 `AppPlatform`（基于 `defaultTargetPlatform`）判断，便于 Widget 测试通过 `debugDefaultTargetPlatformOverride` 覆盖；文件落盘等必须依赖真实系统的代码再用 `dart:io Platform`。
 
 ## 数据与设置
 
@@ -89,12 +93,14 @@ Dart 通过 MethodChannel 调 Kotlin，通道名和两侧方法必须同步修�
 |---|---|---|
 | `yunx/system` | 打开链接、系统强调色、切换图标、测试崩溃 | `data/system/open_url.dart`、`data/settings/app_settings.dart`、`features/settings/theme_page.dart` |
 | `yunx/permissions` | 存储 / 通知 / 电池优化状态与请求 | `data/system/permissions_client.dart` |
-| `yunx/download_storage` | 保存文件、选目录、删除、打开、安装 APK | `data/download/download_storage.dart` |
+| `yunx/download_storage` | 保存文件、选目录、删除、打开、安装 APK | `data/download/download_storage.dart`（Windows 走 Dart 文件系统分支） |
 | `yunx/download_service` | 前台下载服务 start / update / stop | `data/download/download_foreground.dart` |
 | `yunx/gopeed` | Gopeed 内核启停、任务创建与状态 | `data/download/gopeed_engine.dart` |
 | `yunx/webview_cookie` | 网页登录读取 / 清理 Cookie | `features/login/web_login_page.dart` |
 | `yunx/legacy_crypto` | 解密旧版加密数据 | `data/auth/legacy_migrator.dart` |
-| `yunx/auth_backup` | 账号备份加解密、保存到 Download | `data/backup/auth_backup_service.dart` |
+| `yunx/auth_backup` | 账号备份加解密、保存到 Download | `data/backup/auth_backup_service.dart`（Android；Windows 未提供导出/导入） |
+| `yunx/deep_links` | 启动 intent / onNewIntent 的链接文本交给 Flutter | `data/system/deep_links.dart` |
+| `yunx/link_open` | 链接唤起各 activity-alias 的启停与系统设置入口 | `data/system/link_open.dart`、`features/settings/link_open_page.dart` |
 
 Kotlin 侧的处理集中在 `MainActivity.kt`，前台服务在 `DownloadForegroundService.kt`。
 Gopeed 内核是 vendored 的 `android/app/libs/libgopeed.aar`（GPL-3.0），未确认前不要替换或删除。
@@ -110,7 +116,8 @@ Gopeed 内核是 vendored 的 `android/app/libs/libgopeed.aar`（GPL-3.0），�
 
 ## 容易踩的坑
 
-- **下载文件位置有三种形态**：Android 10+ 是 MediaStore 的 `content://`；Android 9 及以下是 `file://` 或绝对路径。打开、删除、安装都必须三种兼容，不要只处理其中一种。
+- **下载文件位置有多种形态**：Android 10+ 是 MediaStore 的 `content://`；Android 9 及以下是 `file://` 或绝对路径；Windows 是普通绝对路径。打开、删除、安装都必须兼容，不要只处理其中一种。
+- **Windows 保存逻辑在 Dart 侧**：`DownloadStorage(desktopOverride: true)` 会把文件复制到用户选择的目录，自动创建子目录并避开重名；UI 测试可用该参数覆盖平台，不需要真实 Windows 文件选择器。
 - **安装 APK 必须拿到真实文件路径**：`file://` 传给 FileProvider 前要先 `Uri.parse(uri).path`；直接把 `File('file://...')` 交给 FileProvider 会抛 `Failed to find configured root`，安装器拉不起来（修复在 `MainActivity.installDownloadedApk`）。安装还需要 `REQUEST_INSTALL_PACKAGES` 与系统「安装未知应用」授权；原生返回 `ok / permission_required / not_found`，Dart 映射为 `ApkInstallResult`。
 - **明文 HTTP 需要白名单**：`android/app/src/main/res/xml/network_security_config.xml` 只放行了公告服务和本机回环地址；新接口用 HTTP 必须加域，正式接口应走 HTTPS。
 - **下载主流程是 Gopeed**（`GopeedEngine` + 原生 AAR）。`data/download/download_engine.dart`、`hls_downloader.dart` 是纯 Dart 的早期实现，目前只被测试引用，改下载行为不要改错地方。
@@ -123,7 +130,9 @@ Gopeed 内核是 vendored 的 `android/app/libs/libgopeed.aar`（GPL-3.0），�
 
 - 逻辑改动配套 `test/` 下测试，文件名 `*_test.dart`，用例描述用中文写清行为。
 - Widget 测试直接 pump 具体页面，通过构造函数注入 fake（如 `test/onboarding_test.dart` 里的 `_FakePermissions`），不要依赖真实 `main()`。
-- 依赖 Android 运行时的行为（安装、权限、前台服务）无法在 `flutter test` 里覆盖，需要真机验证；能抽成纯函数的部分尽量抽出来测。
+- 依赖 Android 运行时的行为（安装、权限、前台服务、深链接 intent）无法在 `flutter test` 里覆盖，需要真机验证；能抽成纯函数的部分尽量抽出来测。
+- Windows UI 测试用 `debugDefaultTargetPlatformOverride = TargetPlatform.windows` 并注册 `addTearDown` 复位；不要依赖 Linux 测试环境的默认平台判断。
+- 链接唤起的清单 alias 与 `MainActivity.linkOpenAliases`、Dart 的 `LinkOpenTarget.id` 三处必须同步；任何一处拼写不一致都会静默失效。
 
 ## 与原版对齐
 

@@ -8,6 +8,8 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:yunx/app/navigation/app_top_bar.dart';
+import 'package:yunx/app/navigation/main_tab.dart';
 import 'package:yunx/data/announcement/announcement_api.dart';
 import 'package:yunx/data/announcement/announcement_models.dart';
 import 'package:yunx/data/db/app_database.dart';
@@ -90,6 +92,28 @@ void main() {
   tearDown(() async {
     controller.dispose();
     await db.close();
+  });
+
+  testWidgets('未读公告角标完整落在顶栏内，不再使用会越界的 Badge', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CustomScrollView(
+            slivers: [
+              buildTopBar(tab: MainTab.resolve, unreadAnnouncements: 3),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('3'), findsOneWidget);
+    expect(find.byType(Badge), findsNothing);
+    final badge = tester.getRect(find.text('3'));
+    expect(badge.left, greaterThan(0));
+    expect(badge.top, greaterThanOrEqualTo(0));
+    expect(badge.right, lessThan(tester.view.physicalSize.width));
   });
 
   testWidgets('公告列表显示置顶/未读并进入详情后标为已读', (tester) async {

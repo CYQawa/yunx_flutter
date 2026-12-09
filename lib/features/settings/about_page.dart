@@ -47,14 +47,14 @@ class AboutPage extends StatelessWidget {
   ];
 
   static const _techStack = [
-    'Kotlin',
-    'Jetpack Compose',
+    'Flutter',
+    'Dart',
     'Material 3',
-    'Room',
-    'OkHttp',
-    'KSP',
-    'Media3 ExoPlayer',
-    'Coil 3',
+    'Drift',
+    'Dio',
+    'Gopeed',
+    'WebView',
+    'AGPL-3.0',
   ];
 
   static String _logoOf(SharePlatform platform) {

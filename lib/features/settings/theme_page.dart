@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/app_shapes.dart';
+import '../../core/platform.dart';
 import '../../data/settings/app_settings.dart';
 import '../../data/system/permissions_client.dart';
 
@@ -46,7 +47,7 @@ class _ThemePageState extends State<ThemePage> {
   @override
   void initState() {
     super.initState();
-    unawaited(_loadPlatform());
+    if (!AppPlatform.isDesktop) unawaited(_loadPlatform());
   }
 
   Future<void> _loadPlatform() async {
@@ -295,92 +296,94 @@ class _ThemePageState extends State<ThemePage> {
               ],
             ),
           ),
-          const SizedBox(height: 16),
-          const _SectionLabel('桌面图标'),
-          _ThemeCard(
-            color: scheme.surfaceContainer,
-            padding: EdgeInsets.zero,
-            child: Column(
-              children: [
-                InkWell(
-                  onTap: () => setState(() => _iconExpanded = !_iconExpanded),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Row(
-                      children: [
-                        Icon(Icons.star_outline, color: scheme.primary),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Text(
-                            '桌面图标',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
+          if (AppPlatform.isAndroid) ...[
+            const SizedBox(height: 16),
+            const _SectionLabel('桌面图标'),
+            _ThemeCard(
+              color: scheme.surfaceContainer,
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  InkWell(
+                    onTap: () => setState(() => _iconExpanded = !_iconExpanded),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        children: [
+                          Icon(Icons.star_outline, color: scheme.primary),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Text(
+                              '桌面图标',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
-                        ),
-                        AnimatedRotation(
-                          turns: _iconExpanded ? 0.5 : 0,
-                          duration: const Duration(milliseconds: 300),
-                          curve: Curves.easeOutCubic,
-                          child: Icon(
-                            Icons.expand_more,
-                            color: scheme.onSurfaceVariant,
+                          AnimatedRotation(
+                            turns: _iconExpanded ? 0.5 : 0,
+                            duration: const Duration(milliseconds: 300),
+                            curve: Curves.easeOutCubic,
+                            child: Icon(
+                              Icons.expand_more,
+                              color: scheme.onSurfaceVariant,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                ClipRect(
-                  child: AnimatedSize(
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeOutCubic,
-                    alignment: Alignment.topCenter,
-                    child: _iconExpanded
-                        ? Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                            child: Column(
-                              children: [
-                                Divider(
-                                  height: 1,
-                                  color: scheme.outlineVariant.withValues(
-                                    alpha: 0.5,
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                Row(
-                                  children: [
-                                    _IconChoice(
-                                      label: '经典图标',
-                                      asset: 'assets/icon/app_icon.png',
-                                      selected: settings.appIconVariant == 0,
-                                      onTap: () => unawaited(_switchIcon(0)),
+                  ClipRect(
+                    child: AnimatedSize(
+                      duration: const Duration(milliseconds: 300),
+                      curve: Curves.easeOutCubic,
+                      alignment: Alignment.topCenter,
+                      child: _iconExpanded
+                          ? Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                              child: Column(
+                                children: [
+                                  Divider(
+                                    height: 1,
+                                    color: scheme.outlineVariant.withValues(
+                                      alpha: 0.5,
                                     ),
-                                    const SizedBox(width: 24),
-                                    _IconChoice(
-                                      label: '新图标',
-                                      asset: 'assets/icon/app_icon2.png',
-                                      selected: settings.appIconVariant == 1,
-                                      onTap: () => unawaited(_switchIcon(1)),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  'Android 12+ 立即生效；部分设备需回到桌面或重启启动器后查看。',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: scheme.onSurfaceVariant,
                                   ),
-                                ),
-                              ],
-                            ),
-                          )
-                        : const SizedBox(width: double.infinity),
+                                  const SizedBox(height: 16),
+                                  Row(
+                                    children: [
+                                      _IconChoice(
+                                        label: '经典图标',
+                                        asset: 'assets/icon/app_icon.png',
+                                        selected: settings.appIconVariant == 0,
+                                        onTap: () => unawaited(_switchIcon(0)),
+                                      ),
+                                      const SizedBox(width: 24),
+                                      _IconChoice(
+                                        label: '新图标',
+                                        asset: 'assets/icon/app_icon2.png',
+                                        selected: settings.appIconVariant == 1,
+                                        onTap: () => unawaited(_switchIcon(1)),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    'Android 12+ 立即生效；部分设备需回到桌面或重启启动器后查看。',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : const SizedBox(width: double.infinity),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );

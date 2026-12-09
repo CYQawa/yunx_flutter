@@ -10,9 +10,11 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/constants.dart';
 import '../../data/auth/account_repository.dart';
 import '../../data/auth/bookmark_repository.dart';
 import '../../data/auth/xunlei_token_service.dart';
+import '../../data/system/deep_links.dart';
 import '../../features/announcements/announcement_controller.dart';
 import '../../features/announcements/announcement_detail_page.dart';
 import '../../features/announcements/announcement_popup.dart';
@@ -28,9 +30,12 @@ import 'tab_switcher.dart';
 ///
 /// 顶栏由各页面自己提供（需要随滚动收缩），这里只管导航和全局浮按钮。
 class AppShell extends StatefulWidget {
-  const AppShell({super.key, required this.repository});
+  const AppShell({super.key, required this.repository, this.deepLinks});
 
   final AccountRepository repository;
+
+  /// 测试可注入；正式启动使用全局 [DeepLinkService.instance]。
+  final DeepLinkService? deepLinks;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -42,9 +47,18 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   );
 
   final ValueNotifier<int> _driveRefresh = ValueNotifier<int>(0);
+  final IncomingLinkController _incomingLinks = IncomingLinkController();
+
+  late final DeepLinkService _deepLinks =
+      widget.deepLinks ?? DeepLinkService.instance;
+  StreamSubscription<IncomingLink>? _deepLinkSubscription;
 
   late final List<Widget> _pages = [
-    ResolvePage(repository: widget.repository, bookmarks: _bookmarks),
+    ResolvePage(
+      repository: widget.repository,
+      bookmarks: _bookmarks,
+      incomingLinks: _incomingLinks,
+    ),
     DrivePage(repository: widget.repository, refreshListenable: _driveRefresh),
     const DownloadPage(),
     SettingsPage(
@@ -71,6 +85,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _announcements.addListener(_onAnnouncementsChanged);
     unawaited(_announcements.start());
+    unawaited(_deepLinks.start());
+    _deepLinkSubscription = _deepLinks.links.listen(_onIncomingLink);
   }
 
   @override
@@ -78,8 +94,22 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _announcements.removeListener(_onAnnouncementsChanged);
     _announcements.dispose();
+    _deepLinkSubscription?.cancel();
+    _incomingLinks.dispose();
     _driveRefresh.dispose();
     super.dispose();
+  }
+
+  /// 外部链接进入：先切回解析 Tab，再把文本交给解析页。
+  ///
+  /// 不在这里直接 push 路由：解析页可能还没完成首帧，且从结果页返回时
+  /// 链接应落在主输入框，而不是叠在旧路由上。
+  void _onIncomingLink(IncomingLink link) {
+    if (!mounted) return;
+    if (_index != MainTab.resolve.index) {
+      setState(() => _index = MainTab.resolve.index);
+    }
+    _incomingLinks.open(link);
   }
 
   /// 启动检查完成后，如果选中了未读公告，就弹一次启动弹窗。
@@ -118,7 +148,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final useRail = _useRail(MediaQuery.sizeOf(context));
+    final size = MediaQuery.sizeOf(context);
+    final useRail = _useRail(size);
+    final extendedRail = size.width >= 1080;
     final content = AppTabSwitcher(index: _index, children: _pages);
 
     return AnnouncementScope(
@@ -131,7 +163,30 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                     NavigationRail(
                       selectedIndex: _index,
                       onDestinationSelected: (i) => setState(() => _index = i),
-                      labelType: NavigationRailLabelType.selected,
+                      extended: extendedRail,
+                      minExtendedWidth: 224,
+                      labelType: extendedRail
+                          ? NavigationRailLabelType.none
+                          : NavigationRailLabelType.selected,
+                      groupAlignment: -0.65,
+                      leading: Padding(
+                        padding: const EdgeInsets.fromLTRB(0, 18, 0, 10),
+                        child: _RailBrand(extended: extendedRail),
+                      ),
+                      trailing: extendedRail
+                          ? Padding(
+                              padding: const EdgeInsets.only(bottom: 16),
+                              child: Text(
+                                'v${AppInfo.version}',
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                    ),
+                              ),
+                            )
+                          : null,
                       destinations: [
                         for (final tab in MainTab.values)
                           NavigationRailDestination(
@@ -142,7 +197,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                       ],
                     ),
                     const VerticalDivider(width: 1),
-                    Expanded(child: content),
+                    Expanded(
+                      child: Center(
+                        // 桌面窗口很容易被拉得很宽，正文限制在阅读舒适区；
+                        // 顶栏和列表仍随内容宽度居中，不贴到屏幕两侧。
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1180),
+                          child: content,
+                        ),
+                      ),
+                    ),
                   ],
                 )
               : content,
@@ -169,6 +233,58 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   ],
                 ),
         ),
+      ),
+    );
+  }
+}
+
+/// 桌面侧边栏顶部的品牌区：窄栏只留图标，宽栏显示名称与副标题。
+class _RailBrand extends StatelessWidget {
+  const _RailBrand({required this.extended});
+
+  final bool extended;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final icon = ClipRRect(
+      borderRadius: BorderRadius.circular(11),
+      child: Image.asset(
+        'assets/icon/app_icon.png',
+        width: 36,
+        height: 36,
+        fit: BoxFit.cover,
+        semanticLabel: AppInfo.displayName,
+      ),
+    );
+    if (!extended) return icon;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          icon,
+          const SizedBox(width: 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                AppInfo.name,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                AppInfo.nameEn,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

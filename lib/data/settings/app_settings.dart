@@ -53,6 +53,7 @@ class AppSettings extends ChangeNotifier {
   static const keepDownloadWhenLockedKey = 'keep_download_when_locked';
   static const downloadDirectoryUriKey = 'download_directory_uri';
   static const downloadDirectoryNameKey = 'download_directory_name';
+  static const openFolderAfterDownloadKey = 'open_folder_after_download';
   static const driveOrderKey = 'drive_order';
   static const hideUnloggedDrivesKey = 'hide_unlogged_drives';
   static const ignoreSslCertKey = 'ignore_ssl_cert';
@@ -74,6 +75,7 @@ class AppSettings extends ChangeNotifier {
   final Map<String, int> _platformDownloadThreads = <String, int>{};
   String _downloadDirectoryUri = '';
   String _downloadDirectoryName = 'Download';
+  bool _openFolderAfterDownload = false;
   List<String> _driveOrder = const <String>[];
   bool _hideUnloggedDrives = false;
   bool _ignoreSslCert = false;
@@ -95,6 +97,7 @@ class AppSettings extends ChangeNotifier {
   String get downloadDirectoryUri => _downloadDirectoryUri;
   String get downloadDirectoryName => _downloadDirectoryName;
   bool get hasCustomDownloadDirectory => _downloadDirectoryUri.isNotEmpty;
+  bool get openFolderAfterDownload => _openFolderAfterDownload;
   List<String> get driveOrder => _driveOrder;
   bool get hideUnloggedDrives => _hideUnloggedDrives;
   bool get ignoreSslCert => _ignoreSslCert;
@@ -128,6 +131,7 @@ class AppSettings extends ChangeNotifier {
       _keepDownloadWhenLocked = values[keepDownloadWhenLockedKey] != 'false';
       _downloadThreads = _parseThreads(values[downloadThreadsKey]);
       _downloadDirectoryUri = values[downloadDirectoryUriKey] ?? '';
+      _openFolderAfterDownload = values[openFolderAfterDownloadKey] == 'true';
       _driveOrder = (values[driveOrderKey] ?? '')
           .split(',')
           .map((e) => e.trim())
@@ -239,6 +243,14 @@ class AppSettings extends ChangeNotifier {
   }
 
   Future<void> clearDownloadDirectory() => setDownloadDirectory('', 'Download');
+
+  /// Windows 下载完成后在资源管理器里定位文件（批量下载只弹一次）。
+  Future<void> setOpenFolderAfterDownload(bool value) async {
+    if (_openFolderAfterDownload == value) return;
+    _openFolderAfterDownload = value;
+    notifyListeners();
+    await _write(openFolderAfterDownloadKey, value ? 'true' : 'false');
+  }
 
   Future<void> setDriveOrder(List<String> order) async {
     final next = order

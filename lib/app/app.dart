@@ -8,6 +8,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/constants.dart';
@@ -89,15 +90,24 @@ class _YunXAppState extends State<YunXApp> {
               ),
               themeMode: _themeMode,
               builder: (context, child) {
-                if (!MediaQuery.highContrastOf(context)) return child!;
-                // 系统开启高对比度时切到高对比方案
-                return Theme(
-                  data: buildTheme(
-                    brightness: Theme.of(context).brightness,
-                    contrast: AppContrast.high,
-                    seed: _seedColor,
-                  ),
-                  child: child!,
+                final effectiveTheme = Theme.of(context);
+                Widget content = child!;
+                if (MediaQuery.highContrastOf(context)) {
+                  // 系统开启高对比度时切到高对比方案
+                  content = Theme(
+                    data: buildTheme(
+                      brightness: effectiveTheme.brightness,
+                      contrast: AppContrast.high,
+                      seed: _seedColor,
+                    ),
+                    child: content,
+                  );
+                }
+                // 显式接管系统栏，避免部分安卓设备把状态栏留给启动主题的黑色背景。
+                // 放在 MaterialApp.builder 最外层，路由切换时也不会回落到 AppBar 默认值。
+                return AnnotatedRegion<SystemUiOverlayStyle>(
+                  value: systemBarStyleFor(effectiveTheme.brightness),
+                  child: content,
                 );
               },
               home: _RootGate(

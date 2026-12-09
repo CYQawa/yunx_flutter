@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/navigation/app_top_bar.dart';
 import '../../app/navigation/main_tab.dart';
 import '../../app/theme/app_shapes.dart';
+import '../../core/platform.dart';
 import '../../data/db/app_database.dart';
 import '../../data/download/download_models.dart';
 import '../../data/download/download_storage.dart';
@@ -385,7 +386,9 @@ class _TaskCard extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (_isDone && task.fileName.toLowerCase().endsWith('.apk'))
+                    if (AppPlatform.isAndroid &&
+                        _isDone &&
+                        task.fileName.toLowerCase().endsWith('.apk'))
                       IconButton(
                         onPressed: () => _installApk(context),
                         icon: Icon(Icons.system_update, color: scheme.primary),
@@ -652,7 +655,9 @@ class _AddDownloadDialogState extends State<_AddDownloadDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '下载文件将保存到 Download 目录',
+              AppPlatform.isDesktop
+                  ? '文件将保存到「设置 → 下载目录」指定的位置'
+                  : '下载文件将保存到 Download 目录',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 12),

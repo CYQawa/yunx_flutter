@@ -6,6 +6,8 @@
  * 详见项目根目录 LICENSE。
  */
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -16,6 +18,7 @@ import '../../data/auth/account_repository.dart';
 import '../../data/history/parse_history_repository.dart';
 import '../../data/settings/app_settings.dart';
 import '../../data/auth/bookmark_repository.dart';
+import '../../data/system/deep_links.dart';
 import '../bookmarks/bookmarks_page.dart';
 import '../history/parse_history_page.dart';
 import '../../data/cloud/drive_providers.dart';
@@ -35,6 +38,7 @@ class ResolvePage extends StatefulWidget {
     required this.bookmarks,
     this.videoRepository,
     this.history,
+    this.incomingLinks,
   });
 
   final AccountRepository repository;
@@ -45,6 +49,9 @@ class ResolvePage extends StatefulWidget {
 
   /// 测试可注入；正式由账号仓库创建。
   final VideoParseRepository? videoRepository;
+
+  /// 外部「打开方式 / 分享到云析」进来的链接队列；由 AppShell 创建。
+  final IncomingLinkController? incomingLinks;
 
   @override
   State<ResolvePage> createState() => _ResolvePageState();
@@ -70,8 +77,12 @@ class _ResolvePageState extends State<ResolvePage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.incomingLinks?.addListener(_drainIncomingLink);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _checkClipboard();
+      if (mounted) {
+        _checkClipboard();
+        _drainIncomingLink();
+      }
     });
   }
 
@@ -139,8 +150,28 @@ class _ResolvePageState extends State<ResolvePage> with WidgetsBindingObserver {
     setState(() => _suggestionText = null);
   }
 
+  /// 消费 AppShell 转来的外部链接：先回到主界面，再填入并自动解析。
+  void _drainIncomingLink() {
+    final incoming = widget.incomingLinks?.take();
+    if (incoming == null || !mounted) return;
+    final text = incoming.text.trim();
+    if (text.isEmpty) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _linkController.text = text;
+    _pwdController.text = incoming.pwd;
+    _onLinkChanged(text);
+    setState(() {
+      _suggestionText = null;
+      _ignoredText = text;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_onResolve());
+    });
+  }
+
   @override
   void dispose() {
+    widget.incomingLinks?.removeListener(_drainIncomingLink);
     WidgetsBinding.instance.removeObserver(this);
     _linkController.dispose();
     _pwdController.dispose();

@@ -8,30 +8,45 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/platform.dart';
 import '../../features/announcements/announcement_controller.dart';
 import '../../features/announcements/announcement_list_page.dart';
 import '../../ui/coming_soon.dart';
 import '../../ui/transitions/yunx_open_container.dart';
 import 'main_tab.dart';
 
-/// 可折叠大标题顶栏。
+/// 页面顶栏。
 ///
-/// 对应原版的 MediumFlexibleTopAppBar：展开时大标题，收起时变小。
-/// 标题样式交给组件自己管，不要另外传 style。
+/// 手机 / 平板沿用原版 MediumFlexibleTopAppBar；桌面窗口使用紧凑的固定顶栏，
+/// 不再为了滚动收缩给正文让出大块高度。
 SliverAppBar buildTopBar({
   required MainTab tab,
   List<Widget> actions = const [],
   int unreadAnnouncements = 0,
 }) {
+  final allActions = <Widget>[
+    Builder(
+      builder: (context) => _announcementButton(context, unreadAnnouncements),
+    ),
+    ...actions,
+  ];
+  if (AppPlatform.usesDesktopLayout) {
+    return SliverAppBar(
+      title: Text(tab.label),
+      centerTitle: false,
+      pinned: true,
+      toolbarHeight: 64,
+      titleSpacing: 24,
+      elevation: 0,
+      scrolledUnderElevation: 1,
+      surfaceTintColor: Colors.transparent,
+      actions: allActions,
+    );
+  }
   return SliverAppBar.medium(
     title: Text(tab.label),
     centerTitle: false,
-    actions: [
-      Builder(
-        builder: (context) => _announcementButton(context, unreadAnnouncements),
-      ),
-      ...actions,
-    ],
+    actions: allActions,
   );
 }
 
@@ -43,9 +58,7 @@ Widget _announcementButton(BuildContext context, int fallbackUnread) {
       tooltip: '公告',
       onPressed: () => showComingSoon(context, '公告'),
     );
-    return fallbackUnread <= 0
-        ? button
-        : Badge.count(count: fallbackUnread, child: button);
+    return _withUnreadBadge(button, fallbackUnread);
   }
 
   return AnimatedBuilder(
@@ -62,17 +75,60 @@ Widget _announcementButton(BuildContext context, int fallbackUnread) {
             tooltip: '公告',
             onPressed: open,
           );
-          return SizedBox(
-            width: 48,
-            height: 48,
-            child: unread <= 0
-                ? button
-                : Badge.count(count: unread, child: button),
-          );
+          return _withUnreadBadge(button, unread);
         },
         openBuilder: (context, action) =>
             AnnouncementListPage(controller: controller),
       );
     },
+  );
+}
+
+/// 未读角标。
+///
+/// 不用 `Badge.count` 直接包 48×48 的 IconButton：Badge 默认画在 child 边界外，
+/// SliverAppBar / 状态栏边缘会把圆点裁成一条弧。这里把角标放进固定 48×48 的
+/// 布局内，并给数字留足宽度，任何形态都不会超出可绘制区域。
+Widget _withUnreadBadge(Widget button, int unread) {
+  if (unread <= 0) return button;
+  final label = unread > 99 ? '99+' : '$unread';
+  return Semantics(
+    label: '公告，$unread 条未读',
+    child: SizedBox(
+      width: 48,
+      height: 48,
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.center,
+        children: [
+          button,
+          Positioned(
+            top: 3,
+            right: 3,
+            child: ExcludeSemantics(
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 16),
+                height: 16,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  color: Color(0xFFBA1A1A),
+                  borderRadius: BorderRadius.all(Radius.circular(9)),
+                ),
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    height: 1,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
   );
 }

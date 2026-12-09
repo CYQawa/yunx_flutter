@@ -58,6 +58,8 @@ class DownloadController extends ChangeNotifier {
   bool _engineReady = false;
   Future<void>? _engineStart;
   String? _engineError;
+  Timer? _revealTimer;
+  String? _revealPath;
 
   List<DownloadTaskRow> get tasks => List.unmodifiable(_tasks);
   Map<int, DownloadStats> get stats => Map.unmodifiable(_stats);
@@ -568,6 +570,7 @@ class DownloadController extends ChangeNotifier {
       mimeType: row.mimeType,
       treeUri: settings?.downloadDirectoryUri ?? '',
     );
+    _scheduleReveal(saved.uri);
     final elapsed = DateTime.now().difference(startedAt).inMilliseconds;
     await repository.complete(
       row.id,
@@ -720,6 +723,35 @@ class DownloadController extends ChangeNotifier {
     return const {};
   }
 
+  /// Windows：下载完成后在资源管理器里定位文件。
+  ///
+  /// 文件夹 / 批量下载会连续完成多个任务，这里用 1.2s 的防抖等待整批收尾，
+  /// 避免一次任务弹出十几个资源管理器窗口。
+  void _scheduleReveal(String path) {
+    if (!storage.usesLocalFiles ||
+        settings?.openFolderAfterDownload != true ||
+        _disposed) {
+      return;
+    }
+    _revealPath = path;
+    _revealTimer?.cancel();
+    _revealTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (_disposed ||
+          !storage.usesLocalFiles ||
+          settings?.openFolderAfterDownload != true) {
+        return;
+      }
+      if (_active.isNotEmpty) {
+        final pending = _revealPath;
+        if (pending != null) _scheduleReveal(pending);
+        return;
+      }
+      final target = _revealPath;
+      _revealPath = null;
+      if (target != null) unawaited(storage.reveal(target));
+    });
+  }
+
   void _notify() {
     if (!_disposed) notifyListeners();
   }
@@ -737,6 +769,7 @@ class DownloadController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _ticker?.cancel();
+    _revealTimer?.cancel();
     _pending.clear();
     for (final active in _active.values) {
       active.cancelled = true;
