@@ -1083,7 +1083,7 @@ class _WindowsSetupPage extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Windows 版不内置网页登录窗口；需要网页登录的平台请改用 Cookie / 账号密码方式。',
+                        'Windows 版使用内置 WebView2 网页登录；若系统缺少 WebView2 Runtime，应用会提示安装，也可改用 Cookie / 账号密码。',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: scheme.onSurfaceVariant,
                           height: 1.55,

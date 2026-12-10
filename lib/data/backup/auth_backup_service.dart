@@ -11,34 +11,28 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 
 import '../auth/account_repository.dart';
+import 'auth_backup_crypto.dart';
+import 'auth_backup_exception.dart';
+import 'auth_backup_file_store.dart';
 
-class AuthBackupException implements Exception {
-  const AuthBackupException(this.message);
+export 'auth_backup_exception.dart';
 
-  final String message;
-
-  @override
-  String toString() => message;
-}
-
-class AuthBackupFile {
-  const AuthBackupFile({required this.name, required this.content});
-
-  final String name;
-  final String content;
-}
-
-/// 认证备份的 Dart 侧：负责 Kotlin 兼容 JSON，加解密/文件选择交给原生。
+/// 认证备份的 Dart 侧：负责 Kotlin 兼容 JSON、跨平台加解密与文件选择。
 class AuthBackupService {
-  AuthBackupService(this.repository, {MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel('yunx/auth_backup');
+  AuthBackupService(
+    this.repository, {
+    MethodChannel? channel,
+    AuthBackupCrypto? crypto,
+    AuthBackupFileStore? files,
+  }) : _crypto = crypto ?? const AuthBackupCrypto(),
+       _files = files ?? defaultAuthBackupFileStore(channel: channel);
 
   static const appTag = 'yunx_auth_backup';
   static const schemaVersion = 1;
-  static const _magicPrefix = 'YUNX_AUTH_V';
 
   final AccountRepository repository;
-  final MethodChannel _channel;
+  final AuthBackupCrypto _crypto;
+  final AuthBackupFileStore _files;
 
   static const _driveFields = <String, List<String>>{
     'quark': ['cookie'],
@@ -95,7 +89,8 @@ class AuthBackupService {
     });
   }
 
-  Future<String> export({
+  /// 返回保存后的文件名；用户在桌面保存对话框中取消时返回 null。
+  Future<String?> export({
     required String password,
     required bool loggedInOnly,
   }) async {
@@ -103,11 +98,11 @@ class AuthBackupService {
       throw const AuthBackupException('密码至少需要 8 位');
     }
     final json = await buildJson(loggedInOnly: loggedInOnly);
-    final encrypted = await _channel.invokeMethod<String>('encrypt', {
-      'password': password,
-      'content': json,
-    });
-    if (encrypted == null || encrypted.isEmpty) {
+    final encrypted = await _crypto.encrypt(
+      password: password,
+      plainText: json,
+    );
+    if (encrypted.isEmpty) {
       throw const AuthBackupException('导出失败');
     }
     final stamp = DateTime.now();
@@ -119,39 +114,13 @@ class AuthBackupService {
         '${stamp.hour.toString().padLeft(2, '0')}'
         '${stamp.minute.toString().padLeft(2, '0')}'
         '${stamp.second.toString().padLeft(2, '0')}.yunx';
-    await _channel.invokeMethod<String>('saveToDownloads', {
-      'name': name,
-      'content': encrypted,
-    });
-    return name;
+    return _files.save(suggestedName: name, content: encrypted);
   }
 
-  Future<AuthBackupFile?> pickFile() async {
-    final result = await _channel.invokeMapMethod<String, dynamic>(
-      'pickBackupFile',
-    );
-    if (result == null) return null;
-    return AuthBackupFile(
-      name: '${result['name'] ?? 'auth_backup.json'}',
-      content: '${result['content'] ?? ''}',
-    );
-  }
+  Future<AuthBackupFile?> pickFile() => _files.pick();
 
-  static bool isEncrypted(String content) {
-    final text = content.trim();
-    if (text.isEmpty) return false;
-    try {
-      final raw = base64Decode(text);
-      final prefix = ascii.encode(_magicPrefix);
-      if (raw.length < prefix.length) return false;
-      for (var i = 0; i < prefix.length; i++) {
-        if (raw[i] != prefix[i]) return false;
-      }
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
+  static bool isEncrypted(String content) =>
+      AuthBackupCrypto.isEncrypted(content);
 
   Future<int> restore({required String content, String? password}) async {
     var text = content.trim();
@@ -160,16 +129,8 @@ class AuthBackupService {
       if (password == null || password.isEmpty) {
         throw const AuthBackupException('该备份已加密');
       }
-      try {
-        final decrypted = await _channel.invokeMethod<String>('decrypt', {
-          'password': password,
-          'content': text,
-        });
-        if (decrypted == null || decrypted.isEmpty) {
-          throw const AuthBackupException('密码错误，解密失败');
-        }
-        text = decrypted;
-      } on PlatformException {
+      text = await _crypto.decrypt(password: password, base64Text: text);
+      if (text.isEmpty) {
         throw const AuthBackupException('密码错误，解密失败');
       }
     }

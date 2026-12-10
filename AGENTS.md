@@ -19,7 +19,7 @@
 - 云析 YunX 的 Flutter 重写版，业务行为对齐 Kotlin + Jetpack Compose 原版：<https://github.com/CYQawa/YunX>。
 - 目标平台是 Android 与 Windows 桌面。Windows 使用独立桌面布局、原生文件选择与 Gopeed DLL，不要删除 `windows/runner/gopeed/` 下的运行库。
 - Android 包名固定 `com.yunx.app`，`minSdk 24`、`targetSdk 34`，与原版一致：只有同包名 + 同证书才能覆盖升级原版。debug 变体带 `.debug` 后缀，可与原版并存，调试时不要改包名。
-- Windows 只发布 x64；网页登录依赖的 `webview_flutter` 没有 Windows 实现，桌面端登录会回退到 Cookie / 账号密码。新增登录入口时必须判断 `AppPlatform.supportsWebView`。
+- Windows 只发布 x64；网页登录使用 `webview_flutter_windows`（Microsoft Edge WebView2），要求 Windows 10 1809+。用户机器缺少 WebView2 Runtime 时登录页必须给出安装引导和手动凭证兜底。新增登录入口时必须判断 `AppPlatform.supportsWebView`。
 - 版本号 `1.3.1 (15)` 同时写在 `pubspec.yaml` 和 `lib/core/constants.dart`，`test/pages_test.dart` 会断言，升级时三处一起改。
 - 主要功能已经接入，仍有细节在与原版对齐；README 是面向用户的功能与构建说明，代码结构以本文件为准。
 
@@ -58,8 +58,8 @@ dart run tool/gen_icons.dart
 | `lib/data/download/` | 下载任务模型与仓库、Gopeed 客户端、HLS、保存 / 打开 / 安装 APK |
 | `lib/data/upload/` | 上传编排（`UploadRunner`）、上传 IO 与模型 |
 | `lib/data/db/` | Drift 表定义、迁移、生成码 |
-| `lib/data/{settings,system,announcement,backup,history,log}/` | 设置、系统能力、公告、账号备份、解析历史、日志；`system/deep_links.dart` 与 `system/link_open.dart` 是 Android 链接唤起桥 |
-| `lib/features/` | 按页面拆分，页面与自己的 controller 同目录 |
+| `lib/data/{settings,system,announcement,backup,history,log}/` | 设置、系统能力、公告、账号备份、解析历史、日志；`system/deep_links.dart` 与 `system/link_open.dart` 是 Android 链接唤起桥；`backup/auth_backup_crypto.dart` 是跨平台备份加密 |
+| `lib/features/` | 按页面拆分，页面与自己的 controller 同目录；`login/login_webview.dart` 是 Android/iOS 与 Windows WebView2 的登录适配层 |
 | `lib/ui/` | 跨页面复用组件（文件列表、进度、转场、格式化等） |
 | `test/` | 与 `lib/` 对应的单元测试与 Widget 测试 |
 | `android/app/src/main/kotlin/com/yunx/app/` | Kotlin 原生桥、深链接/链接唤起、前台下载服务、崩溃页 |
@@ -98,7 +98,7 @@ Dart 通过 MethodChannel 调 Kotlin，通道名和两侧方法必须同步修�
 | `yunx/gopeed` | Gopeed 内核启停、任务创建与状态 | `data/download/gopeed_engine.dart` |
 | `yunx/webview_cookie` | 网页登录读取 / 清理 Cookie | `features/login/web_login_page.dart` |
 | `yunx/legacy_crypto` | 解密旧版加密数据 | `data/auth/legacy_migrator.dart` |
-| `yunx/auth_backup` | 账号备份加解密、保存到 Download | `data/backup/auth_backup_service.dart`（Android；Windows 未提供导出/导入） |
+| `yunx/auth_backup` | Android 保存到 Download / 选择备份文件 | `data/backup/auth_backup_service.dart`、`auth_backup_file_store.dart`；加解密已迁移到 Dart |
 | `yunx/deep_links` | 启动 intent / onNewIntent 的链接文本交给 Flutter | `data/system/deep_links.dart` |
 | `yunx/link_open` | 链接唤起各 activity-alias 的启停与系统设置入口 | `data/system/link_open.dart`、`features/settings/link_open_page.dart` |
 
@@ -118,6 +118,8 @@ Gopeed 内核是 vendored 的 `android/app/libs/libgopeed.aar`（GPL-3.0），�
 
 - **下载文件位置有多种形态**：Android 10+ 是 MediaStore 的 `content://`；Android 9 及以下是 `file://` 或绝对路径；Windows 是普通绝对路径。打开、删除、安装都必须兼容，不要只处理其中一种。
 - **Windows 保存逻辑在 Dart 侧**：`DownloadStorage(desktopOverride: true)` 会把文件复制到用户选择的目录，自动创建子目录并避开重名；UI 测试可用该参数覆盖平台，不需要真实 Windows 文件选择器。
+- **认证备份加密不能只改一端**：文件格式是 `Base64(magic + salt + iv + AES-GCM ciphertext/tag)`，PBKDF2-HMAC-SHA256 210000 次（V1 10000 次）。修改参数必须同时保留旧文件解密测试，否则 Android/Windows 互导会失败。
+- **Windows 登录页与视频隐藏 WebView 是两套能力**：`AppPlatform.supportsWebView` 控制网页登录；`videoWebViewAvailable` 仍只允许 Android，不要因为 Windows 登录可用就把抖音隐藏 WebView 打开。
 - **安装 APK 必须拿到真实文件路径**：`file://` 传给 FileProvider 前要先 `Uri.parse(uri).path`；直接把 `File('file://...')` 交给 FileProvider 会抛 `Failed to find configured root`，安装器拉不起来（修复在 `MainActivity.installDownloadedApk`）。安装还需要 `REQUEST_INSTALL_PACKAGES` 与系统「安装未知应用」授权；原生返回 `ok / permission_required / not_found`，Dart 映射为 `ApkInstallResult`。
 - **明文 HTTP 需要白名单**：`android/app/src/main/res/xml/network_security_config.xml` 只放行了公告服务和本机回环地址；新接口用 HTTP 必须加域，正式接口应走 HTTPS。
 - **下载主流程是 Gopeed**（`GopeedEngine` + 原生 AAR）。`data/download/download_engine.dart`、`hls_downloader.dart` 是纯 Dart 的早期实现，目前只被测试引用，改下载行为不要改错地方。

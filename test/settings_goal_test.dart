@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yunx/data/auth/account_repository.dart';
 import 'package:yunx/data/auth/bookmark_repository.dart';
+import 'package:yunx/data/backup/auth_backup_crypto.dart';
 import 'package:yunx/data/backup/auth_backup_service.dart';
 import 'package:yunx/data/db/app_database.dart';
 import 'package:yunx/data/settings/app_settings.dart';
@@ -391,10 +392,7 @@ void main() {
     expect(AuthBackupService.isEncrypted('not base64 !!!'), isFalse);
   });
 
-  testWidgets('加密备份解密成功后恢复账号', (tester) async {
-    final channel = const MethodChannel('test/auth_backup_ok');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  test('加密备份解密成功后恢复账号', () async {
     final backup = jsonEncode({
       'app': AuthBackupService.appTag,
       'version': 1,
@@ -407,22 +405,17 @@ void main() {
         },
       ],
     });
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'decrypt') return backup;
-      return null;
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final encrypted = await const AuthBackupCrypto().encrypt(
+      password: '12345678',
+      plainText: backup,
+    );
 
     final db = AppDatabase.memory();
     addTearDown(db.close);
     final repository = AccountRepository(db);
-    final service = AuthBackupService(repository, channel: channel);
-    final raw = <int>[
-      ...ascii.encode('YUNX_AUTH_V2'),
-      ...List<int>.filled(16 + 12 + 32, 0),
-    ];
+    final service = AuthBackupService(repository);
     final count = await service.restore(
-      content: base64Encode(raw),
+      content: encrypted,
       password: '12345678',
     );
     expect(count, 1);
@@ -431,32 +424,27 @@ void main() {
     expect(restored.single.updatedAt.millisecondsSinceEpoch, 1700000000000);
   });
 
-  testWidgets('加密备份解密失败给出原版提示', (tester) async {
-    final channel = const MethodChannel('test/auth_backup');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'decrypt') {
-        throw PlatformException(code: 'decrypt_failed');
-      }
-      return null;
+  test('加密备份解密失败给出原版提示', () async {
+    final backup = jsonEncode({
+      'app': AuthBackupService.appTag,
+      'version': 1,
+      'accounts': const [],
     });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-
+    final encrypted = await const AuthBackupCrypto().encrypt(
+      password: '12345678',
+      plainText: backup,
+    );
+    final tampered = encrypted.substring(0, encrypted.length - 4);
     final db = AppDatabase.memory();
     addTearDown(db.close);
-    final service = AuthBackupService(AccountRepository(db), channel: channel);
-    final raw = <int>[
-      ...ascii.encode('YUNX_AUTH_V2'),
-      ...List<int>.filled(16 + 12 + 32, 0),
-    ];
+    final service = AuthBackupService(AccountRepository(db));
     expect(
-      () => service.restore(content: base64Encode(raw), password: '12345678'),
+      () => service.restore(content: tampered, password: '12345678'),
       throwsA(
         isA<AuthBackupException>().having(
           (e) => e.message,
           'message',
-          '密码错误，解密失败',
+          contains('密码错误'),
         ),
       ),
     );

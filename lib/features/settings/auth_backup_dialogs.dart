@@ -70,7 +70,13 @@ class _ExportAuthDialogState extends State<_ExportAuthDialog> {
         password: _password.text,
         loggedInOnly: _onlyLoggedIn,
       );
-      if (mounted) Navigator.of(context).pop(ExportAuthResult(fileName: name));
+      if (!mounted) return;
+      if (name == null) {
+        // 桌面保存对话框被取消：留在弹窗里，不提示成功也不报错。
+        setState(() => _busy = false);
+        return;
+      }
+      Navigator.of(context).pop(ExportAuthResult(fileName: name));
     } on AuthBackupException catch (e) {
       if (mounted) {
         setState(() {

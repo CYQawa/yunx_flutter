@@ -9,16 +9,16 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../data/network/cookie_text.dart';
 import '../../data/network/credential_text.dart';
+import '../../data/system/open_url.dart';
 import '../../ui/snackbar.dart';
 import 'login_copy.dart';
 import 'login_dialogs.dart';
 import 'login_spec.dart';
+import 'login_webview.dart';
 
 /// 登录结果。
 class LoginResult {
@@ -52,9 +52,12 @@ String decodeWebLoginValue(Object? raw) {
 }
 
 class WebLoginPage extends StatefulWidget {
-  const WebLoginPage({super.key, required this.spec});
+  const WebLoginPage({super.key, required this.spec, this.webViewFactory});
 
   final LoginSpec spec;
+
+  /// 测试注入；正式启动按平台创建 WebView2 / 官方 WebView。
+  final LoginWebViewAdapter Function()? webViewFactory;
 
   @override
   State<WebLoginPage> createState() => _WebLoginPageState();
@@ -65,10 +68,11 @@ class _WebLoginPageState extends State<WebLoginPage> {
   static const _validateThrottle = Duration(seconds: 5);
   static const _sameCredentialRetry = Duration(seconds: 10);
 
-  late final WebViewController _controller;
+  late final LoginWebViewAdapter _web =
+      widget.webViewFactory?.call() ?? createLoginWebViewAdapter();
   Timer? _timer;
-
-  static const _cookieChannel = MethodChannel('yunx/webview_cookie');
+  bool _webReady = false;
+  bool _runtimeMissing = false;
 
   LoginCopy get copy => widget.spec.copy;
 
@@ -88,8 +92,8 @@ class _WebLoginPageState extends State<WebLoginPage> {
   /// 教程 / 风控 / 粘贴弹窗打开中：暂停自动检测，避免弹窗还开着页面就被自动登录关掉
   bool _dialogOpen = false;
 
-  /// 页面加载进度 0..1；1 = 加载完成
-  double _progress = 0;
+  /// 页面加载进度 0..1；null 表示加载中但无法给出确定进度（WebView2）。
+  double? _progress = 0;
   String? _loadError;
 
   LoginSpec get spec => widget.spec;
@@ -97,56 +101,61 @@ class _WebLoginPageState extends State<WebLoginPage> {
   @override
   void initState() {
     super.initState();
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0xFFFFFFFF))
-      ..setUserAgent(spec.userAgent)
-      ..setNavigationDelegate(
-        NavigationDelegate(
-          onProgress: (value) {
-            if (!mounted) return;
-            setState(() {
-              _progress = value / 100;
-              if (_progress > 0) _loadError = null;
-            });
-          },
-          onPageFinished: (_) => _applyZoomFix(),
-          onWebResourceError: (error) {
-            // 只有主文档失败才整页报错，子资源失败忽略
-            if (error.isForMainFrame == false) return;
-            if (!mounted) return;
-            setState(() => _loadError = error.description);
-          },
-        ),
-      )
-      ..enableZoom(true);
-    _timer = Timer.periodic(_pollInterval, (_) => _poll());
-    unawaited(_prepareAndLoad());
+    _web
+      ..onProgress = _handleProgress
+      ..onError = _handleLoadError
+      ..onPageFinished = () => unawaited(_applyZoomFix());
+    unawaited(_boot());
     WidgetsBinding.instance.addPostFrameCallback((_) => _showIntroDialogs());
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    unawaited(_web.dispose());
     super.dispose();
   }
 
-  /// 网页登录会复用同一个 WebView 配置；如果不先清掉上一个账号的 Cookie
-  /// 和 localStorage，站点会直接进入已登录状态，导致永远登录不到第二个账号。
-  Future<void> _prepareAndLoad() async {
+  /// 初始化平台 WebView（Windows 需要 WebView2 Runtime），再清会话并加载登录页。
+  Future<void> _boot() async {
     try {
-      await _cookieChannel.invokeMethod<void>('clearCookies');
-    } catch (_) {
-      // 某些平台没有原生 CookieManager；继续尝试 WebView 自身清理。
+      await _web.initialize();
+      await _web.setUserAgent(spec.userAgent);
+      if (!mounted) return;
+      setState(() => _webReady = true);
+      await _web.prepareLogin(Uri.parse(spec.loginUrl));
+      if (!mounted) return;
+      _startPolling();
+    } on LoginWebViewUnavailable catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = error.message;
+        _runtimeMissing = error.runtimeMissing;
+      });
+    } on LoginWebViewException catch (error) {
+      if (!mounted) return;
+      setState(() => _loadError = error.message);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _loadError = '网页加载失败：$error');
     }
-    try {
-      await _controller.clearLocalStorage();
-      await _controller.clearCache();
-    } catch (_) {
-      // 清理失败不阻断登录；至少保证 Cookie 已尝试清除。
-    }
+  }
+
+  void _startPolling() {
+    _timer ??= Timer.periodic(_pollInterval, (_) => _poll());
+  }
+
+  void _handleProgress(double? value) {
     if (!mounted) return;
-    await _controller.loadRequest(Uri.parse(spec.loginUrl));
+    setState(() {
+      _progress = value;
+      if (value == 1) _loadError = null;
+    });
+  }
+
+  void _handleLoadError(String message) {
+    if (!mounted) return;
+    setState(() => _loadError = message);
   }
 
   /// 进入页面先弹风控提示（百度），确认后再弹登录教程（避免两个弹窗叠层）。
@@ -178,7 +187,7 @@ class _WebLoginPageState extends State<WebLoginPage> {
   /// 只能在页面侧把站点的 viewport 限制放宽（部分站点用 touch-action 拦截手势，仍可能无效）。
   Future<void> _applyZoomFix() async {
     try {
-      await _controller.runJavaScript(_zoomFixScript);
+      await _web.runJavaScript(_zoomFixScript);
     } catch (_) {
       // 注入失败不影响登录流程
     }
@@ -224,17 +233,14 @@ class _WebLoginPageState extends State<WebLoginPage> {
 
   Future<Map<String, String>?> _sample() async {
     if (spec.source == CredentialSource.cookie) {
-      // 官方 webview 包读不到 HttpOnly Cookie，走原生 CookieManager
-      final cookie = await _cookieChannel.invokeMethod<String>('getCookie', {
-        'url': spec.loginUrl,
-      });
-      if (cookie == null || cookie.isEmpty) return null;
+      final cookie = await _web.readCookieHeader(spec.loginUrl);
+      if (cookie.isEmpty) return null;
       return {'cookie': cookie};
     }
 
     final script = spec.sampleScript;
     if (script != null) {
-      final raw = await _controller.runJavaScriptReturningResult(script);
+      final raw = await _web.runJavaScriptResult(script);
       final decoded = _decodeJsValue(raw);
       if (decoded.isEmpty) return null;
       final parsed =
@@ -248,7 +254,7 @@ class _WebLoginPageState extends State<WebLoginPage> {
               "var k=localStorage.key(i);if(k&&k.indexOf('$key')===0)"
               "return encodeURIComponent(localStorage.getItem(k));}return '';})()"
         : "encodeURIComponent(localStorage.getItem('$key')||'')";
-    final raw = await _controller.runJavaScriptReturningResult(source);
+    final raw = await _web.runJavaScriptResult(source);
     final decoded = _decodeJsValue(raw);
     if (decoded.isEmpty) return null;
     return {'accessToken': decoded};
@@ -401,7 +407,14 @@ class _WebLoginPageState extends State<WebLoginPage> {
       _loadError = null;
       _progress = 0;
     });
-    _controller.reload();
+    unawaited(_web.reload());
+    _startPolling();
+  }
+
+  Future<void> _openWebView2Download() async {
+    await openExternalUrl(
+      'https://developer.microsoft.com/microsoft-edge/webview2/',
+    );
   }
 
   @override
@@ -437,16 +450,25 @@ class _WebLoginPageState extends State<WebLoginPage> {
       ),
       body: Column(
         children: [
-          // 页面加载进度：不显示进度就等于白屏，用户会以为卡死
-          if (_progress < 1 && _loadError == null)
+          // 页面加载进度：WebView2 没有百分比时显示不确定进度。
+          if (_progress != 1 && _loadError == null)
             LinearProgressIndicator(value: _progress, minHeight: 2),
           Expanded(
             child: Stack(
               children: [
-                WebViewWidget(controller: _controller),
+                if (_webReady) _web.build(context),
                 if (_loadError != null)
-                  _LoadErrorView(message: _loadError!, onRetry: _reload)
-                else if (_progress <= 0.05)
+                  _LoadErrorView(
+                    message: _loadError!,
+                    runtimeMissing: _runtimeMissing,
+                    onInstallRuntime: _runtimeMissing
+                        ? () => unawaited(_openWebView2Download())
+                        : null,
+                    onManualLogin: _saving ? null : _openPasteDialog,
+                    onRetry: _webReady ? _reload : () => unawaited(_boot()),
+                  )
+                else if (!_webReady ||
+                    (_progress != null && _progress! <= 0.05))
                   ColoredBox(
                     color: theme.colorScheme.surface,
                     child: const Center(child: CircularProgressIndicator()),
@@ -461,10 +483,19 @@ class _WebLoginPageState extends State<WebLoginPage> {
 }
 
 class _LoadErrorView extends StatelessWidget {
-  const _LoadErrorView({required this.message, required this.onRetry});
+  const _LoadErrorView({
+    required this.message,
+    required this.onRetry,
+    this.runtimeMissing = false,
+    this.onInstallRuntime,
+    this.onManualLogin,
+  });
 
   final String message;
   final VoidCallback onRetry;
+  final bool runtimeMissing;
+  final VoidCallback? onInstallRuntime;
+  final VoidCallback? onManualLogin;
 
   @override
   Widget build(BuildContext context) {
@@ -472,12 +503,16 @@ class _LoadErrorView extends StatelessWidget {
     return ColoredBox(
       color: theme.colorScheme.surface,
       child: Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(32),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.cloud_off, size: 48, color: theme.colorScheme.error),
+              Icon(
+                runtimeMissing ? Icons.web_asset_off : Icons.cloud_off,
+                size: 48,
+                color: theme.colorScheme.error,
+              ),
               const SizedBox(height: 12),
               Text('网页加载失败', style: theme.textTheme.titleMedium),
               const SizedBox(height: 6),
@@ -490,14 +525,38 @@ class _LoadErrorView extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                '若这个平台在本地访问不了（例如被墙的境外站点），请先连上代理再重试',
+                runtimeMissing
+                    ? '安装 WebView2 Runtime 后即可在应用内登录；也可以直接改用 Cookie / Token 登录。'
+                    : '若这个平台在本地访问不了（例如被墙的境外站点），请先连上代理再重试',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
               const SizedBox(height: 16),
-              FilledButton(onPressed: onRetry, child: const Text('重试')),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  if (onInstallRuntime != null)
+                    FilledButton.icon(
+                      onPressed: onInstallRuntime,
+                      icon: const Icon(Icons.download, size: 18),
+                      label: const Text('下载 WebView2'),
+                    ),
+                  if (onManualLogin != null)
+                    OutlinedButton.icon(
+                      onPressed: onManualLogin,
+                      icon: const Icon(Icons.content_paste, size: 18),
+                      label: const Text('手动粘贴凭证'),
+                    ),
+                  FilledButton.tonal(
+                    onPressed: onRetry,
+                    child: const Text('重试'),
+                  ),
+                ],
+              ),
             ],
           ),
         ),

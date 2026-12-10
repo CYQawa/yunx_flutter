@@ -363,44 +363,6 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, AUTH_BACKUP_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "encrypt" -> {
-                        val password = call.argument<String>("password")
-                        val content = call.argument<String>("content")
-                        if (password == null || content == null) {
-                            result.error("bad_args", "password/content required", null)
-                            return@setMethodCallHandler
-                        }
-                        Thread {
-                            try {
-                                val encrypted = AuthBackupCrypto.encrypt(
-                                    password,
-                                    content.toByteArray(Charsets.UTF_8),
-                                )
-                                runOnUiThread { result.success(encrypted) }
-                            } catch (e: Exception) {
-                                runOnUiThread { result.error("encrypt_failed", e.message, null) }
-                            }
-                        }.start()
-                    }
-                    "decrypt" -> {
-                        val password = call.argument<String>("password")
-                        val content = call.argument<String>("content")
-                        if (password == null || content == null) {
-                            result.error("bad_args", "password/content required", null)
-                            return@setMethodCallHandler
-                        }
-                        Thread {
-                            try {
-                                val plain = String(
-                                    AuthBackupCrypto.decrypt(password, content),
-                                    Charsets.UTF_8,
-                                )
-                                runOnUiThread { result.success(plain) }
-                            } catch (e: Exception) {
-                                runOnUiThread { result.error("decrypt_failed", e.message, null) }
-                            }
-                        }.start()
-                    }
                     "saveToDownloads" -> {
                         val name = call.argument<String>("name")
                         val content = call.argument<String>("content")

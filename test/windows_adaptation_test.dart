@@ -108,8 +108,13 @@ void main() {
     expect(find.text('打开下载文件夹'), findsOneWidget);
     expect(find.text('完成后打开文件夹'), findsOneWidget);
     expect(find.text('链接打开'), findsNothing);
-    expect(find.text('认证备份'), findsNothing);
     expect(find.text('检查更新'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('认证备份'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('认证备份'), findsOneWidget);
   });
 
   testWidgets('Windows 主题页隐藏 Android 桌面图标设置', (tester) async {

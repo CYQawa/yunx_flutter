@@ -170,21 +170,20 @@ class _SettingsPageState extends State<SettingsPage> {
                 : (v) => unawaited(settings.setOpenFolderAfterDownload(v)),
           ),
         ]),
-      if (!desktop)
-        _Group('认证备份', [
-          _Item(
-            icon: Icons.upload_file_outlined,
-            title: '导出认证信息',
-            subtitle: '使用至少 8 位口令加密网盘与视频平台的 Cookie/JWT 后导出',
-            onTap: _exportAuth,
-          ),
-          _Item(
-            icon: Icons.download_outlined,
-            title: '导入认证信息',
-            subtitle: '选择加密或明文的认证备份文件，恢复网盘与视频平台登录',
-            onTap: _importAuth,
-          ),
-        ]),
+      _Group('认证备份', [
+        _Item(
+          icon: Icons.upload_file_outlined,
+          title: '导出认证信息',
+          subtitle: '使用至少 8 位口令加密网盘与视频平台的 Cookie/JWT 后导出',
+          onTap: _exportAuth,
+        ),
+        _Item(
+          icon: Icons.download_outlined,
+          title: '导入认证信息',
+          subtitle: '选择加密或明文的认证备份文件，恢复网盘与视频平台登录',
+          onTap: _importAuth,
+        ),
+      ]),
       if (!desktop)
         _Group('链接唤起', [
           _Item(
@@ -461,7 +460,7 @@ class _SettingsPageState extends State<SettingsPage> {
     }
     final result = await showExportAuthDialog(context, service);
     if (!mounted || result == null) return;
-    showYunxSnackBar(context, result.error ?? '已加密导出到下载目录');
+    showYunxSnackBar(context, result.error ?? '认证信息已加密导出');
   }
 
   Future<void> _importAuth() async {

@@ -34,5 +34,5 @@ abstract final class AppPlatform {
 
   static bool get supportsAndroidSystemSettings => isAndroid;
 
-  static bool get supportsWebView => isAndroid || isIOS;
+  static bool get supportsWebView => isAndroid || isIOS || isWindows;
 }
