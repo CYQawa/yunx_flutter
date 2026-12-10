@@ -23,6 +23,7 @@ import 'data/log/app_log.dart';
 import 'data/network/network_tls.dart';
 import 'data/network/pan123_device_id.dart';
 import 'data/system/deep_links.dart';
+import 'features/player/media_player_bootstrap.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -34,6 +35,7 @@ Future<void> main() async {
   }
   installNetworkTlsOverrides();
   await AppLog.instance.init();
+  MediaPlayerBootstrap.ensureInitialized();
   unawaited(DeepLinkService.instance.start());
 
   FlutterError.onError = (details) {

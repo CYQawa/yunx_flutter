@@ -22,6 +22,7 @@ import 'package:yunx/data/network/video/video_parser.dart';
 import 'package:yunx/data/network/video/video_parsers.dart';
 import 'package:yunx/data/network/video/video_platform.dart';
 import 'package:yunx/data/network/video/video_webview.dart';
+import 'package:yunx/features/player/media_playback_source.dart';
 import 'package:yunx/features/resolve/resolve_page.dart';
 import 'package:yunx/features/resolve/video_result_page.dart';
 
@@ -377,6 +378,55 @@ void main() {
     expect(parser.calls, 1);
     expect(find.text('作品/标题'), findsWidgets);
     expect(find.text('下载全部 2 项'), findsOneWidget);
+    await database.close();
+  });
+  testWidgets('首条视频先显示播放位，点击后才创建在线播放器', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final database = AppDatabase.memory();
+    final accounts = AccountRepository(database);
+    final parser = _FakeParser();
+    final repository = VideoParseRepository(
+      accounts: accounts,
+      parsers: VideoParsers(parsers: [parser]),
+    );
+    final link = VideoLinkParser.parse(
+      'https://www.bilibili.com/video/BV1xx411c7mD',
+    )!;
+    final sources = <MediaPlaybackSource>[];
+    bool? capturedAutoPlay;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(brightness: Brightness.light),
+        home: VideoResultPage(
+          link: link,
+          repository: repository,
+          playerBuilder: (source, {bool autoPlay = true}) {
+            sources.add(source);
+            capturedAutoPlay = autoPlay;
+            return const ColoredBox(
+              key: ValueKey('fake-result-player'),
+              color: Colors.black,
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('点击在线播放'), findsOneWidget);
+    expect(sources, isEmpty);
+    expect(find.byKey(const ValueKey('fake-result-player')), findsNothing);
+
+    await tester.tap(find.text('点击在线播放'));
+    await tester.pump();
+
+    expect(sources, hasLength(1));
+    expect(sources.single.url, 'https://cdn.example.com/video.mp4');
+    expect(capturedAutoPlay, isTrue);
+    expect(find.byKey(const ValueKey('fake-result-player')), findsOneWidget);
     await database.close();
   });
 }

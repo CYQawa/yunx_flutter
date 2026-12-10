@@ -209,12 +209,18 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
       );
       if (!mounted) return;
       setState(() => _busyMessage = null);
+      final headers = buildDownloadHeaders(
+        platform: widget.platform,
+        account: widget.account,
+        link: link,
+      );
       await Navigator.of(context).push<void>(
         MaterialPageRoute(
           builder: (_) => PreviewPage(
             fileName: file.name,
             url: link.url,
-            headers: link.cookie.isEmpty ? const {} : {'Cookie': link.cookie},
+            headers: headers,
+            isHls: link.isHls,
           ),
         ),
       );

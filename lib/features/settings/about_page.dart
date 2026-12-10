@@ -39,8 +39,8 @@ class AboutPage extends StatelessWidget {
       '视频链接解析',
       '抖音 / 快手 / 微博 / AcFun 免登录；小红书需登录后解析；哔哩哔哩登录后画质更高，Pixiv 未登录只能解析部分公开作品、粘贴浏览器 Cookie 后可解析全部作品',
     ),
-    ('在线预览与播放', '图片 / 视频 / 音频在线看（自动带请求头），网盘里的文本文件也能打开'),
-    ('音视频合轨', '哔哩哔哩高清是音视频分轨的，应用内部合轨，不需要额外装 ffmpeg'),
+    ('在线预览与播放', '图片 / 文本在线查看；视频 / 音频使用内置播放器，支持进度、倍速、音量、全屏与 HLS'),
+    ('多格式播放', '基于 media_kit / libmpv，自动带上 Referer、User-Agent、Cookie 等请求头'),
     ('高速分片下载', '多线程并发 + 断点续传，充分利用带宽'),
     ('取链即删', '转存后立即清理，不留残留'),
     ('凭证本地化', 'Cookie 加密落库，仅存本机'),
@@ -54,6 +54,7 @@ class AboutPage extends StatelessWidget {
     'Dio',
     'Gopeed',
     'WebView',
+    'media_kit',
     'AGPL-3.0',
   ];
 

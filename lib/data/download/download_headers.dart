@@ -21,13 +21,11 @@ import '../network/uc_constants.dart';
 import '../network/xunlei_api.dart';
 import 'download_models.dart';
 
-/// 直链与请求头必须成对传递，避免多账号之间串 Cookie。
-DownloadRequest buildDownloadRequest({
+/// 按平台组装直链请求头；下载与在线预览必须共用这一份。
+Map<String, String> buildDownloadHeaders({
   required SharePlatform platform,
   Account? account,
   required DownloadLink link,
-  String? fileName,
-  int? size,
 }) {
   final headers = <String, String>{};
   final cookie = account?.cookie;
@@ -86,10 +84,25 @@ DownloadRequest buildDownloadRequest({
       if (cookie != null && cookie.isNotEmpty) headers['Cookie'] = cookie;
       headers['User-Agent'] = 'YunX';
   }
+  return headers;
+}
+
+/// 直链与请求头必须成对传递，避免多账号之间串 Cookie。
+DownloadRequest buildDownloadRequest({
+  required SharePlatform platform,
+  Account? account,
+  required DownloadLink link,
+  String? fileName,
+  int? size,
+}) {
   return DownloadRequest(
     url: link.url,
     fileName: fileName ?? link.fileName,
-    headers: headers,
+    headers: buildDownloadHeaders(
+      platform: platform,
+      account: account,
+      link: link,
+    ),
     platform: platform.name,
     accountId: account?.id,
     cleanupDirFid: link.cleanupDirFid,

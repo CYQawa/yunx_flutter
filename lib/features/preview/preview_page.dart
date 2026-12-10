@@ -6,27 +6,40 @@
  * 详见项目根目录 LICENSE。
  */
 
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/theme/app_theme.dart';
 import '../../data/network/http_client.dart';
 import '../../data/system/open_url.dart';
 import '../../ui/snackbar.dart';
+import '../player/media_playback_source.dart';
+import '../player/media_player_view.dart';
 import 'preview_kind.dart';
 
-/// 在线预览：图片/文本直接渲染；视频/音频提供外部打开（不引入额外播放器依赖）。
+/// 在线预览：图片/文本直接渲染，视频/音频用内置播放器播放。
 class PreviewPage extends StatefulWidget {
   const PreviewPage({
     super.key,
     required this.fileName,
     required this.url,
     this.headers = const {},
+    this.isHls = false,
+    this.playerBuilder,
   });
 
   final String fileName;
   final String url;
   final Map<String, String> headers;
+
+  /// UC 等平台的转码流地址不一定带 `.m3u8` 后缀。
+  final bool isHls;
+
+  /// 测试注入假播放器，避免加载 native media_kit。
+  final MediaPlayerBuilder? playerBuilder;
 
   @override
   State<PreviewPage> createState() => _PreviewPageState();
@@ -90,17 +103,56 @@ class _PreviewPageState extends State<PreviewPage> {
   @override
   Widget build(BuildContext context) {
     final kind = _kind;
-    return Scaffold(
-      backgroundColor:
-          kind == PreviewKind.image ? Colors.black : null,
+    final dark =
+        kind == PreviewKind.image ||
+        kind == PreviewKind.video ||
+        kind == PreviewKind.audio;
+    final scaffold = Scaffold(
+      backgroundColor: dark ? Colors.black : null,
       appBar: AppBar(
-        title: Text(widget.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
-        backgroundColor:
-            kind == PreviewKind.image ? Colors.black54 : null,
-        foregroundColor: kind == PreviewKind.image ? Colors.white : null,
+        title: Text(
+          widget.fileName,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        backgroundColor: dark ? Colors.black : null,
+        foregroundColor: dark ? Colors.white : null,
+        surfaceTintColor: dark ? Colors.transparent : null,
+        actions: kind == PreviewKind.video || kind == PreviewKind.audio
+            ? [_mediaMenu()]
+            : null,
       ),
       body: _buildBody(context, kind),
     );
+    if (!dark) return scaffold;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: systemBarStyleFor(Brightness.dark),
+      child: scaffold,
+    );
+  }
+
+  Widget _mediaMenu() {
+    return PopupMenuButton<String>(
+      tooltip: '更多',
+      icon: const Icon(Icons.more_vert),
+      onSelected: (value) {
+        if (value == 'copy') {
+          unawaited(_copyUrl());
+        } else if (value == 'external') {
+          unawaited(openExternalUrl(widget.url));
+        }
+      },
+      itemBuilder: (context) => const [
+        PopupMenuItem(value: 'copy', child: Text('复制直链')),
+        PopupMenuItem(value: 'external', child: Text('用系统播放器打开')),
+      ],
+    );
+  }
+
+  Future<void> _copyUrl() async {
+    await Clipboard.setData(ClipboardData(text: widget.url));
+    if (!mounted) return;
+    showYunxSnackBar(context, '直链已复制');
   }
 
   Widget _buildBody(BuildContext context, PreviewKind? kind) {
@@ -111,9 +163,23 @@ class _PreviewPageState extends State<PreviewPage> {
     return switch (kind) {
       PreviewKind.image => _image(),
       PreviewKind.text => _textView(context),
-      PreviewKind.video || PreviewKind.audio => _external(context, kind!),
+      PreviewKind.video || PreviewKind.audio => _player(kind!),
       _ => _unsupported(context),
     };
+  }
+
+  Widget _player(PreviewKind kind) {
+    final source = MediaPlaybackSource(
+      url: widget.url,
+      kind: kind == PreviewKind.audio
+          ? MediaPlaybackKind.audio
+          : MediaPlaybackKind.video,
+      title: widget.fileName,
+      headers: widget.headers,
+      isHls: widget.isHls,
+    );
+    final builder = widget.playerBuilder ?? defaultMediaPlayerBuilder;
+    return builder(source, autoPlay: true);
   }
 
   Widget _image() {
@@ -129,9 +195,8 @@ class _PreviewPageState extends State<PreviewPage> {
             if (progress == null) return child;
             return const Center(child: CircularProgressIndicator());
           },
-          errorBuilder: (_, _, _) => const _ErrorView(
-            message: '图片加载失败，可能直链已过期',
-          ),
+          errorBuilder: (_, _, _) =>
+              const _ErrorView(message: '图片加载失败，可能直链已过期'),
         ),
       ),
     );
@@ -153,64 +218,12 @@ class _PreviewPageState extends State<PreviewPage> {
     );
   }
 
-  Widget _external(BuildContext context, PreviewKind kind) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              kind == PreviewKind.video
-                  ? Icons.play_circle_outline
-                  : Icons.audiotrack_outlined,
-              size: 64,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              kind == PreviewKind.video ? '视频预览' : '音频预览',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '当前版本不内置媒体播放器，可调用系统浏览器播放该直链。',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-            ),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: () async {
-                await openExternalUrl(widget.url);
-              },
-              icon: const Icon(Icons.open_in_new),
-              label: const Text('用系统播放器打开'),
-            ),
-            const SizedBox(height: 8),
-            TextButton.icon(
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: widget.url));
-                if (!context.mounted) return;
-                showYunxSnackBar(context, '直链已复制');
-              },
-              icon: const Icon(Icons.copy, size: 18),
-              label: const Text('复制直链'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _unsupported(BuildContext context) {
     return Center(
       child: Text(
         '该文件类型暂不支持在线预览',
-        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
+        style: Theme.of(context).textTheme.bodyMedium
+            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
       ),
     );
   }

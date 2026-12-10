@@ -31,12 +31,15 @@ import '../../ui/snackbar.dart';
 import '../login/login_registry.dart';
 import '../login/manual_cookie_page.dart';
 import '../login/web_login_page.dart';
+import '../player/media_playback_source.dart';
+import '../player/media_player_page.dart';
+import '../player/media_player_view.dart';
 import 'video_webview_runner.dart';
 
 /// 视频解析结果页。
 ///
 /// 七个平台共用一个页面：加载时按平台展示品牌色和进度提示，成功后按「视频卡片 /
-/// 图片网格」组织，所有下载入口都走统一下载队列。视频在线播放按需求留到后续。
+/// 图片网格」组织，所有下载入口都走统一下载队列；视频可在结果页直接在线播放。
 class VideoResultPage extends StatefulWidget {
   const VideoResultPage({
     super.key,
@@ -45,6 +48,7 @@ class VideoResultPage extends StatefulWidget {
     this.bookmarks,
     this.history,
     this.onDownload,
+    this.playerBuilder,
   });
 
   final DetectedVideoLink link;
@@ -54,6 +58,9 @@ class VideoResultPage extends StatefulWidget {
 
   /// 测试或外部调用方可注入下载动作；为空时使用全局 [DownloadScope]。
   final Future<void> Function(List<DownloadRequest> requests)? onDownload;
+
+  /// 测试注入假播放器，避免 Widget 测试加载 native media_kit。
+  final MediaPlayerBuilder? playerBuilder;
 
   static Route<void> route({
     required DetectedVideoLink link,
@@ -184,6 +191,18 @@ class _VideoResultPageState extends State<VideoResultPage> {
     if (!mounted) return;
     showYunxSnackBar(context, '登录成功，正在重新解析');
     await _load();
+  }
+
+  Future<void> _playMedia(VideoMedia media) async {
+    final result = _result;
+    if (result == null || media.url.trim().isEmpty) return;
+    final source = buildVideoPlaybackSource(result, media);
+    await Navigator.of(context).push<void>(
+      MediaPlayerPage.route(
+        source: source,
+        playerBuilder: widget.playerBuilder,
+      ),
+    );
   }
 
   Future<void> _downloadMedia(VideoMedia media) async {
@@ -459,9 +478,11 @@ class _VideoResultPageState extends State<VideoResultPage> {
       account: _account,
       onLogin: _login,
       onDownloadMedia: _downloadMedia,
+      onPlayMedia: _playMedia,
       busy: _downloading,
       onCopyText: _copyText,
       onCopyValue: _copyValue,
+      playerBuilder: widget.playerBuilder,
     );
   }
 }
@@ -473,18 +494,22 @@ class _ResultView extends StatelessWidget {
     required this.account,
     required this.onLogin,
     required this.onDownloadMedia,
+    required this.onPlayMedia,
     required this.busy,
     required this.onCopyText,
     required this.onCopyValue,
+    required this.playerBuilder,
   });
 
   final VideoParseResult result;
   final Account? account;
   final Future<void> Function() onLogin;
   final Future<void> Function(VideoMedia media) onDownloadMedia;
+  final Future<void> Function(VideoMedia media) onPlayMedia;
   final bool busy;
   final Future<void> Function([String? text]) onCopyText;
   final Future<void> Function(String value, String label) onCopyValue;
+  final MediaPlayerBuilder? playerBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -503,6 +528,13 @@ class _ResultView extends StatelessWidget {
     ];
     final hasMotion = images.any((media) => media.motionUrl.isNotEmpty);
     final showLoginHint = result.platform.needsLogin && account == null;
+    VideoMedia? firstVideo;
+    for (final media in videos) {
+      if (media.url.trim().isNotEmpty) {
+        firstVideo = media;
+        break;
+      }
+    }
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
@@ -525,6 +557,13 @@ class _ResultView extends StatelessWidget {
                 ),
                 const SizedBox(height: 14),
                 _MetaRow(result: result, account: account, onCopy: onCopyValue),
+                if (firstVideo != null) ...[
+                  const SizedBox(height: 14),
+                  _InlineVideo(
+                    source: buildVideoPlaybackSource(result, firstVideo),
+                    playerBuilder: playerBuilder,
+                  ),
+                ],
                 if (showLoginHint) ...[
                   const SizedBox(height: 14),
                   _HintBanner(
@@ -572,6 +611,7 @@ class _ResultView extends StatelessWidget {
                     _VideoCard(
                       media: media,
                       busy: busy,
+                      onPlay: () => onPlayMedia(media),
                       onDownload: () => onDownloadMedia(media),
                     ),
                     const SizedBox(height: 10),
@@ -620,6 +660,7 @@ class _ResultView extends StatelessWidget {
                     _VideoCard(
                       media: media,
                       busy: busy,
+                      onPlay: () => onPlayMedia(media),
                       onDownload: () => onDownloadMedia(media),
                     ),
                     const SizedBox(height: 10),
@@ -661,6 +702,126 @@ class _ResultView extends StatelessWidget {
       _ => '登录后可以提升解析成功率。',
     };
   }
+}
+
+/// 结果页里第一条视频的播放位：先显示海报，点击后才创建解码器。
+class _InlineVideo extends StatefulWidget {
+  const _InlineVideo({required this.source, required this.playerBuilder});
+
+  final MediaPlaybackSource source;
+  final MediaPlayerBuilder? playerBuilder;
+
+  @override
+  State<_InlineVideo> createState() => _InlineVideoState();
+}
+
+class _InlineVideoState extends State<_InlineVideo> {
+  bool _started = false;
+
+  @override
+  void didUpdateWidget(covariant _InlineVideo oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.source.url != widget.source.url ||
+        oldWidget.source.isHls != widget.source.isHls) {
+      _started = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final player = _started
+        ? widget.playerBuilder?.call(widget.source, autoPlay: true) ??
+              MediaPlayerView(
+                source: widget.source,
+                autoPlay: true,
+                enableShortcuts: false,
+                compact: true,
+              )
+        : _poster(context);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: AspectRatio(
+        aspectRatio: 16 / 9,
+        child: KeyedSubtree(key: const ValueKey('inline-video'), child: player),
+      ),
+    );
+  }
+
+  Widget _poster(BuildContext context) {
+    return Material(
+      color: Colors.black,
+      child: InkWell(
+        onTap: () => setState(() => _started = true),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF151A21), Color(0xFF050607)],
+                ),
+              ),
+            ),
+            Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.play_circle_fill_rounded,
+                    size: 58,
+                    color: Colors.white,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '点击在线播放',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            if (widget.source.subtitle.isNotEmpty)
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 12,
+                child: Text(
+                  widget.source.subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 把解析结果里的 [VideoMedia] 转成播放器来源。
+MediaPlaybackSource buildVideoPlaybackSource(
+  VideoParseResult result,
+  VideoMedia media,
+) {
+  final detail = [
+    if (media.quality.isNotEmpty) media.quality,
+    if (media.isHls) 'HLS',
+    if (media.size > 0) formatBytes(media.size),
+  ].join(' · ');
+  return MediaPlaybackSource(
+    url: media.url,
+    kind: media.kind == VideoMediaKind.audio
+        ? MediaPlaybackKind.audio
+        : MediaPlaybackKind.video,
+    title: media.fileName.trim().isEmpty ? result.displayTitle : media.fileName,
+    subtitle: detail,
+    artworkUrl: _secureUrl(result.cover),
+    artworkHeaders: media.headers,
+    headers: media.headers,
+    isHls: media.isHls,
+  );
 }
 
 class _LoadingView extends StatelessWidget {
@@ -1295,11 +1456,13 @@ class _VideoCard extends StatelessWidget {
   const _VideoCard({
     required this.media,
     required this.busy,
+    required this.onPlay,
     required this.onDownload,
   });
 
   final VideoMedia media;
   final bool busy;
+  final VoidCallback onPlay;
   final VoidCallback onDownload;
 
   @override
@@ -1311,12 +1474,13 @@ class _VideoCard extends StatelessWidget {
       if (media.isHls) 'HLS',
       if (media.size > 0) formatBytes(media.size),
     ].join(' · ');
+    final canPlay = media.url.trim().isNotEmpty;
     return Material(
       color: scheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(20),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: busy ? null : onDownload,
+        onTap: canPlay ? onPlay : null,
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(

@@ -14,6 +14,8 @@ void main() {
     expect(PreviewRules.kindOf('a.JPG'), PreviewKind.image);
     expect(PreviewRules.kindOf('说明.md'), PreviewKind.text);
     expect(PreviewRules.kindOf('电影.MP4'), PreviewKind.video);
+    expect(PreviewRules.kindOf('短片.M4V'), PreviewKind.video);
+    expect(PreviewRules.kindOf('手机.3GP'), PreviewKind.video);
     expect(PreviewRules.kindOf('歌.flac'), PreviewKind.audio);
     expect(PreviewRules.kindOf('安装包.apk'), isNull);
     expect(PreviewRules.canPreview('压缩包.zip'), isFalse);

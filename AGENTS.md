@@ -59,7 +59,7 @@ dart run tool/gen_icons.dart
 | `lib/data/upload/` | 上传编排（`UploadRunner`）、上传 IO 与模型 |
 | `lib/data/db/` | Drift 表定义、迁移、生成码 |
 | `lib/data/{settings,system,announcement,backup,history,log}/` | 设置、系统能力、公告、账号备份、解析历史、日志；`system/deep_links.dart` 与 `system/link_open.dart` 是 Android 链接唤起桥；`backup/auth_backup_crypto.dart` 是跨平台备份加密 |
-| `lib/features/` | 按页面拆分，页面与自己的 controller 同目录；`login/login_webview.dart` 是 Android/iOS 与 Windows WebView2 的登录适配层 |
+| `lib/features/` | 按页面拆分，页面与自己的 controller 同目录；`login/login_webview.dart` 是 Android/iOS 与 Windows WebView2 的登录适配层；`player/` 是 media_kit 在线播放器 |
 | `lib/ui/` | 跨页面复用组件（文件列表、进度、转场、格式化等） |
 | `test/` | 与 `lib/` 对应的单元测试与 Widget 测试 |
 | `android/app/src/main/kotlin/com/yunx/app/` | Kotlin 原生桥、深链接/链接唤起、前台下载服务、崩溃页 |
@@ -120,6 +120,11 @@ Gopeed 内核是 vendored 的 `android/app/libs/libgopeed.aar`（GPL-3.0），�
 - **Windows 保存逻辑在 Dart 侧**：`DownloadStorage(desktopOverride: true)` 会把文件复制到用户选择的目录，自动创建子目录并避开重名；UI 测试可用该参数覆盖平台，不需要真实 Windows 文件选择器。
 - **认证备份加密不能只改一端**：文件格式是 `Base64(magic + salt + iv + AES-GCM ciphertext/tag)`，PBKDF2-HMAC-SHA256 210000 次（V1 10000 次）。修改参数必须同时保留旧文件解密测试，否则 Android/Windows 互导会失败。
 - **Windows 登录页与视频隐藏 WebView 是两套能力**：`AppPlatform.supportsWebView` 控制网页登录；`videoWebViewAvailable` 仍只允许 Android，不要因为 Windows 登录可用就把抖音隐藏 WebView 打开。
+- **播放器请求头必须与下载一致**：`data/download/download_headers.dart` 的 `buildDownloadHeaders` 同时服务下载和预览；不要在新预览入口里只传 `Cookie`。带 `Referer` / `Cookie` / UA 的直链少一个头就是 403/黑屏。
+- **HLS 不一定带 `.m3u8` 后缀**：`MediaPlaybackSource.isHls` 为真时需要给 `NativePlayer` 设置 `demuxer-lavf-format=hls`；只靠 URL 后缀会漏掉 UC 等平台的转码流。
+- **播放器控制层不要 import `flutter/material.dart`**：应用主题由 `material_ui` 提供，media_kit 自带 Material 控件会拿不到主题。`features/player/player_chrome.dart` 使用 `material_ui`，并套透明 `Material` 以便全屏路由里的 Ink 正常工作。
+- **退出播放器全屏要恢复 edge-to-edge**：media_kit 默认的 `onExitFullscreen` 会切到 `SystemUiMode.manual`，必须在 `MediaKitPlaybackController` 的自定义退出回调里恢复 `SystemUiMode.edgeToEdge`，否则之前修好的状态栏问题会复发。
+- **media_kit 依赖是临时固定 fork**：pub.dev 1.2.6 未适配 Flutter 3.50，且 release 存在 `Player.dispose` 崩溃；`pubspec.yaml` 的 `dependency_overrides` 固定到包含上游 #1435/#1490 的 commit。上游正式发版后应删除 override，不要随手升级。
 - **安装 APK 必须拿到真实文件路径**：`file://` 传给 FileProvider 前要先 `Uri.parse(uri).path`；直接把 `File('file://...')` 交给 FileProvider 会抛 `Failed to find configured root`，安装器拉不起来（修复在 `MainActivity.installDownloadedApk`）。安装还需要 `REQUEST_INSTALL_PACKAGES` 与系统「安装未知应用」授权；原生返回 `ok / permission_required / not_found`，Dart 映射为 `ApkInstallResult`。
 - **明文 HTTP 需要白名单**：`android/app/src/main/res/xml/network_security_config.xml` 只放行了公告服务和本机回环地址；新接口用 HTTP 必须加域，正式接口应走 HTTPS。
 - **下载主流程是 Gopeed**（`GopeedEngine` + 原生 AAR）。`data/download/download_engine.dart`、`hls_downloader.dart` 是纯 Dart 的早期实现，目前只被测试引用，改下载行为不要改错地方。
@@ -139,4 +144,4 @@ Gopeed 内核是 vendored 的 `android/app/libs/libgopeed.aar`（GPL-3.0），�
 ## 与原版对齐
 
 - 行为、文案、错误提示、请求字段与签名算法以 Kotlin 原版为准，不要自创实现；原版没有的能力就不要假装支持。
-- 第三方组件（Gopeed）是 GPL-3.0，分发时保留上游获取方式说明。
+- 第三方组件（Gopeed）是 GPL-3.0，media_kit 是 MIT；分发时保留各自上游获取方式与运行库许可证说明。

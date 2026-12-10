@@ -49,6 +49,9 @@ dependencies:
   file_picker: ^13.4.1
   mime: ^2.1.0
   cryptography: ^2.9.0
+  media_kit: ^1.2.6
+  media_kit_video: ^2.0.1
+  media_kit_libs_video: ^1.0.7
 
 dev_dependencies:
   flutter_test:
@@ -109,3 +112,23 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+# Flutter 3.50 适配：pub.dev 上的 media_kit 1.2.6 早于 Flutter 3.50 的平台适配，
+# 且 release 下 Player.dispose 存在已知 SIGABRT（上游 #1443/#1477）。这里临时固定到
+# 包含上游 #1435 与 #1490 修复的 commit；上游正式版发布后应删除以下 override。
+dependency_overrides:
+  media_kit:
+    git:
+      url: https://github.com/gauravmehta13/media-kit.git
+      ref: 3caafd1baaebb6e94c980c373dc6f18571ebaf5a
+      path: media_kit
+  media_kit_video:
+    git:
+      url: https://github.com/gauravmehta13/media-kit.git
+      ref: 3caafd1baaebb6e94c980c373dc6f18571ebaf5a
+      path: media_kit_video
+  media_kit_libs_android_video:
+    git:
+      url: https://github.com/gauravmehta13/media-kit.git
+      ref: 3caafd1baaebb6e94c980c373dc6f18571ebaf5a
+      path: libs/android/media_kit_libs_android_video

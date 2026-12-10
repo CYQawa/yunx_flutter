@@ -18,7 +18,8 @@ abstract final class PreviewRules {
     'c', 'h', 'cpp', 'sh', 'conf', 'toml',
   };
   static const _videos = {
-    'mp4', 'mkv', 'webm', 'mov', 'avi', 'flv', 'ts', 'm3u8', 'wmv', 'rmvb',
+    'mp4', 'm4v', 'mkv', 'webm', 'mov', 'avi', 'flv', 'ts', 'm3u8',
+    'wmv', 'rmvb', '3gp',
   };
   static const _audios = {
     'mp3', 'flac', 'm4a', 'aac', 'wav', 'ogg', 'opus', 'wma', 'ape',
