@@ -48,7 +48,7 @@ android {
         applicationId = "com.yunx.flutter"
         minSdk = 24
         targetSdk = 34
-        // 版本号取自 pubspec.yaml，与 Android 原项目保持一致（1.3.1 / 15）
+        // 版本号取自 pubspec.yaml：versionName 1.0.0-beta / versionCode 1
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }

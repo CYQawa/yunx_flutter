@@ -87,7 +87,7 @@ void main() {
     );
 
     expect(find.text('云析'), findsOneWidget);
-    expect(find.text('YunX · v1.3.1'), findsOneWidget);
+    expect(find.text('YunX · v1.0.0-beta'), findsOneWidget);
     expect(find.text('10 大网盘'), findsOneWidget);
     expect(find.text('QQ 群 635207650'), findsOneWidget);
 

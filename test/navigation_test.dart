@@ -131,7 +131,7 @@ void main() {
     final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
     expect(rail.extended, isTrue);
     expect(find.text('云析'), findsOneWidget);
-    expect(find.text('v1.3.1'), findsOneWidget);
+    expect(find.text('v1.0.0-beta'), findsOneWidget);
   });
 
   testWidgets('矮横屏也用侧边导航', (tester) async {

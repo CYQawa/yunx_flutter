@@ -20,7 +20,7 @@
 - 目标平台是 Android 与 Windows 桌面。Windows 使用独立桌面布局、原生文件选择与 Gopeed DLL，不要删除 `windows/runner/gopeed/` 下的运行库。
 - Android 包名固定 `com.yunx.flutter`，`minSdk 24`、`targetSdk 34`。与 Kotlin 原版 `com.yunx.app` 不同，**不能覆盖升级原版**，但可与其并存；debug 变体带 `.debug` 后缀，调试时不要改包名。
 - Windows 只发布 x64；网页登录使用 `webview_flutter_windows`（Microsoft Edge WebView2），要求 Windows 10 1809+。用户机器缺少 WebView2 Runtime 时登录页必须给出安装引导和手动凭证兜底。新增登录入口时必须判断 `AppPlatform.supportsWebView`。
-- 版本号 `1.3.1 (15)` 同时写在 `pubspec.yaml` 和 `lib/core/constants.dart`，`test/pages_test.dart` 会断言，升级时三处一起改。
+- 版本号 `1.0.0-beta (1)` 同时写在 `pubspec.yaml` 和 `lib/core/constants.dart`，`test/pages_test.dart` 会断言，升级时三处一起改。
 - 主要功能已经接入，仍有细节在与原版对齐；README 是面向用户的功能与构建说明，代码结构以本文件为准。
 
 ## 常用命令

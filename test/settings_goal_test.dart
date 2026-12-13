@@ -97,7 +97,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('关于云析'), findsOneWidget);
-    expect(find.textContaining('YunX · v1.3.1 (15)'), findsOneWidget);
+    expect(find.textContaining('YunX · v1.0.0-beta (1)'), findsOneWidget);
     expect(find.text('网盘'), findsOneWidget);
     expect(find.text('视频解析'), findsOneWidget);
     await tester.scrollUntilVisible(find.textContaining('GNU AGPL-3.0'), 300);
@@ -164,7 +164,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.byType(AboutPage), findsOneWidget);
-    expect(find.textContaining('YunX · v1.3.1 (15)'), findsOneWidget);
+    expect(find.textContaining('YunX · v1.0.0-beta (1)'), findsOneWidget);
 
     await tester.tap(find.byType(BackButton));
     await tester.pump();

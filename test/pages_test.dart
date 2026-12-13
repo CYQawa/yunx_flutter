@@ -264,9 +264,9 @@ void main() {
     expect(find.byType(FloatingActionButton), findsOneWidget);
   });
 
-  test('版本号与 pubspec 对齐（1.3.1 / 15）', () {
-    expect(AppInfo.version, '1.3.1');
-    expect(AppInfo.buildNumber, 15);
+  test('版本号与 pubspec 对齐（1.0.0-beta / 1）', () {
+    expect(AppInfo.version, '1.0.0-beta');
+    expect(AppInfo.buildNumber, 1);
   });
 
   // 保证 AppShell 引用存在（导航测试里已间接覆盖）
