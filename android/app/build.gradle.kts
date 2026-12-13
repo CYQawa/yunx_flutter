@@ -48,9 +48,11 @@ android {
         applicationId = "com.yunx.flutter"
         minSdk = 24
         targetSdk = 34
-        // 版本号取自 pubspec.yaml：versionName 1.0.0-beta / versionCode 1
+        // versionCode 取自 pubspec 的 +1；versionName 不能直接用 flutter.versionName，
+        // Flutter 会把 1.0.0-beta+1 解析成 1.0。这里显式覆盖，升版本时同步
+        // pubspec.yaml、lib/core/constants.dart 与本行。
         versionCode = flutter.versionCode
-        versionName = flutter.versionName
+        versionName = "1.0.0-beta"
     }
 
     // 关掉 release 构建的 lint：当前 AGP/lint 在 JDK 21 上解析第三方插件

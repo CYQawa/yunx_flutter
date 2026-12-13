@@ -76,7 +76,7 @@ Windows 桌面版使用与 Android 相同的 Dart 业务层，并内置基于 Mi
 | 项 | 值 | 说明 |
 |---|---|---|
 | applicationId | `com.yunx.flutter` | 独立包名，不能覆盖升级 `com.yunx.app`；debug 变体带 `.debug` 后缀 |
-| versionName / Code | `1.0.0-beta` / `1` | 见 `pubspec.yaml` |
+| versionName / Code | `1.0.0-beta` / `1` | 见 `pubspec.yaml` 与 `android/app/build.gradle.kts` |
 | minSdk / targetSdk | 24 / 34 | 与 Android 版一致 |
 | 主分支 | `flutter` | `master` 留给 Android 版 |
 
