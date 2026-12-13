@@ -2,6 +2,10 @@ name: build
 
 # 手动触发：Actions 页面点 Run workflow。
 # 勾选 release 时，构建完成后把 APK 和 Windows 包发布到同一个 GitHub Release。
+#
+# 不使用 actions/upload-artifact：当前账号的 Artifact 存储配额已满，
+# 上传会直接失败。Release 模式下由 prepare 先建草稿 Release，
+# Android / Windows 构建完成后用 gh 直接往这个 Release 上传文件。
 on:
   workflow_dispatch:
     inputs:
@@ -39,9 +43,36 @@ jobs:
       - name: 单元测试
         run: flutter test --reporter expanded
 
+  # 先生成唯一的 tag；勾选 release 时创建草稿 Release，
+  # 后续两个构建 job 往同一个草稿里传文件，最后再正式发布。
+  prepare:
+    name: 准备 Release
+    needs: quality
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: 生成时间戳 tag
+        id: tag
+        run: echo "tag=build-$(date -u +%Y%m%d-%H%M%S)" >> "$GITHUB_OUTPUT"
+
+      - name: 创建草稿 Release
+        if: inputs.release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          gh release create "$TAG" \
+            --draft \
+            --prerelease \
+            --title "$TAG" \
+            --target "$GITHUB_SHA" \
+            --notes "云析 YunX 自动构建"
+
   android:
     name: Android APK
-    needs: quality
+    needs: [quality, prepare]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -109,16 +140,17 @@ jobs:
           fi
           ls -lh dist
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: yunx-android
-          path: dist/*.apk
-          if-no-files-found: error
-          retention-days: 14
+      - name: 上传 APK 到 Release
+        if: inputs.release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: gh release upload "$TAG" dist/*.apk --clobber
 
   windows:
     name: Windows 应用
-    needs: quality
+    needs: [quality, prepare]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -174,35 +206,24 @@ jobs:
           Compress-Archive -Path "$src\*" -DestinationPath "yunx-windows-x64.zip" -Force
           Get-Item yunx-windows-x64.zip | Format-List Name, Length
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: yunx-windows
-          path: yunx-windows-x64.zip
-          if-no-files-found: error
-          retention-days: 14
+      - name: 上传 Windows 包到 Release
+        if: inputs.release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: gh release upload $env:TAG yunx-windows-x64.zip --clobber
 
   release:
     name: 发布 Release
-    needs: [android, windows]
-    if: github.event_name == 'workflow_dispatch' && inputs.release
+    needs: [prepare, android, windows]
+    if: inputs.release
     runs-on: ubuntu-latest
     steps:
-      - name: 下载构建产物
-        uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-
-      - name: 生成时间戳 tag
-        id: tag
-        run: echo "tag=build-$(date -u +%Y%m%d-%H%M%S)" >> "$GITHUB_OUTPUT"
-
-      - name: 发布 GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.tag.outputs.tag }}
-          name: ${{ steps.tag.outputs.tag }}
-          target_commitish: ${{ github.sha }}
-          files: dist/*
-          prerelease: true
-          fail_on_unmatched_files: true
+      - name: 发布草稿 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: gh release edit "$TAG" --draft=false
