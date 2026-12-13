@@ -107,14 +107,20 @@ jobs:
               echo "YUNX_KEY_ALIAS=$KEY_ALIAS"
               echo "YUNX_KEY_PASSWORD=$KEY_PASSWORD"
             } >> "$GITHUB_ENV"
+            echo "SIGNED=true" >> "$GITHUB_ENV"
             echo "已配置签名证书"
           else
+            echo "SIGNED=false" >> "$GITHUB_ENV"
             echo "未配置签名证书，输出未签名 APK"
           fi
 
       # 用 gradle 而不是 flutter build apk：未签名时 gradle 稳定产出
       # app-release-unsigned.apk，而 flutter 工具只认 app-release.apk。
       # local.properties 是机器相关文件、不入库，这里按当前环境写出来。
+      #
+      # 只打 arm64，与 remote-build 一致：Flutter 的 target-platform 只裁引擎侧，
+      # 插件自带的 armeabi-v7a/x86_64 .so 由 -PyunxArm64Only=true 再排除。
+      # 不这样做会打 universal 包（约 77 MB）；arm64 单包约 40 MB。
       - name: 构建 release APK
         run: |
           set -euo pipefail
@@ -124,19 +130,52 @@ jobs:
             echo "sdk.dir=${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           } > android/local.properties
           cd android
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleRelease --no-daemon -Ptarget-platform=android-arm64 -PyunxArm64Only=true
 
       - name: 整理产物
         run: |
           set -euo pipefail
           APK=$(find build/app/outputs/apk/release -name '*.apk' | head -1)
-          test -n "$APK" || { echo "::error::未找到 release APK"; exit 1; }
-          mkdir -p dist
+          test -n "$APK" || { echo "::error::未找到 release APK"; find build/app/outputs -maxdepth 4 -type f | head -20; exit 1; }
           echo "产物: $APK"
-          if [ -f "$APK" ] && basename "$APK" | grep -q unsigned; then
-            cp "$APK" dist/yunx-release-unsigned.apk
+
+          # 版本号必须来自 pubspec：versionName 1.0.0-beta / versionCode 1
+          AAPT=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name aapt 2>/dev/null | sort | tail -1 || true)
+          if [ -n "$AAPT" ]; then
+            BADGING=$("$AAPT" dump badging "$APK")
+            echo "$BADGING" | sed -n '1,3p'
+            grep -q "versionCode='1'" <<< "$BADGING" || { echo "::error::APK versionCode 不是 1"; exit 1; }
+            grep -q "versionName='1.0.0-beta'" <<< "$BADGING" || { echo "::error::APK versionName 不是 1.0.0-beta"; exit 1; }
           else
-            cp "$APK" dist/yunx-release.apk
+            echo "::warning::未找到 aapt，跳过 APK 版本号校验"
+          fi
+
+          # 明确校验：发布包只允许 arm64-v8a，不能混入其他 ABI。
+          LIB_ENTRIES=$(unzip -l "$APK" | grep 'lib/' || true)
+          if [ -n "$LIB_ENTRIES" ]; then
+            if grep -Eq 'lib/(armeabi-v7a|x86|x86_64)/' <<< "$LIB_ENTRIES"; then
+              echo "::error::APK 包含非 arm64 ABI"
+              echo "$LIB_ENTRIES" | head -20
+              exit 1
+            fi
+            grep -q 'lib/arm64-v8a/' <<< "$LIB_ENTRIES" || {
+              echo "::error::APK 缺少 arm64-v8a"
+              exit 1
+            }
+          fi
+
+          mkdir -p dist
+          if [ "$SIGNED" = "true" ]; then
+            APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner 2>/dev/null | sort | tail -1 || true)
+            if [ -n "$APKSIGNER" ]; then
+              echo "校验 APK 签名"
+              "$APKSIGNER" verify --verbose "$APK"
+            else
+              echo "::warning::未找到 apksigner，跳过签名校验"
+            fi
+            cp "$APK" dist/yunx-release-signed.apk
+          else
+            cp "$APK" dist/yunx-release-unsigned.apk
           fi
           ls -lh dist
 

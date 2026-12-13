@@ -131,6 +131,7 @@ Gopeed 内核是 vendored 的 `android/app/libs/libgopeed.aar`（GPL-3.0），�
 - **原生异常没有控制台**：安装、权限类问题把诊断写进应用私有目录 `logs/`（安装流程写 `install.log`），「运行日志」页会一起读取。
 - **测试不要发真实网络请求**：Dio 注入 fake；MethodChannel 用 `TestDefaultBinaryMessengerBinding` mock；数据库用 `AppDatabase.memory()`。
 - 签名证书与口令不应入库，`.gitignore` 已忽略 `*.jks`、`*.keystore`、`key.properties`。
+- **Android 发布包只出 arm64**：`.github/workflows/build.yml` 用 `-Ptarget-platform=android-arm64 -PyunxArm64Only=true`，同时依赖 `android/app/build.gradle.kts` 的 `useLegacyPackaging = true`。去掉后会把 armeabi-v7a/x86_64 和插件 so 一起打进来，包体从约 40 MB 涨到约 77 MB。CI 签名依赖 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD` 四个 Secrets；`KEY_ALIAS` 必须与 JKS 中实际大小写一致，任何签名材料都不要打印、提交或写入摘要。
 - `flutter analyze` 的 `analyzer.exclude` 排除了 `build/`、`android/`、`windows/`，但 `test/` 会被检查。
 
 ## 测试

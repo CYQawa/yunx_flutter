@@ -52,7 +52,7 @@ flutter build apk --release
 flutter build windows --release
 ```
 
-APK 产物为 `build/app/outputs/flutter-apk/app-release.apk`，**未签名**，安装前需要自行签名：
+APK 产物为 `build/app/outputs/flutter-apk/app-release.apk`。本地直接构建且未提供签名环境变量时产物**未签名**，安装前需要自行签名：
 
 ```bash
 apksigner sign --ks your-release.jks \
@@ -60,6 +60,8 @@ apksigner sign --ks your-release.jks \
   --ks-pass pass:<密钥库口令> --key-pass pass:<密钥口令> \
   --out yunx-signed.apk app-release.apk
 ```
+
+GitHub Actions 的 Android 发布包只包含 `arm64-v8a`（约 40 MB，不打 universal 包），仓库配置 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD` 四个 Secrets 后会自动用正式证书签名，产物名为 `yunx-release-signed.apk`；Secrets 未配置时才输出 `yunx-release-unsigned.apk`。签名证书与口令只保存在 GitHub Secrets，不要提交到仓库或写进日志。
 
 ## 本地开发
 
