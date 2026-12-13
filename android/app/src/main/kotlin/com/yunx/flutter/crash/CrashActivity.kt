@@ -1,4 +1,4 @@
-package com.yunx.app.crash
+package com.yunx.flutter.crash
 
 import android.app.Activity
 import android.content.ClipData
@@ -14,7 +14,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import com.yunx.app.MainActivity
+import com.yunx.flutter.MainActivity
 import java.io.File
 
 /** 独立进程中的崩溃展示页，避免原进程继续崩溃导致白屏。 */

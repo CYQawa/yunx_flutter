@@ -18,7 +18,7 @@
 
 - 云析 YunX 的 Flutter 重写版，业务行为对齐 Kotlin + Jetpack Compose 原版：<https://github.com/CYQawa/YunX>。
 - 目标平台是 Android 与 Windows 桌面。Windows 使用独立桌面布局、原生文件选择与 Gopeed DLL，不要删除 `windows/runner/gopeed/` 下的运行库。
-- Android 包名固定 `com.yunx.app`，`minSdk 24`、`targetSdk 34`，与原版一致：只有同包名 + 同证书才能覆盖升级原版。debug 变体带 `.debug` 后缀，可与原版并存，调试时不要改包名。
+- Android 包名固定 `com.yunx.flutter`，`minSdk 24`、`targetSdk 34`。与 Kotlin 原版 `com.yunx.app` 不同，**不能覆盖升级原版**，但可与其并存；debug 变体带 `.debug` 后缀，调试时不要改包名。
 - Windows 只发布 x64；网页登录使用 `webview_flutter_windows`（Microsoft Edge WebView2），要求 Windows 10 1809+。用户机器缺少 WebView2 Runtime 时登录页必须给出安装引导和手动凭证兜底。新增登录入口时必须判断 `AppPlatform.supportsWebView`。
 - 版本号 `1.3.1 (15)` 同时写在 `pubspec.yaml` 和 `lib/core/constants.dart`，`test/pages_test.dart` 会断言，升级时三处一起改。
 - 主要功能已经接入，仍有细节在与原版对齐；README 是面向用户的功能与构建说明，代码结构以本文件为准。
@@ -62,7 +62,7 @@ dart run tool/gen_icons.dart
 | `lib/features/` | 按页面拆分，页面与自己的 controller 同目录；`login/login_webview.dart` 是 Android/iOS 与 Windows WebView2 的登录适配层；`player/` 是 media_kit 在线播放器 |
 | `lib/ui/` | 跨页面复用组件（文件列表、进度、转场、格式化等） |
 | `test/` | 与 `lib/` 对应的单元测试与 Widget 测试 |
-| `android/app/src/main/kotlin/com/yunx/app/` | Kotlin 原生桥、深链接/链接唤起、前台下载服务、崩溃页 |
+| `android/app/src/main/kotlin/com/yunx/flutter/` | Kotlin 原生桥、深链接/链接唤起、前台下载服务、崩溃页 |
 | `windows/runner/` | Windows 窗口、最小尺寸、Gopeed DLL 复制 |
 | `tool/gen_icons.dart` | 应用图标生成脚本 |
 

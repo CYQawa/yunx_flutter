@@ -1,4 +1,4 @@
-package com.yunx.app
+package com.yunx.flutter
 
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
@@ -14,8 +14,8 @@ import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.documentfile.provider.DocumentFile
-import com.yunx.app.crash.CrashActivity
-import com.yunx.app.crash.CrashReport
+import com.yunx.flutter.crash.CrashActivity
+import com.yunx.flutter.crash.CrashReport
 import com.yunx.libgopeed.Libgopeed
 import android.net.Uri
 import android.os.Build
@@ -197,19 +197,19 @@ class MainActivity : FlutterActivity() {
 
     /** alias 必须与 AndroidManifest.xml 里的 activity-alias 逐字一致。 */
     private val linkOpenAliases: Map<String, String> = linkedMapOf(
-        "quark" to "com.yunx.app.link.QuarkLink",
-        "uc" to "com.yunx.app.link.UcLink",
-        "xunlei" to "com.yunx.app.link.XunleiLink",
-        "baidu" to "com.yunx.app.link.BaiduLink",
-        "c139" to "com.yunx.app.link.C139Link",
-        "pan123" to "com.yunx.app.link.Pan123Link",
-        "pan115" to "com.yunx.app.link.Pan115Link",
-        "guangya" to "com.yunx.app.link.GuangyaLink",
-        "lanzou" to "com.yunx.app.link.LanzouLink",
-        "video" to "com.yunx.app.link.VideoLink",
-        "yunx" to "com.yunx.app.link.YunxLink",
-        "share" to "com.yunx.app.link.ShareLink",
-        "processText" to "com.yunx.app.link.ProcessTextLink",
+        "quark" to "com.yunx.flutter.link.QuarkLink",
+        "uc" to "com.yunx.flutter.link.UcLink",
+        "xunlei" to "com.yunx.flutter.link.XunleiLink",
+        "baidu" to "com.yunx.flutter.link.BaiduLink",
+        "c139" to "com.yunx.flutter.link.C139Link",
+        "pan123" to "com.yunx.flutter.link.Pan123Link",
+        "pan115" to "com.yunx.flutter.link.Pan115Link",
+        "guangya" to "com.yunx.flutter.link.GuangyaLink",
+        "lanzou" to "com.yunx.flutter.link.LanzouLink",
+        "video" to "com.yunx.flutter.link.VideoLink",
+        "yunx" to "com.yunx.flutter.link.YunxLink",
+        "share" to "com.yunx.flutter.link.ShareLink",
+        "processText" to "com.yunx.flutter.link.ProcessTextLink",
     )
 
     private fun syncLinkOpenTargets() {

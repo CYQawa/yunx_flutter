@@ -6,7 +6,7 @@
  * 详见项目根目录 LICENSE。
  */
 
-package com.yunx.app
+package com.yunx.flutter
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -92,8 +92,8 @@ class DownloadForegroundService : Service() {
     companion object {
         private const val CHANNEL_ID = "yunx_download"
         private const val NOTIFICATION_ID = 1001
-        private const val ACTION_START = "com.yunx.app.download.START"
-        private const val ACTION_STOP = "com.yunx.app.download.STOP"
+        private const val ACTION_START = "com.yunx.flutter.download.START"
+        private const val ACTION_STOP = "com.yunx.flutter.download.STOP"
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_TEXT = "text"
         private const val EXTRA_PROGRESS = "progress"

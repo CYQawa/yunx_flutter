@@ -6,7 +6,7 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// ---- 发布签名：沿用 Android 原项目同一套环境变量约定，便于用同一张证书"覆盖升级" ----
+// ---- 发布签名：沿用 Android 项目的同一套环境变量约定，便于用同一张证书签名 ----
 // 四项变量齐备且证书文件真实存在才注册 release 签名，否则产出未签名包
 // （与 Android 原项目的行为一致：本地/未配密钥时出 unsigned，由使用者自行签名）。
 //   YUNX_KEYSTORE_FILE      证书文件路径
@@ -21,10 +21,10 @@ val releaseSigningReady: Boolean = yunxKeystorePath != null &&
     !System.getenv("YUNX_KEY_PASSWORD").isNullOrBlank()
 
 android {
-    // 与原版一致：包名 com.yunx.app，minSdk 24，targetSdk 34。
-    // 保持同一 applicationId 是为了让 Flutter 版能直接覆盖升级原版；debug 变体加了
-    // .debug 后缀，迁移期可与原版并存，不必反复卸载。
-    namespace = "com.yunx.app"
+    // 独立包名 com.yunx.flutter，minSdk 24，targetSdk 34。
+    // 包名与 Kotlin 原版 com.yunx.app 不同，不能覆盖升级原版，但可与其并存；
+    // debug 变体再加 .debug 后缀。
+    namespace = "com.yunx.flutter"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -45,7 +45,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.yunx.app"
+        applicationId = "com.yunx.flutter"
         minSdk = 24
         targetSdk = 34
         // 版本号取自 pubspec.yaml，与 Android 原项目保持一致（1.3.1 / 15）

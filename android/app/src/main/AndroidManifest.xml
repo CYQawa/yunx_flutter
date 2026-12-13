@@ -40,7 +40,7 @@
              由 MainActivity 按 SharedPreferences 里的开关启停；关闭某项不会影响其它入口。
              不启用 autoVerify：这些域名不属于云析，无法托管 assetlinks.json。 -->
         <activity-alias
-            android:name="com.yunx.app.link.QuarkLink"
+            android:name="com.yunx.flutter.link.QuarkLink"
             android:exported="true"
             android:label="云析"
             android:targetActivity=".MainActivity">
@@ -53,7 +53,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="com.yunx.app.link.UcLink"
+            android:name="com.yunx.flutter.link.UcLink"
             android:exported="true"
             android:label="云析"
             android:targetActivity=".MainActivity">
@@ -66,7 +66,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="com.yunx.app.link.XunleiLink"
+            android:name="com.yunx.flutter.link.XunleiLink"
             android:exported="true"
             android:label="云析"
             android:targetActivity=".MainActivity">
@@ -79,7 +79,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="com.yunx.app.link.BaiduLink"
+            android:name="com.yunx.flutter.link.BaiduLink"
             android:exported="true"
             android:label="云析"
             android:targetActivity=".MainActivity">
@@ -92,7 +92,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="com.yunx.app.link.C139Link"
+            android:name="com.yunx.flutter.link.C139Link"
             android:exported="true"
             android:label="云析"
             android:targetActivity=".MainActivity">
@@ -107,7 +107,7 @@
         <!-- 123 云盘的路径规则不同，不能合并到同一个 filter（同 filter 内的
              scheme/host/path 会按集合求交，路径会串到别的 host 上）。 -->
         <activity-alias
-            android:name="com.yunx.app.link.Pan123Link"
+            android:name="com.yunx.flutter.link.Pan123Link"
             android:exported="true"
             android:label="云析"
             android:targetActivity=".MainActivity">
@@ -139,7 +139,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="com.yunx.app.link.Pan115Link"
+            android:name="com.yunx.flutter.link.Pan115Link"
             android:exported="true"
             android:label="云析"
             android:targetActivity=".MainActivity">
@@ -162,7 +162,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="com.yunx.app.link.GuangyaLink"
+            android:name="com.yunx.flutter.link.GuangyaLink"
             android:exported="true"
             android:label="云析"
             android:targetActivity=".MainActivity">
@@ -175,7 +175,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="com.yunx.app.link.LanzouLink"
+            android:name="com.yunx.flutter.link.LanzouLink"
             android:exported="true"
             android:label="云析"
             android:targetActivity=".MainActivity">
@@ -253,7 +253,7 @@
 
         <!-- 视频平台：短链和长链都要能被系统识别，路径不限制，交给 VideoLinkParser 判断。 -->
         <activity-alias
-            android:name="com.yunx.app.link.VideoLink"
+            android:name="com.yunx.flutter.link.VideoLink"
             android:exported="true"
             android:label="云析"
             android:targetActivity=".MainActivity">
@@ -298,7 +298,7 @@
 
         <!-- 自有协议：yunx://resolve?url=<encode 后的链接>&pwd=xxxx -->
         <activity-alias
-            android:name="com.yunx.app.link.YunxLink"
+            android:name="com.yunx.flutter.link.YunxLink"
             android:exported="true"
             android:label="云析"
             android:targetActivity=".MainActivity">
@@ -312,7 +312,7 @@
 
         <!-- 在其它应用里「分享 → 云析」：文本、口令、链接都接收。 -->
         <activity-alias
-            android:name="com.yunx.app.link.ShareLink"
+            android:name="com.yunx.flutter.link.ShareLink"
             android:exported="true"
             android:label="云析"
             android:targetActivity=".MainActivity">
@@ -325,7 +325,7 @@
 
         <!-- 长按选中文字 → 系统文本菜单里的「用云析解析」。 -->
         <activity-alias
-            android:name="com.yunx.app.link.ProcessTextLink"
+            android:name="com.yunx.flutter.link.ProcessTextLink"
             android:exported="true"
             android:label="用云析解析"
             android:targetActivity=".MainActivity">

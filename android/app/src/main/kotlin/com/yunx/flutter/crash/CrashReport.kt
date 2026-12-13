@@ -1,4 +1,4 @@
-package com.yunx.app.crash
+package com.yunx.flutter.crash
 
 import android.content.Context
 import android.content.pm.PackageManager
