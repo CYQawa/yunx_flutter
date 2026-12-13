@@ -1,16 +1,18 @@
 name: build
 
 # 手动触发：Actions 页面点 Run workflow。
+# 勾选 release 时，构建完成后把 APK 和 Windows 包发布到同一个 GitHub Release。
 on:
   workflow_dispatch:
     inputs:
-      note:
-        description: '本次构建说明（可选，仅用于记录）'
+      release:
+        description: '构建完成后发布 GitHub Release'
         required: false
-        default: ''
+        default: false
+        type: boolean
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   FLUTTER_VERSION: '3.50.0'
@@ -121,6 +123,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # GitHub 的 windows-latest 镜像近期移除了 unzip，subosito/flutter-action
+      # 的 setup.sh 会直接以 127 退出。调用 action 前先装好并写入 PATH。
+      - name: 修复 Windows runner 缺少 unzip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Find-Unzip {
+            $cmd = Get-Command unzip.exe -ErrorAction SilentlyContinue
+            if ($cmd) { return $cmd.Source }
+            $fallback = Join-Path $env:ProgramData 'chocolatey\bin\unzip.exe'
+            if (Test-Path $fallback) { return $fallback }
+            return $null
+          }
+          $unzip = Find-Unzip
+          if (-not $unzip) {
+            Write-Host '未找到 unzip，安装 Chocolatey unzip...'
+            choco install unzip -y --no-progress
+            $unzip = Find-Unzip
+          }
+          if (-not $unzip) { throw 'unzip 安装失败' }
+          $bin = Split-Path $unzip
+          Write-Host "unzip: $unzip"
+          & $unzip -v | Select-Object -First 2
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: 验证 unzip
+        shell: bash
+        run: |
+          command -v unzip
+          unzip -v | head -2
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -147,3 +180,29 @@ jobs:
           path: yunx-windows-x64.zip
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    name: 发布 Release
+    needs: [android, windows]
+    if: github.event_name == 'workflow_dispatch' && inputs.release
+    runs-on: ubuntu-latest
+    steps:
+      - name: 下载构建产物
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: 生成时间戳 tag
+        id: tag
+        run: echo "tag=build-$(date -u +%Y%m%d-%H%M%S)" >> "$GITHUB_OUTPUT"
+
+      - name: 发布 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: ${{ steps.tag.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          files: dist/*
+          prerelease: true
+          fail_on_unmatched_files: true
